@@ -409,11 +409,28 @@ def _retention_words() -> dict:
     return {"keep_months": round(cfg["check_keep_days"] / 30.4), "archive_months": round(cfg["archive_keep_days"] / 30.4) if cfg["archive_keep_days"] else 0}
 
 
+_evidence_n: int | None = None
+
+
+def _evidence_count() -> int | None:
+    """Real scam reports plus published alerts in the evidence tables, counted once per process. None if the data is unreachable."""
+    global _evidence_n
+    if _evidence_n is None:
+        try:
+            db = config.ZETARIS_DB
+            row = data().sql(f"SELECT (SELECT count(*) FROM {db}.reports) + (SELECT count(*) FROM {db}.public_alerts) AS n",
+                             agent="Stats", why="evidence count for the home page")[0]
+            _evidence_n = int(row["n"])
+        except Exception:
+            return None
+    return _evidence_n
+
+
 @app.get("/stats/public")
 def public_stats():
     s = store.check_stats()
     return {"checks": s["unique"], "repeats": s["total"] - s["unique"], "flagged": s["by_verdict"].get("scam", 0) + s["by_verdict"].get("suspicious", 0),
-            "alerts": len(store.alerts(500)), "radar": store.radar(), "retention": _retention_words()}
+            "alerts": len(store.alerts(500)), "evidence": _evidence_count(), "radar": store.radar(), "retention": _retention_words()}
 
 
 def _tell(audience: str, text: str, link: str = "") -> None:

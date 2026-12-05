@@ -28,7 +28,7 @@
   ],
   "privacy": "Nous ne connaissons ni ne gardons jamais votre propre numéro. Un numéro dans un message est remplacé par un code. Si le message est jugé arnaque, le numéro qu'il vous demande d'appeler ou de payer est aussi conservé chiffré pour que les équipes anti-fraude puissent agir. Seul l'administrateur peut l'ouvrir, pour une raison écrite et enregistrée.",
   "stat_checks": "vérifications faites",
-  "stat_flagged": "repérés avant tout envoi d'argent",
+  "stat_flagged": "signalés comme arnaque ou suspects",
   "stat_reports": "vrais signalements et alertes derrière chaque réponse",
   "verdict_scam": "Arnaque",
   "verdict_suspicious": "Prudence",

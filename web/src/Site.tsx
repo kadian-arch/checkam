@@ -10,10 +10,10 @@ import type { Speech } from "./voice";
 import VoiceHelp from "./VoiceHelp";
 import { canDictate, useDictation } from "./dictation";
 import { applyLite, connection, isLite, pickLite, saveLite, savedLite, slowLink } from "./lite";
+// the two task pages ship with the home page: a person on a call cannot wait for a second download
+import PayPage from "./Pay";
+import CallPage from "./Call";
 
-// the two task pages load only when someone opens them
-const PayPage = lazy(() => import("./Pay"));
-const CallPage = lazy(() => import("./Call"));
 // the scam library and our results are reading pages: their content loads only when opened
 const Library = lazy(() => import("./Library"));
 const Results = lazy(() => import("./Results"));
@@ -405,12 +405,12 @@ function RadarStrip({ t, radar }: { t: Dict; radar?: PublicStats["radar"] }) {
   );
 }
 
-function Stats({ t, stats }: { t: Dict; stats: { checks: number; flagged: number } | null }) {
+function Stats({ t, stats }: { t: Dict; stats: { checks: number; flagged: number; evidence?: number | null } | null }) {
   return (
     <section className="stats">
       <div><b>{stats ? stats.checks.toLocaleString() : "–"}</b><span>{t.stat_checks}</span></div>
       <div><b>{stats ? stats.flagged.toLocaleString() : "–"}</b><span>{t.stat_flagged}</span></div>
-      <div><b>220</b><span>{t.stat_reports}</span></div>
+      <div><b>{stats?.evidence != null ? stats.evidence.toLocaleString() : "–"}</b><span>{t.stat_reports}</span></div>
     </section>
   );
 }
