@@ -158,7 +158,7 @@
     "parcel": "un colis retenu contre des frais de douane ou de livraison",
     "charity": "un faux appel aux dons"
   },
-  "radar_title": "Radar des arnaques",
+  "radar_title": "Ce qui circule cette semaine",
   "radar_sub": "{n} arnaques repérées ces {days} derniers jours, par type",
   "not_signed": "Non signée par CheckAm",
   "paste_btn": "Coller",

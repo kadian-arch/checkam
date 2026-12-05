@@ -28,7 +28,7 @@ def pill(cx, cy, w, text):
 
 add(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" role="img" aria-labelledby="t d">')
 add('<title id="t">How CheckAm checks a message</title>')
-add('<desc id="d">A message arrives from the web app or the Telegram bot. Intake reads it, with a guard against instructions aimed at the AI. The Planner chooses checks, the Investigator runs ten checks in parallel against evidence tables, a campaign graph and analyst memory. The Critic re-counts every claim and can send work back to the Planner and the Investigator, up to three rounds. The Reporter writes and signs the answer. The case is stored without the person\'s number and feeds the scam radar, campaigns, the analyst desk, signed public alerts, notifications and a feedback review queue.</desc>')
+add('<desc id="d">A message arrives from the web app or the Telegram bot. Intake reads it, with a guard against instructions aimed at the AI. The Planner chooses checks, the Investigator runs ten checks in parallel against evidence tables, a campaign graph and analyst memory. The Critic re-counts every claim and can send work back to the Planner and the Investigator, up to three rounds. The Reporter writes and signs the answer. The case is stored without the person\'s number and feeds "Going round this week", campaigns, the analyst desk, signed public alerts, notifications and a feedback review queue.</desc>')
 add('<style>text{font-family:Segoe UI,Helvetica,Arial,sans-serif;fill:#d9dfe8}.n{fill:#141c29;stroke:#2f3d55;stroke-width:1.5}.h{stroke:#f5a524;stroke-width:2}.dt{fill:#12202f;stroke:#3b6ea8;stroke-width:1.5}.in{fill:#162219;stroke:#3f7a55;stroke-width:1.5}.c{fill:#1a2332;stroke:#2f3d55;stroke-width:1}.s{font-size:11px;fill:#8693a6}.b{font-size:14px;font-weight:600}.t{font-size:12px}.l{stroke:#5b6b85;stroke-width:1.5;fill:none}.d{stroke:#f5a524;stroke-width:1.5;fill:none;stroke-dasharray:5 4}@media (prefers-reduced-motion:reduce){.m{display:none}}</style>')
 add(f'<rect width="{W}" height="{H}" rx="14" fill="#0e141e"/>')
 add('<defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5b6b85"/></marker></defs>')
@@ -100,12 +100,12 @@ line("M120,560 L1080,560", arrow=False)
 pill(408, 560, 170, "also feeds the institutions")
 xs = [30, 222, 414, 606, 798, 990]
 inst = [
-    ("Scam radar", ("what is going round this", "week, from anonymous checks")),
+    ("Going round this week", ("counted from anonymous", "checks, last 7 days")),
     ("Campaigns", ("one scam linked across", "many messages")),
     ("Analyst desk", ("open any check, number,", "campaign or alert. Roles:", "operator, regulator, analyst")),
     ("Signed public alerts", ("Ed25519 signed and", "hash-chained, none can", "be quietly edited")),
     ("Notifications", ("to fraud teams by email;", "Huawei SMN supported")),
-    ("Feedback review", ("“This looks wrong” goes", "to an analyst; what they", "confirm is remembered")),
+    ("Feedback review", ("“This looks wrong” goes", "to an administrator; what", "they confirm is remembered")),
 ]
 for x, (t, s) in zip(xs, inst):
     line(f"M{x + 90},560 L{x + 90},586")

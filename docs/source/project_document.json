@@ -3643,7 +3643,7 @@
    "style": "List Paragraph",
    "text": [
     {
-     "t": "Retention: checks are kept for 24 months, then moved to a compressed archive on the server's persistent disk for up to 6 years, because the masked checks are the project's long-term data asset. Backups copy the database, the archive, the campaign graph and the signing key to a second place. The public counter of checks and the figures behind the scam radar survive both. A person's data can be removed on request.",
+     "t": "Retention: checks are kept for 24 months, then moved to a compressed archive on the server's persistent disk for up to 6 years, because the masked checks are the project's long-term data asset. Backups copy the database, the archive, the campaign graph and the signing key to a second place. The public counter of checks and the figures behind \"Going round this week\" survive both. A person's data can be removed on request.",
      "b": true
     }
    ],
@@ -3802,7 +3802,7 @@
       "GET /stats/public"
      ],
      [
-      "Counts behind the scam radar"
+      "Counts behind \"Going round this week\""
      ]
     ],
     [
