@@ -1,26 +1,24 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { loadOfflineModel, looksRisky } from "./offline";
 import { api, streamCheck, MAX_SHOTS, type Card, type Context, type TraceLine, type PublicStats } from "./api";
-
-// which of the six visible stages a live agent step belongs to
-function phase(l: TraceLine): number {
-  if (l.agent_name === "Intake") return 0;
-  if (l.agent_name === "Planner") return 1;
-  if (l.agent_name === "Investigator") {
-    if (l.action === "genuine_twin") return 2;
-    if (l.action.startsWith("world") || l.action === "campaign" || l.action === "model_judgement") return 3;
-    return 1;
-  }
-  if (l.agent_name === "Critic") return 4;
-  if (l.agent_name === "Reporter") return 5;
-  return 0;
-}
+import { phase } from "./checkRun";
 import { fill, plural, LANGS, pickLang, type Dict, type Lang } from "./i18n";
 import VerdictReport from "./VerdictReport";
 import Logo from "./Logo";
 import Feedback from "./Feedback";
-import { Microphone, SPEECH_LANG, type Speech } from "./voice";
-import VoiceHelp, { type VoiceHelpState } from "./VoiceHelp";
+import type { Speech } from "./voice";
+import VoiceHelp from "./VoiceHelp";
+import { canDictate, useDictation } from "./dictation";
+import { applyLite, connection, isLite, pickLite, saveLite, savedLite, slowLink } from "./lite";
+
+// the two task pages load only when someone opens them
+const PayPage = lazy(() => import("./Pay"));
+const CallPage = lazy(() => import("./Call"));
+// the scam library and our results are reading pages: their content loads only when opened
+const Library = lazy(() => import("./Library"));
+const Results = lazy(() => import("./Results"));
+type Page = "home" | "privacy" | "pay" | "call" | "library" | "results";
+const PAGES: Record<string, Page> = { "/privacy": "privacy", "/pay": "pay", "/call": "call", "/library": "library", "/results": "results" };
 
 // iPhones do not let a web app into the share sheet, so iPhone users share to Telegram and the bot instead
 const isIOS = typeof navigator !== "undefined" && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
@@ -60,6 +58,17 @@ export default function Site() {
     setTheme(next);
   };
   const t = LANGS[lang];
+  // Lite: the person's choice, else the phone's Data Saver or a 2G link; followed live until the person picks
+  const [lite, setLite] = useState<boolean>(pickLite);
+  useEffect(() => { applyLite(lite); }, [lite]);
+  useEffect(() => {
+    const c = connection();
+    if (!c?.addEventListener) return;
+    const on = () => { if (savedLite() === null) setLite(slowLink()); };
+    c.addEventListener("change", on);
+    return () => c.removeEventListener?.("change", on);
+  }, []);
+  const toggleLite = () => { saveLite(!lite); setLite(!lite); };
   const [install, setInstall] = useState<InstallEvent | null>(null);
   const [stats, setStats] = useState<PublicStats | null>(null);
 
@@ -78,25 +87,29 @@ export default function Site() {
   const q = new URLSearchParams(location.search);
   const shared = (q.get("text") || q.get("title") || q.get("url") || "").trim();
   useEffect(() => { if (location.search) history.replaceState(null, "", location.pathname); }, []);
-  const onPrivacy = location.pathname === "/privacy";
+  const page: Page = location.pathname === "/" ? "home" : PAGES[location.pathname.replace(/\/+$/, "")] ?? "home";
+  const onPrivacy = page === "privacy";
   useEffect(() => {
-    if (location.pathname === "/" || onPrivacy) {
-      document.title = onPrivacy ? `${t.privacy_title} · CheckAm` : t.meta_title;
+    if (location.pathname === "/" || page !== "home") {
+      document.title = page === "home" ? t.meta_title : `${{ privacy: t.privacy_title, pay: t.pay_title, call: t.call_title, library: t.nav_library, results: t.nav_results }[page]} · CheckAm`;
       document.querySelector("meta[name=description]")?.setAttribute("content", t.meta_desc);
     }
-  }, [lang, onPrivacy]);
+  }, [lang, page]);
 
   return (
     <div className="site">
       <a className="skip-link" href="#main">{t.skip}</a>
       <header className="masthead">
         <a className="brand" href="/" aria-label="CheckAm"><Logo /><span>Check<b>Am</b></span></a>
-        <nav className="links">
+        <nav className="links" aria-label={t.nav_menu}>
+          <a href="/pay" aria-current={page === "pay" ? "page" : undefined}>{t.nav_pay}</a>
+          <a href="/call" aria-current={page === "call" ? "page" : undefined}>{t.nav_call}</a>
           <a href="/#how">{t.nav_how}</a>
           <a href="/#alerts">{t.nav_alerts}</a>
         </nav>
         <Menu t={t} />
         <div className="actions">
+          <button className={lite ? "lite-btn on" : "lite-btn"} onClick={toggleLite} aria-pressed={lite} title={t.lite_label} aria-label={t.lite_label}>{t.lite_short}</button>
           <button className="theme" onClick={toggleTheme} aria-label={theme === "light" ? t.aria_dark : t.aria_light}>{theme === "light" ? "☾" : "☀"}</button>
           <button className="lang" lang={lang === "en" ? "fr" : "en"} onClick={() => setLang(lang === "en" ? "fr" : "en")}>{t.lang}</button>
           {install && <button className="pill-btn" onClick={() => install.prompt()}>{t.install}</button>}
@@ -104,7 +117,11 @@ export default function Site() {
       </header>
 
       <main id="main" tabIndex={-1}>
-      {onPrivacy ? <PrivacyPage t={t} keep={stats?.retention?.keep_months ?? 24} archive={stats?.retention?.archive_months ?? 72} /> : (<>
+      {page === "pay" || page === "call" || page === "library" || page === "results" ? (
+        <Suspense fallback={<p className="muted page-wait" role="status">{t.loading}</p>}>
+          {page === "pay" ? <PayPage t={t} lang={lang} /> : page === "call" ? <CallPage t={t} lang={lang} /> : page === "library" ? <Library lang={lang} /> : <Results lang={lang} />}
+        </Suspense>
+      ) : onPrivacy ? <PrivacyPage t={t} keep={stats?.retention?.keep_months ?? 24} archive={stats?.retention?.archive_months ?? 72} /> : (<>
         <Hero t={t} lang={lang} shared={shared} />
         <Stats t={t} stats={stats} />
         <RadarStrip t={t} radar={stats?.radar} />
@@ -124,7 +141,7 @@ export default function Site() {
       <footer className="foot">
         <div className="brand small"><Logo /><span>Check<b>Am</b></span></div>
         <p>{t.footer_data}</p>
-        <p className="foot-links"><a href="/privacy">{t.privacy_title}</a> · <a href="/analyst">{t.footer_analysts}</a> · <Feedback lang={lang} /></p>
+        <p className="foot-links"><a href="/library">{t.nav_library}</a> · <a href="/results">{t.nav_results}</a> · <a href="/privacy">{t.privacy_title}</a> · <a href="/analyst">{t.footer_analysts}</a> · <Feedback lang={lang} /></p>
       </footer>
     </div>
   );
@@ -146,7 +163,8 @@ function Menu({ t }: { t: Dict }) {
     <details className="menu" ref={box} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary aria-label={t.nav_menu}><span aria-hidden>☰</span></summary>
       <div onClick={(e) => { if ((e.target as HTMLElement).closest("a") && box.current) box.current.open = false; }}>
-        <a href="/#how">{t.nav_how}</a><a href="/#alerts">{t.nav_alerts}</a><a href="/privacy">{t.privacy_title}</a>
+        <a href="/pay">{t.nav_pay}</a><a href="/call">{t.nav_call}</a>
+        <a href="/#how">{t.nav_how}</a><a href="/#alerts">{t.nav_alerts}</a><a href="/library">{t.nav_library}</a><a href="/results">{t.nav_results}</a><a href="/privacy">{t.privacy_title}</a>
       </div>
     </details>
   );
@@ -172,12 +190,17 @@ function Hero({ t, lang, shared }: { t: Dict; lang: Lang; shared: string }) {
   const [note, setNote] = useState("");
   const [hint, setHint] = useState<"risky" | "clear" | null>(null);  // the phone-only hint, shown when the server cannot be reached
   const [ctx, setCtx] = useState<Context>({});
-  const [listening, setListening] = useState(false);
-  const [voiceMsg, setVoiceMsg] = useState("");
-  const [speech, setSpeech] = useState<Speech>(lang);  // the language the person speaks, which may differ from the site's
-  const [voiceHelp, setVoiceHelp] = useState<VoiceHelpState | null>(null);
-  useEffect(() => { loadOfflineModel(); }, []);  // fetched once; the service worker keeps it for the next time with no signal
-  const recog = useRef<{ stop: () => void } | null>(null);
+  const { dictate, listening, voiceMsg, setVoiceMsg, speech, setSpeech, voiceHelp, setVoiceHelp } =
+    useDictation(t, lang, (said) => { setCtx((c) => ({ ...c, dictated: true })); setText((was) => (was ? was + " " : "") + said); });
+  // the phone-only hint model is optional: it is fetched once the page is idle (never in Lite), and the service worker keeps it for a time with no signal
+  useEffect(() => {
+    if (isLite()) return;
+    const w = window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
+    const later = () => { void loadOfflineModel(); };
+    if (w.requestIdleCallback) { const id = w.requestIdleCallback(later, { timeout: 8000 }); return () => w.cancelIdleCallback?.(id); }
+    const id = window.setTimeout(later, 4000);
+    return () => window.clearTimeout(id);
+  }, []);
   const top = useRef<HTMLElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const [refocus, setRefocus] = useState(false);
@@ -200,56 +223,6 @@ function Hero({ t, lang, shared }: { t: Dict; lang: Lang; shared: string }) {
   const stage = t.steps[Math.min(step, t.steps.length - 1)];
   const gate = live.find((l) => l.action === "verdict_gate");
   const early = gate ? (() => { try { return JSON.parse(gate.output_summary || "{}").verdict as string; } catch { return ""; } })() : "";
-
-  // dictate the story in your own words: the browser turns speech into text, which is checked like a pasted message.
-  // The microphone is asked for from the tap itself, so the browser shows its own prompt; every way it can fail says
-  // so on screen with the steps that fix it for this kind of phone: a silent button is worse than no button
-  async function dictate() {
-    if (listening) { recog.current?.stop(); return; }
-    setVoiceMsg("");
-    setVoiceHelp(null);
-    if (Microphone.inApp()) { setVoiceHelp({ kind: "inapp", detail: "" }); return; }
-    const R = (window as unknown as { SpeechRecognition?: new () => any; webkitSpeechRecognition?: new () => any }).SpeechRecognition
-      ?? (window as unknown as { webkitSpeechRecognition?: new () => any }).webkitSpeechRecognition;
-    if (!R) { setVoiceMsg(t.voice_unsupported); return; }
-    let heard = false;
-    let failed = false;
-    const r = new R();
-    r.lang = SPEECH_LANG[speech];
-    r.interimResults = false;
-    r.continuous = false;
-    r.onstart = () => setVoiceMsg(t.voice_listening);
-    r.onresult = (e: any) => {
-      const said = Array.from(e.results as ArrayLike<any>).slice(e.resultIndex).map((x: any) => x[0].transcript).join(" ").trim();
-      if (said) { heard = true; setCtx((c) => ({ ...c, dictated: true })); setText((was) => (was ? was + " " : "") + said); }
-    };
-    r.onerror = (e: any) => {
-      failed = true;
-      const code = String(e?.error ?? "");
-      setListening(false);
-      if (code === "not-allowed") {
-        // the browser's own prompt is the first thing that should appear; only when it refused do we look at why
-        setVoiceMsg("");
-        void Microphone.probe().then((mic) => {
-          if (mic.kind === "nomic") setVoiceMsg(t.voice_nomic);
-          else if (mic.kind === "ok") setVoiceHelp({ kind: "service", detail: "speech recognition: not-allowed, microphone itself allowed" });
-          else setVoiceHelp({ kind: mic.kind === "unknown" ? "phone" : (mic.kind as "policy" | "site" | "phone" | "busy"), detail: `${mic.error || "NotAllowedError"}, site setting ${mic.siteState}${mic.policyAllows === false ? ", page policy blocks it" : ""}` });
-        });
-        return;
-      }
-      if (code === "service-not-allowed") { setVoiceHelp({ kind: "service", detail: "speech recognition: service-not-allowed" }); setVoiceMsg(""); return; }
-      setVoiceMsg(code === "no-speech" ? t.voice_nospeech : code === "audio-capture" ? t.voice_nomic : code === "network" ? t.voice_network : code === "aborted" ? "" : t.voice_failed);
-    };
-    r.onend = () => {
-      setListening(false);
-      if (!heard && !failed) setVoiceMsg(t.voice_nospeech);
-      else if (heard) setVoiceMsg(speech === "pcm" ? t.voice_pidgin_note : t.voice_done);
-    };
-    recog.current = r;
-    setListening(true);
-    try { r.start(); } catch { setListening(false); setVoiceMsg(t.voice_failed); }
-  }
-  const canDictate = typeof window !== "undefined" && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
 
   async function go(who = sender, body = text) {
     if (!body.trim() && !files.length) return;
@@ -387,6 +360,12 @@ ${t.followup_prefix} ${a})`; setText(more); setCard(null); go(sender, more); }} 
         {err && <p className="error" role="alert">{err}</p>}
         {hint && <p className="quick-hint" role="status">{hint === "risky" ? t.offline_hint_risky : t.offline_hint_clear}</p>}
         {note && <p className="note" role="status">{note}</p>}
+        {!busy && (
+          <p className="task-links">
+            <a href="/pay"><b>{t.pay_entry}</b> {t.pay_entry_sub}</a>
+            <a href="/call"><b>{t.call_entry}</b> {t.call_entry_sub}</a>
+          </p>
+        )}
         <p className="privacy"><svg viewBox="0 0 24 24" aria-hidden><path d="M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6z" /></svg>{t.privacy}</p>
         {isIOS && (
           // Apple keeps web apps out of the share menu; a one-time Shortcut puts CheckAm there for every app

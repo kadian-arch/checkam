@@ -67,3 +67,19 @@ def test_lossless_png_can_only_raise_the_duplicate_signal():
     # measured: 5 of 25 clean synthetic PNGs trip "duplicate" (repeated UI rows), which is why it is a hint and never a verdict
     _, names = flagged(gen.png_clean)
     assert names <= {"duplicate"}
+
+
+def test_a_genuine_screenshot_with_the_same_message_twice_is_not_called_edited():
+    """Rendered text repeats pixel for pixel by design; only a copy that carries the same background grain counts."""
+    import random
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import offline_forensics_eval as ev
+    for seed in range(3):
+        rnd = random.Random(seed)
+        for make in (ev.png_same_message_twice, ev.jpeg_same_message_twice, ev.png_clean):
+            r = forensics.analyse(make(rnd, seed))
+            assert not any(s["name"] in ("duplicate", "jpeg_grid") for s in r["signals"]), (make.__name__, r["signals"])
+        r = forensics.analyse(ev.photo_png_copymove(random.Random(seed), seed))
+        assert any(s["name"] == "duplicate" for s in r["signals"])

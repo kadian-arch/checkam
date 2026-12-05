@@ -370,8 +370,8 @@ AFTER = {
          "Agissez dans l'heure : dites à votre opérateur ou à votre banque que le transfert est une fraude, par sa ligne officielle, et demandez de bloquer le numéro receveur et la transaction"),
         ("Keep the transaction ID, the receiving number and a screenshot of the conversation. Do not delete anything",
          "Gardez l'identifiant de la transaction, le numéro receveur et une capture de la conversation. Ne supprimez rien"),
-        ("Report it to the police or gendarmerie with those proofs. Anyone who offers to recover your money for a fee is a second scam",
-         "Déclarez-le à la police ou à la gendarmerie avec ces preuves. Toute personne qui propose de récupérer votre argent contre des frais est une deuxième arnaque"),
+        ("Report it with those proofs to the police or gendarmerie, and to ANTIC on 8202. Anyone who offers to recover your money for a fee is a second scam",
+         "Signalez-le avec ces preuves à la police ou à la gendarmerie, et à l'ANTIC au 8202. Qui propose de récupérer votre argent contre des frais est une deuxième arnaque"),
     ],
     "code": [
         ("Change your Mobile Money PIN now, from your phone's own menu, then check your last transactions",
@@ -417,9 +417,15 @@ def after_action(acted: str, brands: list[str], lang: str) -> list[str]:
 _NUM = re.compile(r"\d[\d ]{2,}\d|\*\d[\d*]*#|#\d[\d*]*#|https?://\S+|www\.\S+|\b[\w-]+\.(?:com|cm|net|org|app|me|top)\b", re.I)
 
 
+# public lines that are not an operator's, each with how it was confirmed
+OFFICIAL_LINES = {
+    "8202": "ANTIC (national cybersecurity agency) cybercrime line; answered a test call on 5 Dec 2026",
+}
+
+
 def allowed_tokens() -> set[str]:
     """Every number, code and site a card may name: the operators' own lines and the official list, nothing else."""
-    ok = set()
+    ok = set(OFFICIAL_LINES)
     for line in OPERATOR.values():
         for t in line.values():
             ok |= {re.sub(r"\s", "", m) for m in _NUM.findall(t)}

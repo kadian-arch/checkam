@@ -188,3 +188,20 @@ def test_the_administrator_can_change_a_password_and_the_old_one_stops_working(a
     assert client.post("/admin/analysts/update", json={"email": "old.judge@example.org", "password": "short"}, headers=admin).status_code == 422
     assert client.post("/admin/analysts/update", json={"email": "nobody@example.org", "name": "X"}, headers=admin).status_code == 404
     assert any(a["action"] == "update_analyst" and "password changed" in a["detail"] for a in store.admin_audit(10))
+
+
+def test_every_other_record_kind_has_a_limit_and_is_deleted_after_it():
+    from datetime import datetime, timedelta, timezone
+    old = (datetime.now(timezone.utc) - timedelta(days=4000)).isoformat(timespec="seconds")
+    c = store.conn()
+    c.execute("INSERT INTO notifications (at, audience, text, link, read_by) VALUES (?, 'desk', 'old bell', '', '[]')", (old,))
+    c.execute("INSERT INTO feedback (id, created, kind, message, contact, page, device, status) VALUES ('FB-old0000001', ?, 'idea', 'old handled', '', '', '', 'done')", (old,))
+    c.execute("INSERT INTO feedback (id, created, kind, message, contact, page, device, status) VALUES ('FB-old0000002', ?, 'idea', 'old but open', '', '', '', 'open')", (old,))
+    c.execute("INSERT INTO admin_audit (at, who, action, detail) VALUES (?, 'x', 'old', '')", (old,))
+    c.commit()
+    got = retention._expire_records(store.settings())
+    assert got["notifications"] >= 1 and got["feedback"] >= 1 and got["admin_audit"] >= 1
+    ids = {r[0] for r in c.execute("SELECT id FROM feedback").fetchall()}
+    assert "FB-old0000001" not in ids and "FB-old0000002" in ids      # an unanswered note is never dropped
+    tables = {t for t, *_ in retention.RECORDS}
+    assert {"feedback", "notifications", "contributions", "report_events", "watch_history", "reports_issued", "admin_audit"} <= tables

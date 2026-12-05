@@ -15,7 +15,9 @@ Signals
   noise           local noise level (high-pass residual) of a patch that differs sharply from the rest of the image. A
                   digitally rendered number pasted on a camera or recompressed background is smoother than its surroundings.
   duplicate       copy-move: identical 16x16 blocks of textured content at many places that all share one shift vector.
-                  Ordinary UI repeats (rows of identical icons, a list of equal rows) can trigger it.
+                  A pair counts only when the flat background around the content carries the same grain at both places, so
+                  rendered text, icons and list rows that repeat by design (and any flat screenshot, which has no grain) never
+                  trigger it.
   jpeg_grid       the 8x8 JPEG block grid is misaligned in a patch compared with the rest of the image, which happens when
                   content cut from another JPEG is pasted at an offset and the file is then saved losslessly or at high
                   quality. After a full lossy re-save of the whole image the grid is rewritten and this signal is blind.
@@ -24,7 +26,9 @@ Signals
 Not implemented: font and size consistency of the amount line (it needs layout knowledge of every wallet app).
 
 What this cannot do: PNG screenshots carry no compression history, so ela, jpeg_grid and qtable are skipped for them and only
-exif_software, noise and duplicate can speak. A screenshot of a screenshot, or one forwarded through WhatsApp (which recompresses),
+exif_software, noise and duplicate can speak. A number typed over a flat rendered screenshot in the same font leaves no pixel
+trace at all; that case is handled by content, not pixels: a receipt is never trusted by its words and the person is told to
+dial the operator's own balance code (agents.py). A screenshot of a screenshot, or one forwarded through WhatsApp (which recompresses),
 erases most traces. The measured detection and false positive rates on synthetic images are in api/scripts/offline_forensics_eval.py
 and reported in the worklog; they describe synthetic pastes only, not real forgeries."""
 from __future__ import annotations
@@ -51,6 +55,18 @@ def _sig(name: str, strength: float, detail: str, where: list[int] | None = None
 
 def _gray(im: Image.Image) -> np.ndarray:
     return np.asarray(im.convert("L"), dtype=np.float32)
+
+
+def _ink(g: np.ndarray, grow: int = 2) -> np.ndarray:
+    """Text and drawn strokes: pixels far from the background level, grown by a few pixels so anti-aliased edges are included.
+    Rendered strokes repeat and sit anywhere relative to the JPEG grid by design, so they are never read as evidence."""
+    bg = float(np.median(g))
+    m = np.abs(g - bg) > 25
+    out = m.copy()
+    for dy in range(-grow, grow + 1):
+        for dx in range(-grow, grow + 1):
+            out |= np.roll(np.roll(m, dy, axis=0), dx, axis=1)
+    return out
 
 
 def _cells(a: np.ndarray, size: int = CELL) -> np.ndarray:
@@ -202,6 +218,11 @@ def duplicate_signal(im: Image.Image) -> dict | None:
     shift, pts = max(votes.items(), key=lambda kv: len(kv[1]))
     if len(pts) < 40:
         return None
+    # Rendered text and interface rows repeat pixel for pixel on purpose, so equal blocks alone prove nothing. A copied region
+    # also copies the grain of the flat background under it, while two rendered repeats sit on independent grain (or on none,
+    # in a flat screenshot). Count only pairs whose flat-pixel residuals match.
+    if _grain_matches(g, pts, shift, B) < 20:
+        return None
     ys, xs = [p[0] for p in pts], [p[1] for p in pts]
     area = ((max(xs) - min(xs)) // step + 1) * ((max(ys) - min(ys)) // step + 1)
     if len(pts) / area < 0.08:
@@ -210,16 +231,43 @@ def duplicate_signal(im: Image.Image) -> dict | None:
                 [min(xs), min(ys), max(xs) + B, max(ys) + B])
 
 
+def _grain_matches(g: np.ndarray, pts: list[tuple[int, int]], shift: tuple[int, int], B: int) -> int:
+    """How many block pairs carry the same background grain at both places: the trace of a copy, not of a repeated layout."""
+    H, W = g.shape
+    blur = g.copy()
+    blur[1:-1, 1:-1] = (g[:-2, :-2] + g[:-2, 1:-1] + g[:-2, 2:] + g[1:-1, :-2] + g[1:-1, 1:-1] + g[1:-1, 2:] + g[2:, :-2] + g[2:, 1:-1] + g[2:, 2:]) / 9.0
+    res = g - blur
+    flat = ~_ink(g, 3)  # background only: letter edges are identical in every rendered repeat
+    dy, dx = shift
+    hits = 0
+    for (y, x) in pts[:300]:
+        y2, x2 = y + dy, x + dx
+        if not (0 <= y2 and y2 + B <= H and 0 <= x2 and x2 + B <= W and y + B <= H and x + B <= W):
+            continue
+        m = flat[y:y + B, x:x + B] & flat[y2:y2 + B, x2:x2 + B]
+        if m.sum() < 60:
+            continue
+        a, b = res[y:y + B, x:x + B][m], res[y2:y2 + B, x2:x2 + B][m]
+        if a.std() < 0.8 or b.std() < 0.8:
+            continue  # no grain at all (a flat rendered screenshot): nothing to compare, so not evidence
+        if float(np.corrcoef(a, b)[0, 1]) >= 0.5:
+            hits += 1
+    return hits
+
+
 def grid_signal(im: Image.Image, jpeg: bool) -> dict | None:
     if not jpeg:
         return None
     g = _gray(im)
+    ink = _ink(g)
     T = 64
     H, W = (g.shape[0] // T) * T, (g.shape[1] // T) * T
     offs: dict[tuple[int, int], tuple[int, int]] = {}
     for ty in range(H // T):
         for tx in range(W // T):
             t = g[ty * T:(ty + 1) * T, tx * T:(tx + 1) * T]
+            if ink[ty * T:(ty + 1) * T, tx * T:(tx + 1) * T].mean() > 0.02:
+                continue  # letter strokes set their own column edges; only plain background shows the block grid
             dx = np.abs(np.diff(t, axis=1)).mean(axis=0)  # difference between column c and c+1
             dy = np.abs(np.diff(t, axis=0)).mean(axis=1)
             sx = np.array([dx[np.arange(r, 63, 8)].mean() for r in range(8)])
@@ -231,7 +279,16 @@ def grid_signal(im: Image.Image, jpeg: bool) -> dict | None:
         return None
     vals = list(offs.values())
     mode = max(set(vals), key=vals.count)
-    odd = [k for k, v in offs.items() if v != mode]
+    odd_all = [k for k, v in offs.items() if v != mode]
+    if not odd_all:
+        return None
+    # content pasted from another JPEG carries one other grid, in one place: the odd tiles must share an offset and touch
+    other = max({offs[k] for k in odd_all}, key=lambda v: sum(1 for k in odd_all if offs[k] == v))
+    grid = np.zeros((H // T, W // T), bool)
+    for k in odd_all:
+        if offs[k] == other:
+            grid[k] = True
+    odd = _largest_blob(grid)
     if len(odd) < 3 or len(odd) > 0.4 * len(offs):
         return None
     ys, xs = [k[0] for k in odd], [k[1] for k in odd]
@@ -265,12 +322,6 @@ def analyse(data: bytes) -> dict:
     work = im if max(im.size) <= 1600 else im.crop((0, 0, min(im.width, 1600), min(im.height, 1600)))
     notes = [] if jpeg else ["not a JPEG: compression-history signals were skipped"]
     found = [s for s in (exif_signal(im), ela_signal(work, jpeg), noise_signal(work), duplicate_signal(work), grid_signal(work, jpeg), qtable_signal(im, jpeg)) if s]
-    if not jpeg:
-        # measured on 40 synthetic PNGs: repeated blocks flagged 20 percent of the clean ones and 15 percent of the pasted ones, so on a
-        # lossless screenshot (lists, icons and rows repeat on purpose) the signal cannot tell an edit from a layout. Kept as a weak note.
-        for s in found:
-            if s["name"] == "duplicate":
-                s["strength"] = min(s["strength"], 0.1)
     miss = 1.0
     for s in found:
         miss *= 1 - s["strength"] * 0.8

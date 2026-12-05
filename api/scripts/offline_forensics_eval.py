@@ -134,9 +134,44 @@ def edited_tag(rnd, seed):
     return b.getvalue()
 
 
+def _same_twice(rnd, grain: bool) -> Image.Image:
+    """A genuine inbox: the same operator message received twice, so two blocks of text repeat exactly by design."""
+    g = np.random.default_rng(rnd.randint(0, 10**6))
+    bg = 238 + (g.normal(0, 3.0, (H, W)) if grain else np.zeros((H, W)))
+    im = Image.fromarray(np.clip(bg, 0, 255).astype("uint8")).convert("RGB")
+    d = ImageDraw.Draw(im)
+    msg = [f"MTN MoMo: you received {rnd.randint(1000, 90000)} FCFA", f"from 6XX XXX XXX. Ref {rnd.randint(100000, 999999)}", "New balance shown in your app."]
+    for top in (120, 470):
+        for i, line in enumerate(msg):
+            d.text((30, top + i * 40), line, fill=(40, 40, 40), font=FONT)
+    return im
+
+
+def png_same_message_twice(rnd, seed):
+    b = io.BytesIO()
+    _same_twice(rnd, grain=False).save(b, "PNG")
+    return b.getvalue()
+
+
+def jpeg_same_message_twice(rnd, seed):
+    return to_bytes(_same_twice(rnd, grain=True), 85)
+
+
+def photo_png_copymove(rnd, seed):
+    """A grainy image (a photo of a screen) saved losslessly, with a region copied to another place."""
+    im = base(rnd, seed)
+    reg = im.crop((30, 80, 400, 230))
+    im.paste(reg, (30, 430))
+    b = io.BytesIO()
+    im.save(b, "PNG")
+    return b.getvalue()
+
+
 CLASSES = {"clean": (clean, 0), "clean_forwarded": (clean_twice, 0), "pasted": (pasted, 1), "pasted_resaved": (pasted_fresh_save, 1),
            "copy_move": (copymove, 1), "exif_editor": (edited_tag, 1), "pasted_with_matching_grain": (pasted_noisy, 1),
-           "png_clean": (png_clean, 0), "png_pasted": (png_pasted, 1)}
+           "png_clean": (png_clean, 0), "png_pasted": (png_pasted, 1),
+           "png_same_message_twice": (png_same_message_twice, 0), "jpeg_same_message_twice": (jpeg_same_message_twice, 0),
+           "photo_png_copy_move": (photo_png_copymove, 1)}
 
 
 def run(n: int, threshold: float = 0.4) -> dict:

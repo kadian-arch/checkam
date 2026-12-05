@@ -52,6 +52,37 @@ def _expire_archives(cfg: dict) -> list[str]:
 
 TRACE_KEEP_DAYS = 90
 
+# Every other kind of record has a written limit here, in one place, so nothing is kept by default. "live" means the same
+# period as a saved check (check_keep_days). Rows are deleted, not archived: none of these feed the public totals.
+#   table, date column, days (or "live"), extra condition, date kind
+RECORDS = (
+    ("feedback", "created", 365, "status = 'done'", "iso"),        # handled notes; open notes stay until someone handles them
+    ("notifications", "at", 180, "", "iso"),
+    ("contributions", "created", "live", "", "iso"),                # labels follow the checks they belong to
+    ("report_events", "at", "live", "", "epoch"),                   # number reports for the reputation rule
+    ("watch_history", "at", 1095, "", "iso"),
+    ("reports_issued", "created", 1095, "", "iso"),
+    ("admin_audit", "at", 1095, "", "iso"),
+    ("enrol_codes", "expires", 0, "", "iso"),                        # sign-in and reset codes go once they expire
+    ("reset_codes", "expires", 0, "", "iso"),
+)
+
+
+def _expire_records(cfg: dict) -> dict:
+    out = {}
+    for table, col, days, extra, kind in RECORDS:
+        d = cfg["check_keep_days"] if days == "live" else days
+        cut = (datetime.now(timezone.utc).timestamp() - d * 86400) if kind == "epoch" else _iso(d)
+        where = f"{col} < ?" + (f" AND {extra}" if extra else "")
+        try:
+            with store._lock:
+                n = store.conn().execute(f"DELETE FROM {table} WHERE {where}", (cut,)).rowcount
+                store.conn().commit()
+        except Exception:
+            n = 0  # the table does not exist yet in this database
+        out[table] = n
+    return out
+
 
 def _expire_traces(days: int = TRACE_KEEP_DAYS) -> int:
     """Step logs are for debugging a check, not for keeping: they go after 90 days. The masked check itself follows its own retention."""
@@ -89,6 +120,7 @@ def run(dry_run: bool = False, who: str = "system") -> dict:
     result["campaign_graph"] = world.forget(before=cut)
     result["archives_expired"] = _expire_archives(cfg)
     result["traces_expired"] = _expire_traces()
+    result["records_expired"] = _expire_records(cfg)
     store.set_setting("last_retention", json.dumps({**result, "at": store.now(), "by": who}, default=str))
     return result
 

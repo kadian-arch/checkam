@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://checkam.me/</loc><lastmod>2026-12-03</lastmod><priority>1.0</priority></url>
+  <url><loc>https://checkam.me/pay</loc><lastmod>2026-12-05</lastmod><priority>0.8</priority></url>
+  <url><loc>https://checkam.me/call</loc><lastmod>2026-12-05</lastmod><priority>0.8</priority></url>
+  <url><loc>https://checkam.me/library</loc><lastmod>2026-12-05</lastmod><priority>0.7</priority></url>
+  <url><loc>https://checkam.me/results</loc><lastmod>2026-12-05</lastmod><priority>0.6</priority></url>
   <url><loc>https://checkam.me/privacy</loc><lastmod>2026-12-03</lastmod><priority>0.4</priority></url>
 </urlset>
