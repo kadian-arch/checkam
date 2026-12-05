@@ -4274,6 +4274,34 @@
     ],
     [
      [
+      "Rules and hosted model, near copies hidden (4 Dec 2026, after fixing errors found on this same set)"
+     ],
+     [
+      "1.00"
+     ],
+     [
+      "1.00"
+     ],
+     [
+      "0"
+     ]
+    ],
+    [
+     [
+      "Rules only, near copies hidden (4 Dec 2026, after fixing errors found on this same set)"
+     ],
+     [
+      "1.00"
+     ],
+     [
+      "0.966"
+     ],
+     [
+      "0"
+     ]
+    ],
+    [
+     [
       "Version 6, rules and hosted model, near copies hidden (23 Nov 2026)"
      ],
      [
@@ -4347,6 +4375,15 @@
   {
    "kind": "para",
    "text": "In version 6, recall on the messages that can be judged from their text at all is 0.973, and four checks end in \"need more details\". The strict method hides a message's own record and its near copies, which is harsh for template-like genuine messages: in use, the record would match and clear them.",
+   "fmt": {
+    "spacing": {
+     "after": "140"
+    }
+   }
+  },
+  {
+   "kind": "para",
+   "text": "The two rows of 4 December 2026 come after the rules were corrected for the mistakes found on these same 267 messages. They show that the set is learned, not how CheckAm does on messages it has never seen. The honest starting point is the first blind run of 26 October 2026: precision 0.90 and recall 0.78. Real messages collected from outside the team are the next honest test.",
    "fmt": {
     "spacing": {
      "after": "140"

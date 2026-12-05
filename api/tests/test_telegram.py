@@ -77,7 +77,7 @@ def test_pressing_i_paid_answers_with_the_steps_for_that_situation(monkeypatch):
     monkeypatch.setattr(telegram, "_send", lambda chat, text, *a, **k: sent.append(text))
     monkeypatch.setattr(telegram, "_call", lambda method, **kw: called.append((method, kw)) or {})
     telegram.handle({"callback_query": {"id": "cb1", "from": {"language_code": "en"}, "message": {"chat": {"id": 4242}}, "data": "a:money:C-ca11ba01"}})
-    assert sent and "sent money" in sent[-1] and "within the hour" in sent[-1] and "650 52 87 87" in sent[-1]
+    assert sent and "sent money" in sent[-1] and "Act right away" in sent[-1] and "650 52 87 87" in sent[-1]
     assert any(m == "answerCallbackQuery" and kw["callback_query_id"] == "cb1" for m, kw in called)
 
 

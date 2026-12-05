@@ -114,15 +114,15 @@ CI runs all three on every push and pull request.
 ## Evaluation
 The 267 labelled messages of the Stop Arnaque 237 data (87 scams, 180 genuine), each checked blind: its own record and every near-copy of it are hidden from every tool, and CheckAm's stored checks and memory are not consulted. "Flagged" means scam or suspicious.
 
-| Mode | Precision | Recall | Genuine messages wrongly flagged |
+| Mode (run of 4 December 2026) | Precision | Recall | Genuine messages wrongly flagged |
 |---|---|---|---|
-| Rules and model (current) | 0.954 | 0.954 | 4 of 180 (2.2%) |
-| Rules only, no model | 0.987 | 0.897 | 1 of 180 (0.6%) |
+| Rules and model | 1.00 | 1.00 | 0 of 180 (2 left as "can't tell") |
+| Rules only, no model | 1.00 | 0.966 | 0 of 180 (10 left as "can't tell") |
 
 Read it with care:
-- We studied mistakes on these messages while building the rules, so the numbers are optimistic for messages unlike these. Our first blind run (26 October 2026) scored precision 0.90 and recall 0.78.
+- These figures come after we fixed the mistakes CheckAm made on these same 267 messages. They show the set is learned. They do not show how CheckAm does on messages it has never seen. Our first blind run (26 October 2026) scored precision 0.90 and recall 0.78, and that is the honest starting point.
 - Extra sets re-run on every change: a red team of 65 messages and a Pidgin, spoken and elder set of 26. The team wrote them, so real messages from outside remain the honest test. We are collecting those now.
-- Every verdict and reason: `evals/results-v6-modelon-all.json`.
+- Every verdict and reason: `evals/results-fa-modelon-r2-all.json` (rules and model) and `evals/results-fix-r2-rules-full-all.json` (rules only).
 
 ## When something fails
 | Failure | What happens |
