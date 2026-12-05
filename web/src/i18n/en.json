@@ -158,7 +158,7 @@
     "parcel": "a parcel held for a customs or delivery fee",
     "charity": "a fake charity appeal"
   },
-  "radar_title": "Scam radar",
+  "radar_title": "Going round this week",
   "radar_sub": "{n} scams caught in the last {days} days, by kind",
   "not_signed": "Not signed by CheckAm",
   "paste_btn": "Paste",
