@@ -28,7 +28,7 @@
   ],
   "privacy": "We never know or keep your own number. A number inside a message becomes a code. If the message is judged a scam, the number it asks you to call or pay is also kept encrypted so fraud teams can act on it. Only the administrator can open it, for a written reason that is logged.",
   "stat_checks": "checks made",
-  "stat_flagged": "flagged before money moved",
+  "stat_flagged": "flagged as scam or suspicious",
   "stat_reports": "real scam reports and alerts behind every answer",
   "verdict_scam": "Scam",
   "verdict_suspicious": "Be careful",

@@ -130,6 +130,15 @@ def test_public_check_count_does_not_grow_when_the_same_message_is_repeated():
     assert after["checks"] == before["checks"] and after["repeats"] == before["repeats"] + 1
 
 
+def test_the_evidence_number_on_the_home_page_is_counted_from_the_data_not_typed_in():
+    from checkam.adapters.data import data
+    db = config.ZETARIS_DB
+    want = sum(int(data().sql(f"SELECT count(*) AS n FROM {db}.{t}")[0]["n"]) for t in ("reports", "public_alerts"))
+    assert client.get("/stats/public").json()["evidence"] == want > 0
+    site = (__import__("pathlib").Path(__file__).parents[2] / "web" / "src" / "Site.tsx").read_text(encoding="utf-8")
+    assert not re.search(r"<b>\d+</b>", site), "a figure is typed into the page instead of read from /stats/public"
+
+
 def test_the_desk_and_machine_routes_are_never_listed_by_search_engines():
     for path in ("/analyst/overview", "/admin/api-clients", "/whatsapp/webhook"):
         assert "noindex" in client.get(path).headers.get("x-robots-tag", ""), path
