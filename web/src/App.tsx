@@ -1,9 +1,10 @@
 import { lazy, Suspense, useEffect } from "react";
-import Receipt from "./Receipt";
 import Site from "./Site";
 
 // the analyst portal is a separate, laptop-first app; citizens never download it
 const Portal = lazy(() => import("./Portal"));
+// a shared signed answer is opened from a link, never from the home page: its code loads only then
+const Receipt = lazy(() => import("./Receipt"));
 
 // pages that must never reach a search index: the analyst desk and every shared signed answer
 function NoIndex({ children }: { children: React.ReactNode }) {
@@ -22,6 +23,6 @@ export default function App() {
     return <NoIndex><Suspense fallback={<div className="boot">CheckAm Intel</div>}><Portal /></Suspense></NoIndex>;
   }
   const rc = location.pathname.match(/^\/v\/(C-[0-9a-f]{8,16})\/?$/);
-  if (rc) return <NoIndex><Receipt id={rc[1]} /></NoIndex>;
+  if (rc) return <NoIndex><Suspense fallback={<div className="boot">CheckAm</div>}><Receipt id={rc[1]} /></Suspense></NoIndex>;
   return <Site />;
 }

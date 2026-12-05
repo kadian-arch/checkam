@@ -702,3 +702,71 @@ li.clickable:focus-within, .card.clickable:focus-within, .flag-card:focus-within
 .live .ticker { color: var(--text); background: var(--ink); }
 .live .ticker small { color: var(--muted); }
 .fb-item.focus { outline: 2px solid var(--signal); outline-offset: 4px; border-radius: 6px; }
+
+/* ---------- Before you pay, I am on a call ---------- */
+.task-links { display: grid; gap: 8px; margin: 0; }
+.task-links a { display: block; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: 12px; color: var(--text); text-decoration: none; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.task-links a b { color: var(--paper); }
+.task-links a:hover { border-color: var(--signal); }
+.page-wait { padding: 40px 0; }
+.pay-page, .call-page { max-width: 640px; margin: 0 auto; padding: 30px 0 60px; min-width: 0; }
+.pay-page.report-wrap { max-width: 900px; }
+.pay-page > h1, .call-page > h1 { font: 500 clamp(32px, 7vw, 48px)/1.08 var(--display); letter-spacing: -.03em; color: var(--paper); margin: 0 0 12px; }
+.pay-page > h1:focus, .call-page > h1:focus { outline: none; }
+.pay-page .lede { margin-bottom: 22px; font-size: 17px; }
+.task-form { display: grid; gap: 18px; min-width: 0; }
+.task-form fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.task-form legend { padding: 0; margin-bottom: 8px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.task-form .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.task-form .chip { min-height: 44px; padding: 8px 14px; border: 1px solid var(--edge); border-radius: 999px; background: transparent; color: var(--paper); font: 600 15px var(--body); cursor: pointer; overflow-wrap: anywhere; text-align: center; }
+.task-form .chip.on { background: var(--signal); color: var(--signal-ink); border-color: transparent; }
+.task-form .chip:disabled { opacity: .5; cursor: default; }
+.task-form textarea { min-height: 96px; }
+.pay-unsure { margin: 0; padding: 12px 14px; border-left: 4px solid var(--danger); background: var(--ink-1); border-radius: 0 10px 10px 0; color: var(--paper); font-size: 17px; }
+.pay-box { display: grid; gap: 12px; margin: 0 0 18px; }
+.pay-box .sheet { margin-top: 0; border-color: var(--signal); }
+.pay-ask ol { margin: 0 0 10px; padding-left: 22px; display: grid; gap: 8px; color: var(--paper); font-size: 17px; }
+.pay-ask li { overflow-wrap: anywhere; }
+.pay-ask p { margin: 0; }
+/* the call screen: big text and big targets, used with one thumb while the other hand holds the call */
+.call-page { font-size: 18px; }
+.call-privacy { margin: 0 0 20px; padding: 12px 14px; border: 1px dashed var(--line-2); border-radius: 10px; color: var(--paper); font-size: 16px; line-height: 1.45; }
+.call-mic { display: grid; gap: 8px; }
+.tool.mic.big { min-height: 72px; font-size: 19px; border-width: 2px; }
+.tool.mic.big svg { width: 26px; height: 26px; }
+.tool.mic.big span { white-space: normal; text-align: center; }
+.call-mic .seg { justify-self: start; }
+.call-page .task-form .chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.call-page .task-form .chip { min-height: 56px; border-radius: 12px; font-size: 16px; }
+.primary.big { min-height: 64px; font-size: 20px; }
+.call-answer { --tone: var(--unsure); border: 3px solid var(--tone); border-radius: 18px; padding: 22px 20px; display: grid; gap: 12px; background: var(--ink-1); }
+.call-answer.stop { --tone: var(--danger); }
+.call-answer.careful { --tone: var(--caution); }
+.call-answer.normal { --tone: var(--safe); }
+.call-answer h1 { margin: 0; font: 800 clamp(30px, 9vw, 52px)/1.05 var(--body); letter-spacing: .02em; color: var(--tone); text-transform: uppercase; overflow-wrap: anywhere; }
+.call-answer h1:focus { outline: none; }
+.call-why { margin: 0; color: var(--paper); font-size: 19px; line-height: 1.45; overflow-wrap: anywhere; }
+.call-q { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--ink); color: var(--paper); font-size: 19px; line-height: 1.45; overflow-wrap: anywhere; }
+.call-q b { display: block; font-size: 14px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+.call-actions { display: grid; gap: 10px; margin: 18px 0; }
+.call-actions .ghost { justify-content: center; min-height: 52px; }
+@media (max-width: 340px) { .call-page .task-form .chips { grid-template-columns: 1fr; } }
+.lite-btn { border: 1px solid var(--edge); background: var(--ink-1); color: var(--paper); border-radius: 999px; padding: 8px 12px; min-height: 40px; font: 600 14px var(--body); cursor: pointer; }
+.lite-btn.on { background: var(--signal); color: var(--signal-ink); border-color: transparent; }
+@media (max-width: 520px) { .lite-btn { min-height: 44px; } }
+.masthead .links a[aria-current="page"] { color: var(--paper); text-decoration: underline; text-underline-offset: 4px; }
+
+/* ---------- Lite (low-data) mode: the phone's own fonts, no decoration, no motion; every control still works ---------- */
+:root[data-lite] { --display: Georgia, "Times New Roman", serif; --body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --mono: ui-monospace, Consolas, monospace; }
+:root[data-lite] body::before { display: none; }
+:root[data-lite] *, :root[data-lite] *::before, :root[data-lite] *::after { animation: none !important; transition: none !important; }
+:root[data-lite] { scroll-behavior: auto; }
+:root[data-lite] .console { box-shadow: none; }
+:root[data-lite] .console::after, :root[data-lite] .console-bar span { display: none; }
+:root[data-lite] .panel.install, :root[data-lite] .panel.analysts { background: var(--ink-1); }
+:root[data-lite] .masthead { background: var(--ink); }
+/* decorative or demo media never load in Lite: mark it with .demo-media (or data-demo) and it is left out */
+:root[data-lite] .demo-media, :root[data-lite] [data-demo], :root[data-lite] video { display: none !important; }
+/* the narrow-screen menu now holds more links: on the smallest phones it spans the screen instead of running off the left edge */
+@media (max-width: 400px) { .menu > div { position: fixed; left: 12px; right: 12px; top: 64px; min-width: 0; } }
+.task-form fieldset.field legend { padding: 0; font-weight: 400; }

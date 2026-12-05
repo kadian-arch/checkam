@@ -11,4 +11,26 @@
     var l = localStorage.getItem("checkam.lang") || (navigator.language || "en").slice(0, 2);
     if (l === "fr" || l === "en") document.documentElement.setAttribute("lang", l);
   } catch (e) {}
+  // Lite (low-data) mode, same rule as src/lite.ts: the person's choice, else Data Saver or a 2G link.
+  // In Lite the web fonts are never requested and the page uses the phone's own fonts.
+  var lite = null;
+  try { var s = localStorage.getItem("checkam.lite"); lite = s === "1" ? true : s === "0" ? false : null; } catch (e) {}
+  if (lite === null) {
+    var c = navigator.connection;
+    lite = !!c && (c.saveData === true || c.effectiveType === "slow-2g" || c.effectiveType === "2g");
+  }
+  if (lite) { document.documentElement.setAttribute("data-lite", ""); return; }
+  var head = document.head;
+  ["https://fonts.googleapis.com", "https://fonts.gstatic.com"].forEach(function (h) {
+    var p = document.createElement("link");
+    p.rel = "preconnect";
+    p.href = h;
+    if (h.indexOf("gstatic") > 0) p.crossOrigin = "";
+    head.appendChild(p);
+  });
+  var f = document.createElement("link");
+  f.rel = "stylesheet";
+  f.href = "https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Fraunces:opsz,wght,SOFT,WONK@9..144,400..700,0..100,0..1&family=JetBrains+Mono:wght@400;500;600&display=swap";
+  f.setAttribute("data-fonts", "");
+  head.appendChild(f);
 })();

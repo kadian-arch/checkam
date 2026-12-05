@@ -19,7 +19,7 @@ function plain(e: Evidence, t: Dict): string {
   return e.detail ?? "";
 }
 
-export default function VerdictReport({ card, t, onAgain, askSender, followUp }: { card: Card; t: Dict; onAgain: () => void; askSender?: (who: string) => void; followUp?: (answer: string) => void }) {
+export default function VerdictReport({ card, t, onAgain, askSender, followUp, extra }: { card: Card; t: Dict; onAgain: () => void; askSender?: (who: string) => void; followUp?: (answer: string) => void; extra?: React.ReactNode }) {
   const [who, setWho] = useState("");
   const [answer, setAnswer] = useState("");
   const [flagOpen, setFlagOpen] = useState(false);
@@ -63,6 +63,8 @@ export default function VerdictReport({ card, t, onAgain, askSender, followUp }:
       <p className="report-explain">{card.explain}</p>
       {card.image_note && <p className="image-note" role="note">{card.image_note}</p>}
       {card.campaign && <p className="campaign"><span className="pulse" />{fill(t.campaign_badge, { n: card.campaign.size })}</p>}
+      {/* a page that opened this check can add its own box right under the answer (Before you pay: the questions to ask) */}
+      {extra}
 
       {askSender && (
         <form className="sheet ask" onSubmit={(e) => { e.preventDefault(); if (who.trim()) askSender(who.trim()); }}>

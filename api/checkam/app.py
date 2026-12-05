@@ -1241,6 +1241,9 @@ if WEB.exists():
         page = re.sub(r'(<meta property="og:url" content=")[^"]*(")', lambda m: m.group(1) + _html.escape(f"https://checkam.me/v/{rid}", quote=True) + m.group(2), page, count=1)
         return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 
+    # the pages of the public site; any other path still opens the app but answers 404 to a search engine
+    PUBLIC_PAGES = ("", "privacy", "pay", "call", "library", "results")
+
     @app.get("/{path:path}")
     def spa(path: str, request: Request):
         if path in ("docs", "redoc", "openapi.json") and not _docs:
@@ -1258,6 +1261,6 @@ if WEB.exists():
             return r
         if path.startswith("analyst"):
             return FileResponse(WEB / "index.html", headers={"X-Robots-Tag": "noindex"})
-        if path not in ("", "privacy"):
+        if path.rstrip("/") not in PUBLIC_PAGES:
             return FileResponse(WEB / "index.html", status_code=404)   # the app still opens, but a search engine is told the page does not exist
         return FileResponse(WEB / "index.html")
