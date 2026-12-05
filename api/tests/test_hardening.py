@@ -112,11 +112,13 @@ def test_private_pages_are_not_indexed_and_unknown_pages_are_not_found():
 
 @pytest.mark.skipif(not (WEB / "index.html").exists(), reason="web app not built here")
 def test_before_you_pay_and_on_a_call_pages_are_real_pages():
-    """/pay, /call, /library and /results are pages of the site: they open the app with 200, so a shared link and the installed app's cache both work."""
-    for page in ("/pay", "/call", "/pay/", "/library", "/results"):
+    """/pay, /call and /library are pages of the site: they open the app with 200, so a shared link and the installed app's cache both work."""
+    for page in ("/pay", "/call", "/pay/", "/library"):
         r = client.get(page)
         assert r.status_code == 200 and 'id="root"' in r.text
         assert r.headers.get("x-robots-tag") != "noindex"
+    # the measured results page was taken off the public site; the figures live in the README and the project document
+    assert client.get("/results").status_code == 404
 
 
 def test_public_check_count_does_not_grow_when_the_same_message_is_repeated():

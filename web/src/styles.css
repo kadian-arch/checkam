@@ -91,9 +91,6 @@ textarea { min-height: 150px; resize: vertical; }
   background: linear-gradient(130deg, rgba(245,165,36,.35), transparent 30%, transparent 70%, rgba(90,169,255,.18)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor; mask-composite: exclude; padding: 1px; }
 .console.busy::after { animation: scan 2s linear infinite; background-size: 200% 200%; }
-.console-bar { display: flex; align-items: center; gap: 7px; height: 42px; border-bottom: 1px solid var(--line); margin: 0 -22px 4px; padding: 0 18px; }
-.console-bar span { width: 10px; height: 10px; border-radius: 50%; background: var(--line-2); }
-.console-bar code { margin-left: 10px; color: var(--faint); }
 .row { display: flex; gap: 12px; align-items: flex-end; }
 .grow { flex: 1; }
 .file { display: inline-flex; align-items: center; gap: 8px; height: 50px; padding: 0 14px; border: 1px dashed var(--line-2); border-radius: 10px; color: var(--muted); cursor: pointer; white-space: nowrap; font-size: 15px; }
@@ -424,7 +421,6 @@ textarea { resize: vertical; min-height: 132px; }
   .panel h3 { font-size: 26px; }
   .alert { padding: 18px 16px; }
   .console { padding: 0 16px 18px; }
-  .console-bar { margin: 0 -16px 4px; }
   .theme, .lang { min-height: 44px; }
 }
 @media (max-width: 360px) {
@@ -512,7 +508,7 @@ a.primary, a.ghost { text-decoration: none; }
 .chip-btn { min-height: 40px; white-space: nowrap; }
 .context .chip, .acted .chip { min-height: 40px; }
 :root[data-theme="light"] .brand b, :root[data-theme="light"] .n, :root[data-theme="light"] .hero h1 em, :root[data-theme="light"] .eyebrow { color: #8a5200; }
-:root[data-theme="light"] .privacy, :root[data-theme="light"] .console-bar code { color: #566074; }
+:root[data-theme="light"] .privacy { color: #566074; }
 .menu { display: none; position: relative; }
 .menu summary { list-style: none; cursor: pointer; font-size: 22px; padding: 6px 10px; min-height: 40px; display: grid; place-items: center; }
 .menu summary::-webkit-details-marker { display: none; }
@@ -531,7 +527,7 @@ a.primary, a.ghost { text-decoration: none; }
 .legal h2 { font-size: 1.15rem; margin: 26px 0 4px; }
 .legal p { margin: 4px 0; line-height: 1.65; color: var(--text); }
 .shots li img { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line-2); }
-:root[data-theme="dark"] .privacy, :root[data-theme="dark"] .console-bar code { color: #a9b6c9; }
+:root[data-theme="dark"] .privacy { color: #a9b6c9; }
 .skip-link { position: absolute; left: -999px; top: 8px; z-index: 60; padding: 10px 14px; background: var(--paper); color: var(--ink); border-radius: 8px; }
 .skip-link:focus { left: 8px; }
 .adm-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 10px 0; }
@@ -762,7 +758,7 @@ li.clickable:focus-within, .card.clickable:focus-within, .flag-card:focus-within
 :root[data-lite] *, :root[data-lite] *::before, :root[data-lite] *::after { animation: none !important; transition: none !important; }
 :root[data-lite] { scroll-behavior: auto; }
 :root[data-lite] .console { box-shadow: none; }
-:root[data-lite] .console::after, :root[data-lite] .console-bar span { display: none; }
+:root[data-lite] .console::after { display: none; }
 :root[data-lite] .panel.install, :root[data-lite] .panel.analysts { background: var(--ink-1); }
 :root[data-lite] .masthead { background: var(--ink); }
 /* decorative or demo media never load in Lite: mark it with .demo-media (or data-demo) and it is left out */

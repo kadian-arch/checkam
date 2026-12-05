@@ -14,11 +14,10 @@ import { applyLite, connection, isLite, pickLite, saveLite, savedLite, slowLink 
 import PayPage from "./Pay";
 import CallPage from "./Call";
 
-// the scam library and our results are reading pages: their content loads only when opened
+// the scam library is a reading page: its content loads only when opened
 const Library = lazy(() => import("./Library"));
-const Results = lazy(() => import("./Results"));
-type Page = "home" | "privacy" | "pay" | "call" | "library" | "results";
-const PAGES: Record<string, Page> = { "/privacy": "privacy", "/pay": "pay", "/call": "call", "/library": "library", "/results": "results" };
+type Page = "home" | "privacy" | "pay" | "call" | "library";
+const PAGES: Record<string, Page> = { "/privacy": "privacy", "/pay": "pay", "/call": "call", "/library": "library" };
 
 // iPhones do not let a web app into the share sheet, so iPhone users share to Telegram and the bot instead
 const isIOS = typeof navigator !== "undefined" && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
@@ -91,7 +90,7 @@ export default function Site() {
   const onPrivacy = page === "privacy";
   useEffect(() => {
     if (location.pathname === "/" || page !== "home") {
-      document.title = page === "home" ? t.meta_title : `${{ privacy: t.privacy_title, pay: t.pay_title, call: t.call_title, library: t.nav_library, results: t.nav_results }[page]} · CheckAm`;
+      document.title = page === "home" ? t.meta_title : `${{ privacy: t.privacy_title, pay: t.pay_title, call: t.call_title, library: t.nav_library }[page]} · CheckAm`;
       document.querySelector("meta[name=description]")?.setAttribute("content", t.meta_desc);
     }
   }, [lang, page]);
@@ -106,6 +105,7 @@ export default function Site() {
           <a href="/call" aria-current={page === "call" ? "page" : undefined}>{t.nav_call}</a>
           <a href="/#how">{t.nav_how}</a>
           <a href="/#alerts">{t.nav_alerts}</a>
+          <a href="/library" aria-current={page === "library" ? "page" : undefined}>{t.nav_library}</a>
         </nav>
         <Menu t={t} />
         <div className="actions">
@@ -117,9 +117,9 @@ export default function Site() {
       </header>
 
       <main id="main" tabIndex={-1}>
-      {page === "pay" || page === "call" || page === "library" || page === "results" ? (
+      {page === "pay" || page === "call" || page === "library" ? (
         <Suspense fallback={<p className="muted page-wait" role="status">{t.loading}</p>}>
-          {page === "pay" ? <PayPage t={t} lang={lang} /> : page === "call" ? <CallPage t={t} lang={lang} /> : page === "library" ? <Library lang={lang} /> : <Results lang={lang} />}
+          {page === "pay" ? <PayPage t={t} lang={lang} /> : page === "call" ? <CallPage t={t} lang={lang} /> : <Library lang={lang} />}
         </Suspense>
       ) : onPrivacy ? <PrivacyPage t={t} keep={stats?.retention?.keep_months ?? 24} archive={stats?.retention?.archive_months ?? 72} /> : (<>
         <Hero t={t} lang={lang} shared={shared} />
@@ -141,7 +141,7 @@ export default function Site() {
       <footer className="foot">
         <div className="brand small"><Logo /><span>Check<b>Am</b></span></div>
         <p>{t.footer_data}</p>
-        <p className="foot-links"><a href="/library">{t.nav_library}</a> · <a href="/results">{t.nav_results}</a> · <a href="/privacy">{t.privacy_title}</a> · <a href="/analyst">{t.footer_analysts}</a> · <Feedback lang={lang} /></p>
+        <p className="foot-links"><a href="/library">{t.nav_library}</a> · <a href="/privacy">{t.privacy_title}</a> · <a href="/analyst">{t.footer_analysts}</a> · <Feedback lang={lang} /></p>
       </footer>
     </div>
   );
@@ -164,7 +164,7 @@ function Menu({ t }: { t: Dict }) {
       <summary aria-label={t.nav_menu}><span aria-hidden>☰</span></summary>
       <div onClick={(e) => { if ((e.target as HTMLElement).closest("a") && box.current) box.current.open = false; }}>
         <a href="/pay">{t.nav_pay}</a><a href="/call">{t.nav_call}</a>
-        <a href="/#how">{t.nav_how}</a><a href="/#alerts">{t.nav_alerts}</a><a href="/library">{t.nav_library}</a><a href="/results">{t.nav_results}</a><a href="/privacy">{t.privacy_title}</a>
+        <a href="/#how">{t.nav_how}</a><a href="/#alerts">{t.nav_alerts}</a><a href="/library">{t.nav_library}</a><a href="/privacy">{t.privacy_title}</a>
       </div>
     </details>
   );
@@ -271,7 +271,6 @@ ${t.followup_prefix} ${a})`; setText(more); setCard(null); go(sender, more); }} 
       </div>
 
       <div className={`console ${busy ? "busy" : ""}`} aria-busy={busy}>
-        <div className="console-bar"><span /><span /><span /><code>checkam://check</code></div>
         <div className="field">
           <label className="field-label" htmlFor="message-box">{t.paste_label}</label>
           <textarea id="message-box" ref={box} value={text} onChange={(e) => setText(e.target.value)} placeholder={t.paste_placeholder} rows={6} maxLength={4000} disabled={busy} />

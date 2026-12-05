@@ -1,4 +1,4 @@
-/* Library (/library) and measured results (/results). Uses the site's colour variables only. */
+/* Scam library (/library). Uses the site's colour variables only. */
 .cx { position: relative; z-index: 1; max-width: 1040px; margin: 0 auto; padding: 32px 20px 64px; }
 .cx h1 { font-family: var(--display); font-weight: 600; font-size: clamp(28px, 5vw, 44px); line-height: 1.1; margin: 0 0 12px; color: var(--paper); }
 .cx h2 { font-family: var(--display); font-weight: 600; font-size: 24px; margin: 36px 0 10px; color: var(--paper); }
@@ -35,25 +35,6 @@
 .cx-ex .cx-tr { display: block; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line-2); color: var(--muted); }
 .cx-ex .cx-tag { display: block; font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin-bottom: 4px; }
 .cx-empty { color: var(--muted); padding: 24px 0; }
-
-/* results */
-.cx-tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--ink-1); }
-.cx-table { width: 100%; border-collapse: collapse; font-size: 15px; min-width: 640px; }
-.cx-table th, .cx-table td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
-.cx-table thead th { font: 500 12px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-.cx-table tbody tr:last-child td { border-bottom: 0; }
-.cx-table td.num { font-family: var(--mono); white-space: nowrap; }
-.cx-table tr.blind th { box-shadow: inset 3px 0 0 var(--signal); }
-.cx-badge { display: inline-block; font: 500 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: 2px 8px;
-  border-radius: 999px; border: 1px solid var(--line-2); color: var(--muted); margin-left: 6px; white-space: nowrap; }
-.cx-badge.blind { border-color: var(--signal); color: var(--signal); }
-.cx-badge.synthetic { border-color: var(--caution); color: var(--caution); }
-.cx-notes { margin: 14px 0 0; padding-left: 20px; }
-.cx-notes li + li { margin-top: 6px; }
-.cx-defs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; margin: 16px 0 0; }
-.cx-defs div { background: var(--ink-1); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 15px; }
-.cx-defs b { display: block; color: var(--paper); margin-bottom: 2px; }
-.cx-src { font-family: var(--mono); font-size: 12px; color: var(--faint); overflow-wrap: anywhere; }
 
 @media (max-width: 520px) {
   .cx { padding: 24px 14px 48px; }

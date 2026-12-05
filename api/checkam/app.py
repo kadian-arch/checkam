@@ -1259,7 +1259,7 @@ if WEB.exists():
         return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 
     # the pages of the public site; any other path still opens the app but answers 404 to a search engine
-    PUBLIC_PAGES = ("", "privacy", "pay", "call", "library", "results")
+    PUBLIC_PAGES = ("", "privacy", "pay", "call", "library")
 
     @app.get("/{path:path}")
     def spa(path: str, request: Request):

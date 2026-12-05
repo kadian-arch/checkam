@@ -366,8 +366,8 @@ ACTED = ("nothing", "clicked", "code", "money", "documents", "installed")
 
 AFTER = {
     "money": [
-        ("Act within the hour: tell your operator or bank that the transfer was fraud, using its official line, and ask them to block the receiving number and the transaction",
-         "Agissez dans l'heure : dites à votre opérateur ou à votre banque que le transfert est une fraude, par sa ligne officielle, et demandez de bloquer le numéro receveur et la transaction"),
+        ("Act right away: tell your operator or bank that the transfer was fraud, using its official line, and ask them to block the receiving number and the transaction",
+         "Agissez tout de suite : dites à votre opérateur ou à votre banque que le transfert est une fraude, par sa ligne officielle, et demandez de bloquer le numéro receveur et la transaction"),
         ("Keep the transaction ID, the receiving number and a screenshot of the conversation. Do not delete anything",
          "Gardez l'identifiant de la transaction, le numéro receveur et une capture de la conversation. Ne supprimez rien"),
         ("Report it with those proofs to the police or gendarmerie, and to ANTIC on 8202. Anyone who offers to recover your money for a fee is a second scam",
