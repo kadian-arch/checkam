@@ -105,24 +105,20 @@ Set `MODEL_API_KEY` (an OpenAI-compatible endpoint; we use NVIDIA Nemotron) for 
 
 ## Tests
 ```bash
-python -m pytest -q api/tests          # about 715 tests, offline
+python -m pytest -q api/tests          # more than 700 tests, offline
 cd engines/world-model && npm run conformance
 cd engines/scout-intent && npm run evals
 ```
 CI runs all three on every push and pull request.
 
 ## Evaluation
-The 267 labelled messages of the Stop Arnaque 237 data (87 scams, 180 genuine), each checked blind: its own record and every near-copy of it are hidden from every tool, and CheckAm's stored checks and memory are not consulted. "Flagged" means scam or suspicious.
+The only accuracy figure we publish is the first blind run, on 26 October 2026: the 267 labelled messages of the Stop Arnaque 237 data (87 scams, 180 genuine) gave precision 0.90 and recall 0.78. "Flagged" means scam or suspicious.
 
-| Mode (run of 4 December 2026) | Precision | Recall | Genuine messages wrongly flagged |
-|---|---|---|---|
-| Rules and model | 1.00 | 1.00 | 0 of 180 (2 left as "can't tell") |
-| Rules only, no model | 1.00 | 0.966 | 0 of 180 (10 left as "can't tell") |
+Since then we studied CheckAm's mistakes on those same messages and fixed the rules. Later scores on that set are therefore not a fair measure of how CheckAm does on new messages, and we do not quote them as accuracy. We use them as regression checks: anything that worked before must still work. When a later run scores close to perfect, we treat it as a sign to look for leakage, not as a result.
 
-Read it with care:
-- These figures come after we fixed the mistakes CheckAm made on these same 267 messages. They show the set is learned. They do not show how CheckAm does on messages it has never seen. Our first blind run (26 October 2026) scored precision 0.90 and recall 0.78, and that is the honest starting point.
-- Extra sets re-run on every change: a red team of 65 messages and a Pidgin, spoken and elder set of 26. The team wrote them, so real messages from outside remain the honest test. We are collecting those now.
-- Every verdict and reason: `evals/results-fa-modelon-r2-all.json` (rules and model) and `evals/results-fix-r2-rules-full-all.json` (rules only).
+- Sets re-run on every change: the 267 messages above, a red team of 65 messages and a Pidgin, spoken and elder set of 31 (5 of them written by an outside contributor).
+- The next real figure will come from a new blind set, frozen before anyone studies it. It will be published whatever it is.
+- Every verdict and reason of every run is kept in `evals/`.
 
 ## When something fails
 | Failure | What happens |
