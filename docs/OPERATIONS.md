@@ -37,6 +37,13 @@ limited to 5 tries a minute per address, and a session lasts 12 hours.
 | Review flags | Until an analyst reads them, then 24 months | Deleted |
 | Monthly totals | Kept | They keep the public counter correct |
 | Published alerts | Public page shows 90 days | Older alerts leave the page and stay in the signed log |
+| Messages people give for the dataset (with their own masked copy of the text) | 3 years | Written to `dataset-contributions-YYYY.jsonl.gz`, then removed; never simply deleted |
+| Analysts' decisions on checks (with the masked text) | 3 years | Written to `dataset-decisions-YYYY.jsonl.gz`, then removed |
+| Kept copies of signed PDF reports | 3 years | Deleted with their register entry |
+
+The dataset files are kept until the administrator removes them. "Download all labelled messages" in the desk (Contributions), or
+`python api/scripts/export_dataset.py out.csv`, gives the decisions and the given messages in the columns `dataset_curate.py` reads.
+A person who asks for their check to be deleted takes its contribution and decision with it.
 
 The periods can be changed in the Administration tab (Retention). The cleanup runs by itself every 24 hours and can be
 previewed (dry run) or run on demand. The archive is stored beside the database, so on Render it lives on the
@@ -49,13 +56,28 @@ record per line.
 
 - **An alert**: "Take down" hides it from the public page and keeps its signed record, so the chain of signatures still
   verifies. "Restore" brings it back. The public alerts list is cached for up to a minute.
-- **One check**: "Delete one check" removes it from the database, its signed answer, review flags and the campaign graph.
+- **One check**: "Delete one check" removes it from the database, its signed answer, review flags, any contribution or analyst decision on it and the campaign graph.
 - Every administrator action is written to the log at the bottom of the tab.
 
 ## French alert titles
 
 A French title sits beside the signed record, not inside it, so old signed alerts are untouched. When an analyst leaves
 the French title empty it is translated at publish time, and every day any alert without one gets a translation.
+
+## Analyst memory
+
+An analyst's confirm or correct is kept for good and decides the next check of the same message; a similar but different
+message gets it only as a reason. A "genuine" decision never overrules a message that asks for a PIN, a code or a transfer
+to a person. Published alerts are kept the same way. Once a day, and on "Tidy memory now", the memory engine merges
+near-identical notes CheckAm made by itself (same verdict only) and lets unused ones fade; analyst decisions and alerts are
+never touched.
+
+## Telegram bot profile
+
+The bot's name, descriptions and command menu live in `api/checkam/telegram.py` with a version, `PROFILE_VERSION`, in
+Semantic Versioning: MAJOR when a command is removed or renamed, MINOR when one is added, PATCH for wording. After a
+change is deployed, raise the version and run `python api/scripts/telegram_profile.py --dry-run`, then without
+`--dry-run`. The version shows at the end of the bot's description and in /about.
 
 ## Campaign graph
 
