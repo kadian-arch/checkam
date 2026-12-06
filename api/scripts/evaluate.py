@@ -9,7 +9,6 @@ campaign graph is not touched.
   MODEL_API_KEY= python api/scripts/evaluate.py --tag rules             # agents without Nemotron
 """
 import argparse
-import difflib
 import json
 import os
 import re
@@ -26,6 +25,7 @@ os.environ.setdefault("CHECKAM_SEED_ON_START", "false")
 os.environ["CHECKAM_LEARNED"] = "off"
 
 from checkam import agents, config  # noqa: E402
+from checkam.similarity import is_near_copy  # noqa: E402
 from checkam.adapters.data import data  # noqa: E402
 
 ap = argparse.ArgumentParser()
@@ -73,11 +73,9 @@ def _norm(s: str) -> str:
 
 
 def near_copies(r) -> tuple:
-    me = _norm(r["text"])
-    if args.loose or not me:
+    if args.loose or not _norm(r["text"]):
         return (r["id"],)
-    return (r["id"],) + tuple(o["id"] for o in everything
-                              if o["id"] != r["id"] and difflib.SequenceMatcher(None, me, _norm(o["text"])).ratio() >= 0.75)
+    return (r["id"],) + tuple(o["id"] for o in everything if o["id"] != r["id"] and is_near_copy(r["text"], o["text"]))
 
 
 # the meaning vectors are ready before the first message, so every message is scored the same way

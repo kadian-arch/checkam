@@ -1,3 +1,4 @@
+import { SpeakPick } from "./SpeakPick";
 import { useEffect, useRef, useState } from "react";
 import type { Dict, Lang } from "./i18n";
 import type { Context } from "./api";
@@ -8,8 +9,8 @@ import VoiceHelp from "./VoiceHelp";
 import VerdictReport from "./VerdictReport";
 import { callQuestion } from "./payQuestions";
 
-// "I am on a call": a suspicious call is happening now. Nothing here records or listens to the call; the person types,
-// or taps the microphone and says, what the caller is asking. The answer comes first in three words, then one line why
+// "I am on a call": a suspicious call is happening now. Nothing here records or listens to the call; the person taps what
+// the caller is asking for, or types it, or says it into the microphone if the phone allows it during a call. The answer comes first in three words, then one line why
 // and the one question to put to the caller.
 const ASKS = ["money", "code", "link", "app", "agent", "secret"] as const;
 type Ask = (typeof ASKS)[number];
@@ -24,7 +25,7 @@ export default function Call({ t, lang }: { t: Dict; lang: Lang }) {
   const [dictated, setDictated] = useState(false);
   const [full, setFull] = useState(false);
   const { busy, stage, card, setCard, err, run } = useCheckRun(t);
-  const { dictate, listening, voiceMsg, speech, setSpeech, voiceHelp, setVoiceHelp } =
+  const { dictate, mic, choosing, listening, voiceMsg, speech, voiceHelp, setVoiceHelp } =
     useDictation(t, lang, (said) => { setDictated(true); setText((was) => (was ? was + " " : "") + said); });
   const answer = useRef<HTMLHeadingElement>(null);
   const formTop = useRef<HTMLHeadingElement>(null);
@@ -67,7 +68,8 @@ export default function Call({ t, lang }: { t: Dict; lang: Lang }) {
         <div className={`call-answer ${kind}`}>
           <h1 tabIndex={-1} ref={answer}>{t[`call_short_${kind}` as keyof Dict] as string}</h1>
           <p className="call-why">{why}</p>
-          <p className="call-q"><b>{t.call_ask_them}</b> {q}</p>
+          {/* after "hang up" the page never asks the person to keep talking: the question is only for a careful or unsure answer */}
+          {kind === "stop" ? <p className="call-q">{t.call_hangup}</p> : <p className="call-q"><b>{t.call_ask_them}</b> {q}</p>}
         </div>
         <div className="call-actions">
           <button className="primary" type="button" onClick={again}>{t.call_again}</button>
@@ -83,25 +85,7 @@ export default function Call({ t, lang }: { t: Dict; lang: Lang }) {
       <h1 tabIndex={-1} ref={formTop}>{t.call_title}</h1>
       <p className="call-privacy">{t.call_no_record}</p>
       <form className="task-form" onSubmit={submit} aria-busy={busy}>
-        {canDictate && (
-          <div className="call-mic">
-            <button type="button" className={listening ? "tool mic big on" : "tool mic big"} disabled={busy} aria-pressed={listening} aria-label={listening ? t.voice_stop : t.call_speak} onClick={() => { void dictate(); }}>
-              <svg viewBox="0 0 24 24" aria-hidden><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3" /></svg>
-              <span>{listening ? t.voice_stop : t.call_speak}</span>
-            </button>
-            <div className="seg" role="group" aria-label={t.voice_language}>
-              {([["en", "EN"], ["fr", "FR"], ["pcm", t.voice_pidgin]] as [Speech, string][]).map(([l, name]) => (
-                <button key={l} type="button" aria-pressed={speech === l} className={speech === l ? "on" : ""} disabled={busy || listening} onClick={() => setSpeech(l)}>{name}</button>
-              ))}
-            </div>
-          </div>
-        )}
-        {voiceHelp && <VoiceHelp t={t} help={voiceHelp} retry={() => { setVoiceHelp(null); void dictate(); }} close={() => setVoiceHelp(null)} />}
-        {(voiceMsg || !canDictate) && <p className="voice-msg" role="status" aria-live="polite">{voiceMsg || t.voice_hint}</p>}
-        <label className="field">
-          <span>{t.call_what}</span>
-          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} maxLength={3000} placeholder={t.call_what_ph} disabled={busy} />
-        </label>
+        {/* the buttons come first: many phones will not let a page use the microphone while a call is going on */}
         <fieldset className="field call-asks">
           <legend>{t.call_asks}</legend>
           <div className="chips">
@@ -111,6 +95,22 @@ export default function Call({ t, lang }: { t: Dict; lang: Lang }) {
             ))}
           </div>
         </fieldset>
+        <label className="field">
+          <span>{t.call_what}</span>
+          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} maxLength={3000} placeholder={t.call_what_ph} disabled={busy} />
+        </label>
+        {canDictate && (
+          <div className="call-mic">
+            <p className="call-mic-note">{t.call_mic_note}</p>
+            <button type="button" className={listening ? "tool mic on" : "tool mic"} disabled={busy} aria-pressed={listening} aria-expanded={choosing} aria-label={listening ? t.voice_stop : t.call_speak} onClick={mic}>
+              <svg viewBox="0 0 24 24" aria-hidden><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3" /></svg>
+              <span>{listening ? t.voice_stop : t.call_speak}</span>
+            </button>
+            {choosing && <SpeakPick t={t} speech={speech} disabled={busy} pick={(l) => { void dictate(l); }} />}
+          </div>
+        )}
+        {voiceHelp && <VoiceHelp t={t} help={voiceHelp} retry={() => { setVoiceHelp(null); void dictate(); }} close={() => setVoiceHelp(null)} />}
+        {(voiceMsg || !canDictate) && <p className="voice-msg" role="status" aria-live="polite">{voiceMsg || t.voice_hint}</p>}
         <button className="primary big" type="submit" disabled={!ready || busy}>{busy ? t.checking : t.check}<span aria-hidden>→</span></button>
         <p className="sr-only" role="status">{busy ? stage : ""}</p>
         {busy && <p className="muted" aria-hidden>{stage}…</p>}

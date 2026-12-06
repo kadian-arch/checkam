@@ -439,3 +439,35 @@ def vetted(line: str) -> bool:
     if any(re.sub(r"\s", "", m) not in allowed_tokens() for m in _NUM.findall(line)):
         return False
     return not re.search(r"(?i)\b(guarantee|garanti\w*|you will (?:get|recover)|vous (?:r[ée]cup[ée]rerez|serez rembours))", line)
+
+
+# the scam_types tags of the Stop Arnaque 237 data, in words a person reads; public text never shows a raw tag
+TAG_NAMES = {
+    "account_blocked": ("a fake \"your account is blocked\" notice", "un faux avis de compte bloqué"),
+    "advance_fee": ("a fee asked before a promised gain", "des frais demandés avant un gain promis"),
+    "credential_request": ("a request for a code, PIN or password", "une demande de code, de PIN ou de mot de passe"),
+    "deposit_withdrawal_trap": ("a deposit or withdrawal trap", "un piège au dépôt ou au retrait"),
+    "family_emergency": ("a fake family emergency", "une fausse urgence familiale"),
+    "fake_agent_support": ("a fake operator agent or customer service", "un faux agent ou faux service client"),
+    "fake_concours_admission": ("a fake exam or admission offer", "un faux concours ou une fausse admission"),
+    "fake_document": ("a fake document", "un faux document"),
+    "fake_job": ("a fake job offer", "une fausse offre d'emploi"),
+    "fake_prize_promo": ("a fake prize or promotion", "un faux gain ou une fausse promotion"),
+    "fake_scholarship_visa": ("a fake scholarship or visa offer", "une fausse bourse ou un faux visa"),
+    "fake_seller_delivery": ("a fake seller or delivery", "un faux vendeur ou une fausse livraison"),
+    "fake_social_profile": ("a fake social media profile", "un faux profil sur les réseaux sociaux"),
+    "hacked_account_money": ("a hacked account asking for money", "un compte piraté qui demande de l'argent"),
+    "investment_ponzi_crypto": ("a fake investment that promises to multiply your money", "un faux investissement qui promet de multiplier votre argent"),
+    "loan_scam": ("a fake loan", "un faux prêt"),
+    "official_impersonation": ("someone posing as an official", "quelqu'un qui se fait passer pour un officiel"),
+    "phishing_link": ("a link to a fake page", "un lien vers une fausse page"),
+    "romance": ("a fake romance", "une fausse relation amoureuse"),
+    "sim_swap": ("a SIM swap", "un vol de numéro par changement de SIM"),
+    "threat_extortion": ("threats to get money", "des menaces pour obtenir de l'argent"),
+    "wrong_number_reversal": ("money \"sent by mistake\"", "de l'argent « envoyé par erreur »"),
+}
+
+
+def tag_names(tags, lang: str) -> list[str]:
+    i = 1 if lang == "fr" else 0
+    return [TAG_NAMES[t][i] for t in (tags or []) if t in TAG_NAMES]

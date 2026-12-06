@@ -1,3 +1,4 @@
+import { SpeakPick } from "./SpeakPick";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { loadOfflineModel, looksRisky } from "./offline";
 import { api, streamCheck, MAX_SHOTS, type Card, type Context, type TraceLine, type PublicStats } from "./api";
@@ -6,18 +7,20 @@ import { fill, plural, LANGS, pickLang, type Dict, type Lang } from "./i18n";
 import VerdictReport from "./VerdictReport";
 import Logo from "./Logo";
 import Feedback from "./Feedback";
+import Icon from "./icons";
 import type { Speech } from "./voice";
 import VoiceHelp from "./VoiceHelp";
 import { canDictate, useDictation } from "./dictation";
 import { applyLite, connection, isLite, pickLite, saveLite, savedLite, slowLink } from "./lite";
-// the two task pages ship with the home page: a person on a call cannot wait for a second download
+// the task pages ship with the home page: a person on a call, or who has just paid a scammer, cannot wait for a second download
 import PayPage from "./Pay";
 import CallPage from "./Call";
+import PaidPage from "./Paid";
 
 // the scam library is a reading page: its content loads only when opened
 const Library = lazy(() => import("./Library"));
-type Page = "home" | "privacy" | "pay" | "call" | "library";
-const PAGES: Record<string, Page> = { "/privacy": "privacy", "/pay": "pay", "/call": "call", "/library": "library" };
+type Page = "home" | "privacy" | "pay" | "call" | "paid" | "library";
+const PAGES: Record<string, Page> = { "/privacy": "privacy", "/pay": "pay", "/call": "call", "/paid": "paid", "/library": "library" };
 
 // iPhones do not let a web app into the share sheet, so iPhone users share to Telegram and the bot instead
 const isIOS = typeof navigator !== "undefined" && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
@@ -90,7 +93,7 @@ export default function Site() {
   const onPrivacy = page === "privacy";
   useEffect(() => {
     if (location.pathname === "/" || page !== "home") {
-      document.title = page === "home" ? t.meta_title : `${{ privacy: t.privacy_title, pay: t.pay_title, call: t.call_title, library: t.nav_library }[page]} · CheckAm`;
+      document.title = page === "home" ? t.meta_title : `${{ privacy: t.privacy_title, pay: t.pay_title, call: t.call_title, paid: t.paid_title, library: t.nav_library }[page]} · CheckAm`;
       document.querySelector("meta[name=description]")?.setAttribute("content", t.meta_desc);
     }
   }, [lang, page]);
@@ -117,7 +120,7 @@ export default function Site() {
       </header>
 
       <main id="main" tabIndex={-1}>
-      {page === "pay" || page === "call" || page === "library" ? (
+      {page === "paid" ? <PaidPage t={t} lang={lang} /> : page === "pay" || page === "call" || page === "library" ? (
         <Suspense fallback={<p className="muted page-wait" role="status">{t.loading}</p>}>
           {page === "pay" ? <PayPage t={t} lang={lang} /> : page === "call" ? <CallPage t={t} lang={lang} /> : <Library lang={lang} />}
         </Suspense>
@@ -141,7 +144,7 @@ export default function Site() {
       <footer className="foot">
         <div className="brand small"><Logo /><span>Check<b>Am</b></span></div>
         <p>{t.footer_data}</p>
-        <p className="foot-links"><a href="/library">{t.nav_library}</a> · <a href="/privacy">{t.privacy_title}</a> · <a href="/analyst">{t.footer_analysts}</a> · <Feedback lang={lang} /></p>
+        <p className="foot-links"><a href="/paid">{t.nav_paid}</a> · <a href="/library">{t.nav_library}</a> · <a href="/privacy">{t.privacy_title}</a> · <a href="/analyst">{t.footer_analysts}</a> · <Feedback lang={lang} /></p>
       </footer>
     </div>
   );
@@ -163,7 +166,7 @@ function Menu({ t }: { t: Dict }) {
     <details className="menu" ref={box} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary aria-label={t.nav_menu}><span aria-hidden>☰</span></summary>
       <div onClick={(e) => { if ((e.target as HTMLElement).closest("a") && box.current) box.current.open = false; }}>
-        <a href="/pay">{t.nav_pay}</a><a href="/call">{t.nav_call}</a>
+        <a href="/pay">{t.nav_pay}</a><a href="/call">{t.nav_call}</a><a href="/paid">{t.nav_paid}</a>
         <a href="/#how">{t.nav_how}</a><a href="/#alerts">{t.nav_alerts}</a><a href="/library">{t.nav_library}</a><a href="/privacy">{t.privacy_title}</a>
       </div>
     </details>
@@ -190,7 +193,7 @@ function Hero({ t, lang, shared }: { t: Dict; lang: Lang; shared: string }) {
   const [note, setNote] = useState("");
   const [hint, setHint] = useState<"risky" | "clear" | null>(null);  // the phone-only hint, shown when the server cannot be reached
   const [ctx, setCtx] = useState<Context>({});
-  const { dictate, listening, voiceMsg, setVoiceMsg, speech, setSpeech, voiceHelp, setVoiceHelp } =
+  const { dictate, mic, choosing, listening, voiceMsg, setVoiceMsg, speech, voiceHelp, setVoiceHelp } =
     useDictation(t, lang, (said) => { setCtx((c) => ({ ...c, dictated: true })); setText((was) => (was ? was + " " : "") + said); });
   // the phone-only hint model is optional: it is fetched once the page is idle (never in Lite), and the service worker keeps it for a time with no signal
   useEffect(() => {
@@ -267,113 +270,119 @@ ${t.followup_prefix} ${a})`; setText(more); setCard(null); go(sender, more); }} 
       <div className="hero-copy">
         <p className="eyebrow"><span className="dot" />{t.eyebrow}</p>
         <h1>{t.hero_1}<br /><em>{t.hero_2}</em></h1>
-        <p className="lede">{t.hero_sub}</p>
+        {/* the two urgent doors sit under the headline: the call first, since seconds matter there */}
+        <p className="doors">
+          <a href="/call" className="door stop"><Icon name="phone" /><b>{t.call_entry}</b> <span>{t.call_entry_sub}</span><i aria-hidden>→</i></a>
+          <a href="/pay" className="door pay"><Icon name="pay" /><b>{t.pay_entry}</b> <span>{t.pay_entry_sub}</span><i aria-hidden>→</i></a>
+        </p>
       </div>
 
-      <div className={`console ${busy ? "busy" : ""}`} aria-busy={busy}>
-        <div className="field">
-          <label className="field-label" htmlFor="message-box">{t.paste_label}</label>
-          <textarea id="message-box" ref={box} value={text} onChange={(e) => setText(e.target.value)} placeholder={t.paste_placeholder} rows={6} maxLength={4000} disabled={busy} />
-        </div>
-        {/* the tools sit outside the label so a press never also clicks the text box, and they flow to the width they are given */}
-        {(canPaste || canDictate) && (
-          <div className="tools" role="group" aria-label={t.paste_label}>
-            {canPaste && <button type="button" className="tool paste" disabled={busy} aria-label={t.paste_btn}
-              onClick={() => { navigator.clipboard.readText().then((s) => s.trim() && setText(s.slice(0, 4000))).catch(() => setVoiceMsg(t.paste_blocked)); }}>
-              <svg viewBox="0 0 24 24" aria-hidden><path d="M9 4h6v3H9z M7 5H5v15h14V5h-2" /></svg><span>{t.paste_btn}</span></button>}
-            {canDictate && <button type="button" className={listening ? "tool mic on" : "tool mic"} disabled={busy} aria-pressed={listening}
-              onClick={() => { void dictate(); }}>
-              <svg viewBox="0 0 24 24" aria-hidden><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3" /></svg>
-              <span>{listening ? t.voice_stop : t.voice_start}</span></button>}
-            {canDictate && <div className="seg" role="group" aria-label={t.voice_language}>
-              {([["en", "EN"], ["fr", "FR"], ["pcm", t.voice_pidgin]] as [Speech, string][]).map(([l, label]) => (
-                <button key={l} type="button" aria-pressed={speech === l} className={speech === l ? "on" : ""} disabled={busy || listening}
-                  onClick={() => setSpeech(l)}>{label}</button>
+      <div className="hero-main">
+        <div className={`console ${busy ? "busy" : ""}`} aria-busy={busy}>
+          <div className="field">
+            <label className="field-label" htmlFor="message-box">{t.paste_label}</label>
+            <textarea id="message-box" ref={box} value={text} onChange={(e) => setText(e.target.value)} placeholder={t.paste_placeholder} rows={6} maxLength={4000} disabled={busy} />
+          </div>
+          {/* the tools sit outside the label so a press never also clicks the text box, and they flow to the width they are given */}
+          {(canPaste || canDictate) && (
+            <div className="tools" role="group" aria-label={t.paste_label}>
+              {canPaste && <button type="button" className="tool paste" disabled={busy} aria-label={t.paste_btn}
+                onClick={() => { navigator.clipboard.readText().then((s) => s.trim() && setText(s.slice(0, 4000))).catch(() => setVoiceMsg(t.paste_blocked)); }}>
+                <svg viewBox="0 0 24 24" aria-hidden><path d="M9 4h6v3H9z M7 5H5v15h14V5h-2" /></svg><span>{t.paste_btn}</span></button>}
+              {canDictate && <button type="button" className={listening ? "tool mic on" : "tool mic"} disabled={busy} aria-pressed={listening} aria-expanded={choosing}
+                onClick={mic}>
+                <svg viewBox="0 0 24 24" aria-hidden><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3" /></svg>
+                <span>{listening ? t.voice_stop : t.voice_start}</span></button>}
+            </div>
+          )}
+          {canDictate && choosing && <SpeakPick t={t} speech={speech} disabled={busy} pick={(l) => { void dictate(l); }} />}
+          {voiceHelp && <VoiceHelp t={t} help={voiceHelp} retry={() => { setVoiceHelp(null); void dictate(); }} close={() => setVoiceHelp(null)} />}
+          {(voiceMsg || !canDictate) && <p className="voice-msg" role="status" aria-live="polite">{voiceMsg || t.voice_hint}</p>}
+          <div className="row">
+            <label className="field grow">
+              <span>{t.sender_label}</span>
+              <input value={sender} onChange={(e) => setSender(e.target.value)} placeholder={t.sender_placeholder} disabled={busy} />
+            </label>
+            <label className="file">
+              {/* each pick adds to the list: a long chat is several screenshots, read in the order they were added */}
+              <input type="file" accept="image/*" multiple className="sr-only" disabled={busy}
+                onChange={(e) => { const picked = Array.from(e.target.files ?? []); e.target.value = ""; const all = [...files, ...picked]; if (all.length > MAX_SHOTS) setNote(fill(t.shots_limit, { n: MAX_SHOTS })); setFiles(all.slice(0, MAX_SHOTS)); }} />
+              <svg viewBox="0 0 24 24" aria-hidden><path d="M4 7h3l2-2h6l2 2h3v12H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" /></svg>
+              {files.length ? plural(t, "screenshots_n", files.length) : t.screenshot}
+            </label>
+          </div>
+          {files.length > 0 && (
+            <ul className="shots">
+              {files.map((f, i) => (
+                <li key={`${f.name}-${f.lastModified}-${i}`}><Thumb file={f} n={i + 1} />
+                  <button type="button" className="link" disabled={busy} aria-label={`${t.remove} ${i + 1}`} onClick={() => setFiles((had) => had.filter((_, j) => j !== i))}>{t.remove}</button></li>
               ))}
-            </div>}
-          </div>
-        )}
-        {voiceHelp && <VoiceHelp t={t} help={voiceHelp} retry={() => { setVoiceHelp(null); void dictate(); }} close={() => setVoiceHelp(null)} />}
-        {(voiceMsg || !canDictate) && <p className="voice-msg" role="status" aria-live="polite">{voiceMsg || t.voice_hint}</p>}
-        <div className="row">
-          <label className="field grow">
-            <span>{t.sender_label}</span>
-            <input value={sender} onChange={(e) => setSender(e.target.value)} placeholder={t.sender_placeholder} disabled={busy} />
-          </label>
-          <label className="file">
-            {/* each pick adds to the list: a long chat is several screenshots, read in the order they were added */}
-            <input type="file" accept="image/*" multiple className="sr-only" disabled={busy}
-              onChange={(e) => { const picked = Array.from(e.target.files ?? []); e.target.value = ""; const all = [...files, ...picked]; if (all.length > MAX_SHOTS) setNote(fill(t.shots_limit, { n: MAX_SHOTS })); setFiles(all.slice(0, MAX_SHOTS)); }} />
-            <svg viewBox="0 0 24 24" aria-hidden><path d="M4 7h3l2-2h6l2 2h3v12H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" /></svg>
-            {files.length ? plural(t, "screenshots_n", files.length) : t.screenshot}
-          </label>
-        </div>
-        {files.length > 0 && (
-          <ul className="shots">
-            {files.map((f, i) => (
-              <li key={`${f.name}-${f.lastModified}-${i}`}><Thumb file={f} n={i + 1} />
-                <button type="button" className="link" disabled={busy} aria-label={`${t.remove} ${i + 1}`} onClick={() => setFiles((had) => had.filter((_, j) => j !== i))}>{t.remove}</button></li>
-            ))}
-          </ul>
-        )}
+            </ul>
+          )}
 
-        {!busy && (
-          <details className="context">
-            <summary>{t.ctx_title}</summary>
-            {([["channel", ["sms", "whatsapp", "call", "voice_note", "social", "email", "in_person"]],
-               ["relation", ["stranger", "claims_known", "known", "organisation"]]] as [keyof Context, string[]][]).map(([k, opts]) => (
-              <div key={k} className="ctx-group"><b>{t[`ctx_${k}` as keyof Dict] as string}</b>
-                <div className="chips">{opts.map((o) => (
-                  <button key={o} type="button" aria-pressed={ctx[k] === o} className={ctx[k] === o ? "chip on" : "chip"} onClick={() => setCtx((c) => ({ ...c, [k]: c[k] === o ? undefined : o }))}>{t[`ctx_${k}_${o}` as keyof Dict] as string}</button>
+          {!busy && (
+            <details className="context">
+              <summary>{t.ctx_title}</summary>
+              {([["channel", ["sms", "whatsapp", "call", "voice_note", "social", "email", "in_person"]],
+                 ["relation", ["stranger", "claims_known", "known", "organisation"]]] as [keyof Context, string[]][]).map(([k, opts]) => (
+                <div key={k} className="ctx-group"><b>{t[`ctx_${k}` as keyof Dict] as string}</b>
+                  <div className="chips">{opts.map((o) => (
+                    <button key={o} type="button" aria-pressed={ctx[k] === o} className={ctx[k] === o ? "chip on" : "chip"} onClick={() => setCtx((c) => ({ ...c, [k]: c[k] === o ? undefined : o }))}>{t[`ctx_${k}_${o}` as keyof Dict] as string}</button>
+                  ))}</div></div>
+              ))}
+              <div className="ctx-group"><b>{t.ctx_wants}</b>
+                <div className="chips">{["money", "code", "link", "call", "documents"].map((o) => (
+                  <button key={o} type="button" aria-pressed={!!ctx.wants?.includes(o)} className={ctx.wants?.includes(o) ? "chip on" : "chip"}
+                    onClick={() => setCtx((c) => ({ ...c, wants: c.wants?.includes(o) ? c.wants.filter((x) => x !== o) : [...(c.wants ?? []), o] }))}>{t[`ctx_wants_${o}` as keyof Dict] as string}</button>
                 ))}</div></div>
-            ))}
-            <div className="ctx-group"><b>{t.ctx_wants}</b>
-              <div className="chips">{["money", "code", "link", "call", "documents"].map((o) => (
-                <button key={o} type="button" aria-pressed={!!ctx.wants?.includes(o)} className={ctx.wants?.includes(o) ? "chip on" : "chip"}
-                  onClick={() => setCtx((c) => ({ ...c, wants: c.wants?.includes(o) ? c.wants.filter((x) => x !== o) : [...(c.wants ?? []), o] }))}>{t[`ctx_wants_${o}` as keyof Dict] as string}</button>
-              ))}</div></div>
-          </details>
-        )}
+            </details>
+          )}
 
-        {busy ? (
-          <div className="live">
-            <ol className="pipeline">
-              {t.steps.map((s, i) => <li key={s} className={i < step ? "done" : i === step ? "now" : ""} aria-current={i === step ? "step" : undefined}><i aria-hidden />{s}<span className="sr-only">{i < step ? ` (${t.wait_done})` : i === step ? ` (${t.working})` : ""}</span></li>)}
-            </ol>
-            {/* the bar is the share of stages the server has finished; before its first report it only shows that we are waiting */}
-            <div className={live.length ? "wait-bar" : "wait-bar idle"} aria-hidden><i style={{ width: live.length ? `${Math.round((step / t.steps.length) * 100)}%` : undefined }} /></div>
-            <p className="ticker" aria-hidden>
-              {latest
-                ? <><span>{fill(t.wait_latest, { agent: who[latest.agent_name], act: acts[latest.action] })}</span><small>{plural(t, "steps_done", live.length)}</small></>
-                : <span>{t.wait_sending}</span>}
-            </p>
-            <p className="wait-note">{secs >= 25 ? t.wait_long : t.wait_usual} <span className="wait-secs">{fill(t.wait_secs, { n: secs })}</span></p>
-            {early && (
-              <p className={`early ${early}`} role="status"><b>{t[`verdict_${early}` as keyof Dict] as string}</b> <span>{t.writing_explanation}</span></p>
-            )}
+          {busy ? (
+            <div className="live">
+              <ol className="pipeline">
+                {t.steps.map((s, i) => <li key={s} className={i < step ? "done" : i === step ? "now" : ""} aria-current={i === step ? "step" : undefined}><i aria-hidden />{s}<span className="sr-only">{i < step ? ` (${t.wait_done})` : i === step ? ` (${t.working})` : ""}</span></li>)}
+              </ol>
+              {/* the bar is the share of stages the server has finished; before its first report it only shows that we are waiting */}
+              <div className={live.length ? "wait-bar" : "wait-bar idle"} aria-hidden><i style={{ width: live.length ? `${Math.round((step / t.steps.length) * 100)}%` : undefined }} /></div>
+              <p className="ticker" aria-hidden>
+                {latest
+                  ? <><span>{fill(t.wait_latest, { agent: who[latest.agent_name], act: acts[latest.action] })}</span><small>{plural(t, "steps_done", live.length)}</small></>
+                  : <span>{t.wait_sending}</span>}
+              </p>
+              <p className="wait-note">{secs >= 25 ? t.wait_long : t.wait_usual} <span className="wait-secs">{fill(t.wait_secs, { n: secs })}</span></p>
+              {early && (
+                <p className={`early ${early}`} role="status"><b>{t[`verdict_${early}` as keyof Dict] as string}</b> <span>{t.writing_explanation}</span></p>
+              )}
+            </div>
+          ) : (
+            <button className="primary" disabled={!text.trim() && !files.length} onClick={() => go()}>{t.check}<span aria-hidden>→</span></button>
+          )}
+          <p className="sr-only" role="status">{busy ? stage : ""}</p>
+          {err && <p className="error" role="alert">{err}</p>}
+          {hint && <p className="quick-hint" role="status">{hint === "risky" ? t.offline_hint_risky : t.offline_hint_clear}</p>}
+          {note && <p className="note" role="status">{note}</p>}
+          {/* the promise in one line; how a scammer's number is kept opens on a tap, so the box stays short on a phone */}
+          <div className="privacy">
+            <Icon name="lock" />
+            <div>
+              <p>{t.privacy}</p>
+              <details className="privacy-more">
+                <summary>{t.privacy_more_label}</summary>
+                <p>{t.privacy_more}</p>
+              </details>
+            </div>
           </div>
-        ) : (
-          <button className="primary" disabled={!text.trim() && !files.length} onClick={() => go()}>{t.check}<span aria-hidden>→</span></button>
-        )}
-        <p className="sr-only" role="status">{busy ? stage : ""}</p>
-        {err && <p className="error" role="alert">{err}</p>}
-        {hint && <p className="quick-hint" role="status">{hint === "risky" ? t.offline_hint_risky : t.offline_hint_clear}</p>}
-        {note && <p className="note" role="status">{note}</p>}
-        {!busy && (
-          <p className="task-links">
-            <a href="/pay"><b>{t.pay_entry}</b> {t.pay_entry_sub}</a>
-            <a href="/call"><b>{t.call_entry}</b> {t.call_entry_sub}</a>
-          </p>
-        )}
-        <p className="privacy"><svg viewBox="0 0 24 24" aria-hidden><path d="M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6z" /></svg>{t.privacy}</p>
-        {isIOS && (
-          // Apple keeps web apps out of the share menu; a one-time Shortcut puts CheckAm there for every app
-          <details className="ios-hint">
-            <summary>{t.ios_share_title}</summary>
-            <ol>{t.ios_share_steps.map((s) => <li key={s}>{s}</li>)}</ol>
-            <p>{t.ios_share_other} <a href="https://t.me/checkam_bot" target="_blank" rel="noopener">@checkam_bot</a>.</p>
-          </details>
-        )}
+          {isIOS && (
+            // Apple keeps web apps out of the share menu; a one-time Shortcut puts CheckAm there for every app
+            <details className="ios-hint">
+              <summary>{t.ios_share_title}</summary>
+              <ol>{t.ios_share_steps.map((s) => <li key={s}>{s}</li>)}</ol>
+              <p>{t.ios_share_other} <a href="https://t.me/checkam_bot" target="_blank" rel="noopener">@checkam_bot</a>.</p>
+            </details>
+          )}
+        </div>
+        <p className="lede">{t.hero_sub}</p>
       </div>
     </section>
   );
@@ -407,9 +416,9 @@ function RadarStrip({ t, radar }: { t: Dict; radar?: PublicStats["radar"] }) {
 function Stats({ t, stats }: { t: Dict; stats: { checks: number; flagged: number; evidence?: number | null } | null }) {
   return (
     <section className="stats">
-      <div><b>{stats ? stats.checks.toLocaleString() : "–"}</b><span>{t.stat_checks}</span></div>
-      <div><b>{stats ? stats.flagged.toLocaleString() : "–"}</b><span>{t.stat_flagged}</span></div>
-      <div><b>{stats?.evidence != null ? stats.evidence.toLocaleString() : "–"}</b><span>{t.stat_reports}</span></div>
+      <div><b>{stats ? stats.checks.toLocaleString() : "…"}</b><span>{t.stat_checks}</span></div>
+      <div><b>{stats ? stats.flagged.toLocaleString() : "…"}</b><span>{t.stat_flagged}</span></div>
+      <div><b>{stats?.evidence != null ? stats.evidence.toLocaleString() : "…"}</b><span>{t.stat_reports}</span></div>
     </section>
   );
 }

@@ -429,7 +429,7 @@ def _evidence_count() -> int | None:
 @app.get("/stats/public")
 def public_stats():
     s = store.check_stats()
-    return {"checks": s["unique"], "repeats": s["total"] - s["unique"], "flagged": s["by_verdict"].get("scam", 0) + s["by_verdict"].get("suspicious", 0),
+    return {"checks": s["unique"], "repeats": s["total"] - s["unique"], "flagged": s["unique_flagged"],
             "alerts": len(store.alerts(500)), "evidence": _evidence_count(), "radar": store.radar(), "retention": _retention_words()}
 
 
@@ -477,8 +477,33 @@ def analyst_reports(acc: Account = Depends(account)):
     """The reports already issued: an operator or authority sees those made by its own organisation, the desk sees all."""
     if not acc.can(Perm.REPORTS):
         raise HTTPException(403, "Your account does not have this permission")
-    org = acc.org if acc.role in access.EXTERNAL else ""
-    return {"reports": store.reports_list(org)}
+    return {"reports": store.reports_list(_report_org(acc))}
+
+
+def _report_org(acc: Account) -> str:
+    """Whose reports an account may see: an operator or authority only its own organisation's, the desk every one ("")."""
+    return acc.org if acc.role in access.EXTERNAL else ""
+
+
+NO_COPY = "No copy was kept for reports issued before 6 December 2026. The signed register entry and its hash are still valid."
+
+
+@app.get("/analyst/reports/{report_id}/pdf")
+def analyst_report_pdf(report_id: str, acc: Account = Depends(account)):
+    """Open an issued report again: the exact PDF that was handed out, under the same rule as the list."""
+    if not acc.can(Perm.REPORTS):
+        raise HTTPException(403, "Your account does not have this permission")
+    if not re.fullmatch(r"R-[0-9A-F]{10}", report_id):
+        raise HTTPException(404, "No such report")
+    row = store.report_get(report_id)
+    org = _report_org(acc)
+    if not row or (org and (row.get("issued_org") or "").lower() != org.lower()):
+        raise HTTPException(404, "No such report")
+    pdf = store.report_file(report_id)
+    if pdf is None:
+        raise HTTPException(410, NO_COPY)
+    store.admin_log(acc.email, "report_download", report_id)
+    return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename=CheckAm-{report_id}.pdf", "X-Report-Id": report_id})
 
 
 @app.get("/analyst/checks")
@@ -795,6 +820,26 @@ def contributions_list(_: str = Depends(need(Perm.CONTRIBUTIONS))):
     return {"contributions": store.contributions()}
 
 
+@app.get("/analyst/dataset.csv")
+def dataset_export(email: str = Depends(need(Perm.CONTRIBUTIONS))):
+    """Analysts' decisions and the checks people gave, merged one row per check, ready for dataset_curate.py."""
+    rows = store.dataset_records()
+    body = store.contributions_csv(rows, excel_safe=True)
+    store.admin_log(email, "dataset_export", f"{len(rows)} rows")
+    return Response(body.encode("utf-8"), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": "attachment; filename=checkam-labelled-messages.csv"})
+
+
+@app.get("/analyst/contributions.csv")
+def contributions_export(email: str = Depends(need(Perm.CONTRIBUTIONS))):
+    """The contributed checks in the columns the dataset curation step reads. Masked text only; UTF-8 with a byte order mark for Excel."""
+    rows = store.contribution_records()
+    body = store.contributions_csv(rows, excel_safe=True)
+    store.admin_log(email, "contributions_export", f"{len(rows)} rows")
+    return Response(body.encode("utf-8"), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": "attachment; filename=checkam-contributions.csv"})
+
+
 @app.get("/analyst/flags")
 def flags(_: str = Depends(need(Perm.REVIEW))):
     return {"flags": store.open_flags()}
@@ -815,6 +860,7 @@ def _correct(check_id: str, verdict: str, note: str, email: str, refs: list[str]
     if not m:
         raise HTTPException(503, "Memory engine unavailable")
     store.cache_clear()  # the next check of a similar message must hear the correction
+    store.record_decision(check_id, verdict, email)  # and the next dataset release must get it
     return m["memory"]
 
 
@@ -1085,7 +1131,7 @@ def admin_update_analyst(body: UpdateAnalyst, who: str = Depends(admin)):
 
 @app.get("/admin/archive/{name}")
 def admin_archive(name: str, who: str = Depends(admin)):
-    if not re.fullmatch(r"checks-\d{4}-\d{2}\.jsonl\.gz", name):
+    if not re.fullmatch(r"checks-\d{4}-\d{2}\.jsonl\.gz|dataset-(contributions|decisions)-\d{4}\.jsonl\.gz", name):
         raise HTTPException(404, "No such archive")
     f = retention.archive_dir() / name
     if not f.is_file():
@@ -1259,7 +1305,7 @@ if WEB.exists():
         return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 
     # the pages of the public site; any other path still opens the app but answers 404 to a search engine
-    PUBLIC_PAGES = ("", "privacy", "pay", "call", "library")
+    PUBLIC_PAGES = ("", "privacy", "pay", "call", "paid", "library")
 
     @app.get("/{path:path}")
     def spa(path: str, request: Request):

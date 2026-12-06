@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-05",
+ "generated": "2026-12-06",
  "source": "Stop Arnaque 237 labelled messages (data/sample/messages.parquet)",
  "labelled_messages": 267,
  "scam_messages": 87,
@@ -26,17 +26,17 @@
     ]
    },
    "fr": {
-    "name": "Faux crédit Mobile Money, « envoyé par erreur »",
-    "starts": "Un SMS qui ressemble à un crédit Mobile Money arrive. Puis un appel ou un message : « J'ai envoyé de l'argent sur votre numéro par erreur, renvoyez-le s'il vous plaît. » Parfois une voix en pleurs parle d'un enfant malade.",
+    "name": "Faux crédit Mobile Money, « envoyé par erreur »",
+    "starts": "Un SMS qui ressemble à un crédit Mobile Money arrive. Puis un appel ou un message : « J'ai envoyé de l'argent sur votre numéro par erreur, renvoyez-le s'il vous plaît. » Parfois une voix en pleurs parle d'un enfant malade.",
     "why": "Le SMS copie la présentation de l'opérateur, les montants et les frais. L'histoire est urgente et les gens gentils veulent aider. Rendre l'argent semble honnête.",
     "flags": [
      "Le SMS de crédit vient d'un numéro ordinaire, pas de l'opérateur.",
      "Votre vrai solde n'a pas augmenté.",
      "On vous presse de renvoyer vite, vers un numéro personnel.",
-     "On vous demande de taper un code ou un PIN pour « annuler »."
+     "On vous demande de taper un code ou un PIN pour « annuler »."
     ],
     "todo": [
-     "Composez vous-même le code du solde : *126# chez MTN, #150# chez Orange.",
+     "Composez vous-même le code du solde : *126# chez MTN, #150# chez Orange.",
      "Si l'argent n'est pas dans votre solde, il n'est jamais arrivé. N'envoyez rien.",
      "Si une vraie erreur a eu lieu, l'opérateur l'annule. Ne renvoyez jamais l'argent vous-même."
     ]
@@ -84,11 +84,11 @@
    },
    "fr": {
     "name": "Vol de compte et de code",
-    "starts": "Quelqu'un dit être un agent, le service client MTN ou Orange, ou que votre compte va être bloqué. Il demande un code reçu sur votre téléphone, votre PIN, ou de « confirmer ici ».",
+    "starts": "Quelqu'un dit être un agent, le service client MTN ou Orange, ou que votre compte va être bloqué. Il demande un code reçu sur votre téléphone, votre PIN, ou de « confirmer ici ».",
     "why": "Le code arrive vraiment de l'opérateur, donc la demande semble officielle. La peur d'un compte bloqué ou la promesse de meilleures commissions pousse à agir vite.",
     "flags": [
      "Toute personne qui demande un PIN, un code OTP ou un code reçu.",
-     "« Votre compte sera bloqué » avec une date limite.",
+     "« Votre compte sera bloqué » avec une date limite.",
      "Un appelant qui veut que vous écriviez vos informations et envoyiez une photo.",
      "Quelqu'un qui tient votre compte de réseau social et demande de payer pour le rendre."
     ],
@@ -106,7 +106,7 @@
      "kind": "retold",
      "text": "Sorry but please I sent money to your number mistakenly \nCan you enter your pin code your number has been suspended",
      "translation": {
-      "fr": "Désolé, mais s'il vous plaît, j'ai envoyé de l'argent à votre numéro par erreur. Pouvez-vous entrer votre code PIN ? Votre numéro a été suspendu."
+      "fr": "Désolé, mais s'il vous plaît, j'ai envoyé de l'argent à votre numéro par erreur. Pouvez-vous entrer votre code PIN ? Votre numéro a été suspendu."
      }
     },
     {
@@ -141,13 +141,13 @@
    },
    "fr": {
     "name": "Faux gain, fausse promo ou internet gratuit",
-    "starts": "« Félicitations ! » Une marque (MTN, Orange Money, un supermarché, une brasserie) fêterait un anniversaire ou une fête. Remplissez un sondage, confirmez votre numéro ou appelez un numéro pour recevoir un lot, de l'argent ou des données gratuites.",
+    "starts": "« Félicitations ! » Une marque (MTN, Orange Money, un supermarché, une brasserie) fêterait un anniversaire ou une fête. Remplissez un sondage, confirmez votre numéro ou appelez un numéro pour recevoir un lot, de l'argent ou des données gratuites.",
     "why": "Les marques sont vraies et connues. Le cadeau paraît assez petit pour être vrai, et les amis partagent la publication, ce qui la fait paraître vérifiée.",
     "flags": [
      "Un gain pour un tirage auquel vous n'avez pas participé.",
-     "Un sondage ou un lien pour « réclamer » de l'argent ou des données.",
+     "Un sondage ou un lien pour « réclamer » de l'argent ou des données.",
      "Il faut appeler un numéro personnel ou payer des frais pour retirer.",
-     "« J'ai reçu le mien » d'un inconnu ou d'une publication partagée."
+     "« J'ai reçu le mien » d'un inconnu ou d'une publication partagée."
     ],
     "todo": [
      "Vérifiez sur la page officielle de la marque ou appelez vous-même son numéro officiel.",
@@ -276,7 +276,7 @@
     "flags": [
      "Une subvention ou un recrutement diffusé seulement sur les réseaux sociaux ou WhatsApp.",
      "Un lien qui n'est pas un site du gouvernement.",
-     "« Vérifiez si votre nom est sur la liste » ou « je viens de recevoir le mien ».",
+     "« Vérifiez si votre nom est sur la liste » ou « je viens de recevoir le mien ».",
      "Des frais pour s'inscrire ou pour recevoir l'argent."
     ],
     "todo": [
@@ -327,12 +327,12 @@
    },
    "fr": {
     "name": "Investissement, argent doublé et crypto",
-    "starts": "« Envoie 30 000 et reçois 60 000 avant midi. » Ou un groupe Telegram ou WhatsApp vend des « produits » ou des machines de minage avec un revenu journalier fixe et des bonus de parrainage.",
+    "starts": "« Envoie 30 000 et reçois 60 000 avant midi. » Ou un groupe Telegram ou WhatsApp vend des « produits » ou des machines de minage avec un revenu journalier fixe et des bonus de parrainage.",
     "why": "Les premiers petits gains peuvent être réels, payés avec l'argent des nouveaux. Les tableaux de rendement ont l'air sérieux, et des amis déjà inscrits vous font entrer pour le bonus de parrainage.",
     "flags": [
      "Un rendement journalier garanti ou de l'argent doublé en quelques heures.",
      "Des bonus pour faire entrer de nouveaux membres.",
-     "Après votre paiement, on demande « encore des frais » pour libérer votre argent.",
+     "Après votre paiement, on demande « encore des frais » pour libérer votre argent.",
      "Des dépôts par Mobile Money vers des numéros personnels."
     ],
     "todo": [
@@ -348,7 +348,7 @@
      "kind": "retold",
      "text": "“If you can just send me 30,000frs I’ll double it before 12 pm abs you’ll get 60,000” after I sent he said “add 20,000frs so that the money will reach you now”",
      "translation": {
-      "fr": "« Si tu m'envoies seulement 30 000 F, je les double avant midi et tu auras 60 000 » ; après mon envoi, il a dit « ajoute 20 000 F pour que l'argent t'arrive maintenant »"
+      "fr": "« Si tu m'envoies seulement 30 000 F, je les double avant midi et tu auras 60 000 » ; après mon envoi, il a dit « ajoute 20 000 F pour que l'argent t'arrive maintenant »"
      }
     },
     {
@@ -382,13 +382,13 @@
     ]
    },
    "fr": {
-    "name": "Payer d'abord : prêts, marchandises et fonds",
-    "starts": "On vous promet un prêt, des marchandises en cadeau ou un gros virement d'une « fondation ». Il faut d'abord payer un petit montant : frais de dossier, transport ou frais de déblocage.",
+    "name": "Payer d'abord : prêts, marchandises et fonds",
+    "starts": "On vous promet un prêt, des marchandises en cadeau ou un gros virement d'une « fondation ». Il faut d'abord payer un petit montant : frais de dossier, transport ou frais de déblocage.",
     "why": "Les frais sont petits à côté de la promesse, alors le risque paraît faible. Un faux message de crédit ou une belle histoire rend la promesse crédible.",
     "flags": [
      "Il faut payer avant de recevoir quoi que ce soit.",
      "Une grosse somme d'une fondation ou d'un inconnu que vous n'avez rien demandé.",
-     "Des marchandises « du Nigeria » ou de l'étranger, avec un transport à payer.",
+     "Des marchandises « du Nigeria » ou de l'étranger, avec un transport à payer.",
      "Une application de prêt qui fait payer des frais de dossier d'avance."
     ],
     "todo": [
@@ -404,7 +404,7 @@
      "kind": "verbatim",
      "text": "Our interest is of 104 FCFA only, the 6,000 FCFA, it's for the application",
      "translation": {
-      "fr": "Nos intérêts ne sont que de 104 FCFA ; les 6 000 FCFA, c'est pour le dossier de demande"
+      "fr": "Nos intérêts ne sont que de 104 FCFA ; les 6 000 FCFA, c'est pour le dossier de demande"
      }
     },
     {
@@ -413,7 +413,7 @@
      "kind": "verbatim",
      "text": "They asked to called a number that their car is bad with goods worth millions from Nigeria and the sim they bought from Nigeria can not call. After I called they appreciated  and they said they want to give me some good for my good car, big of rice tv, laptop that I should send transport but I declined",
      "translation": {
-      "fr": "Ils m'ont demandé d'appeler un numéro : leur voiture serait en panne avec des marchandises de plusieurs millions venues du Nigeria, et la puce achetée au Nigeria ne peut pas appeler. Après mon appel, ils m'ont remercié et ont dit qu'ils voulaient me donner des marchandises pour ma bonne action, un gros sac de riz, une télé, un ordinateur portable, et que je devais envoyer le transport, mais j'ai refusé"
+      "fr": "Ils m'ont demandé d'appeler un numéro : leur voiture serait en panne avec des marchandises de plusieurs millions venues du Nigeria, et la puce achetée au Nigeria ne peut pas appeler. Après mon appel, ils m'ont remercié et ont dit qu'ils voulaient me donner des marchandises pour ma bonne action, un gros sac de riz, une télé, un ordinateur portable, et que je devais envoyer le transport, mais j'ai refusé"
      }
     }
    ]
@@ -439,11 +439,11 @@
    },
    "fr": {
     "name": "Faux vendeur en ligne",
-    "starts": "Un vendeur sur Facebook Marketplace ou dans un groupe WhatsApp propose des téléphones, des batteries externes, des vêtements ou même une chaîne WhatsApp. Il demande de payer d'abord, parfois avec un appel vidéo « avec le chauffeur ».",
+    "starts": "Un vendeur sur Facebook Marketplace ou dans un groupe WhatsApp propose des téléphones, des batteries externes, des vêtements ou même une chaîne WhatsApp. Il demande de payer d'abord, parfois avec un appel vidéo « avec le chauffeur ».",
     "why": "Les prix sont bons et le vendeur paraît actif et réel. Un appel vidéo ou un groupe plein d'acheteurs crée la confiance.",
     "flags": [
      "Paiement complet avant de voir l'article.",
-     "Le vendeur est dans une autre ville et « le chauffeur » est prêt.",
+     "Le vendeur est dans une autre ville et « le chauffeur » est prêt.",
      "On vous presse de payer avant que l'article parte.",
      "Le groupe ou le vendeur bloque ceux qui se plaignent."
     ],
@@ -460,7 +460,7 @@
      "kind": "retold",
      "text": "I contacted this guy and told him I needed a WhatsApp channel, he said he has WhatsApp channel for sale\nHe told me he is selling the channel for 20k which I accepted and ask him that how are we going to do for the transfer of ownership\nHe said he will make me admin of the channel which he actually did and after I transfer the money he will then make me the owner of the channel\n\nI did my own part of it and actually transferred the money to him and now asking him to make me admin he is not saying anything and instead went ahead to block me",
      "translation": {
-      "fr": "J'ai contacté ce gars et je lui ai dit que je cherchais une chaîne WhatsApp ; il a dit qu'il en avait une à vendre. Il m'a dit qu'il la vendait 20 000 F, j'ai accepté et je lui ai demandé comment se ferait le transfert de propriété. Il a dit qu'il me ferait administrateur de la chaîne, ce qu'il a fait, et qu'après mon virement il me ferait propriétaire. J'ai fait ma part et je lui ai envoyé l'argent. Quand je lui demande de me faire administrateur, il ne dit plus rien et il m'a bloqué."
+      "fr": "J'ai contacté ce gars et je lui ai dit que je cherchais une chaîne WhatsApp ; il a dit qu'il en avait une à vendre. Il m'a dit qu'il la vendait 20 000 F, j'ai accepté et je lui ai demandé comment se ferait le transfert de propriété. Il a dit qu'il me ferait administrateur de la chaîne, ce qu'il a fait, et qu'après mon virement il me ferait propriétaire. J'ai fait ma part et je lui ai envoyé l'argent. Quand je lui demande de me faire administrateur, il ne dit plus rien et il m'a bloqué."
      }
     },
     {
@@ -496,12 +496,12 @@
    },
    "fr": {
     "name": "Un ami ou un contact demande de l'argent",
-    "starts": "« Cher ami, envoie-moi urgemment 30 000. » Ou un contact à l'étranger vous demande de payer tout de suite un tailleur ou un vendeur local, en promettant de vous rembourser demain.",
+    "starts": "« Cher ami, envoie-moi urgemment 30 000. » Ou un contact à l'étranger vous demande de payer tout de suite un tailleur ou un vendeur local, en promettant de vous rembourser demain.",
     "why": "Cela vient d'un nom que vous connaissez, ou de quelqu'un qui a créé une conversation amicale pendant des jours. Aider un ami semble normal.",
     "flags": [
      "Une demande urgente sans raison claire.",
      "Un nouveau numéro, ou un compte connu qui écrit de façon inhabituelle.",
-     "« Paie maintenant, je te rembourse demain. »",
+     "« Paie maintenant, je te rembourse demain. »",
      "L'argent doit aller à une tierce personne que vous ne connaissez pas."
     ],
     "todo": [
@@ -543,7 +543,7 @@
    },
    "fr": {
     "name": "Groupes de rencontre et arnaque sentimentale",
-    "starts": "Un groupe WhatsApp promet de vous trouver un partenaire. L'administrateur demande votre photo, nom, âge, ville et métier, et vous demande d'ajouter des membres ou de payer pour être « mis en relation ».",
+    "starts": "Un groupe WhatsApp promet de vous trouver un partenaire. L'administrateur demande votre photo, nom, âge, ville et métier, et vous demande d'ajouter des membres ou de payer pour être « mis en relation ».",
     "why": "La solitude est réelle et le groupe paraît actif. En fait, beaucoup de membres sont les organisateurs, avec plusieurs numéros et des photos volées.",
     "flags": [
      "Il faut envoyer photos et informations personnelles pour entrer.",
@@ -564,7 +564,7 @@
      "kind": "verbatim",
      "text": "Reporter: Groups on WhatsApp and other apps titled '# LOVE SPECIALIST - ANTIDOTE TO YOUR SINGLE LIFE #' claim to do online match making. Most members are the organisers themselves, with several numbers and other people's photos. After 'matching' a woman, one of them visits her, secretly records intimate moments, steals from her house, then uses the recording to blackmail her for money.\nGroup admin, number 6XX XXX XXX, posts: If you are joining the group for your first time then send me your . Picture Name Age Location Occupation\nGroup admin: Add up members let me link you up\nGroup admin: If you are single and searching for a genuine relationship inbox me now\nGroup admin: Add up more 200 members let me link you up if you can't pay link up\nGroup admin: Do not inbox any lady in this without prior authorization from the group admin you have to go through verification process before you are link with any lady or man. We do not post your picture without taking permission from you but we need to keep the pictures for security reasons.",
      "translation": {
-      "fr": "Témoin : des groupes sur WhatsApp et d'autres applications, intitulés « # SPÉCIALISTE DE L'AMOUR - ANTIDOTE À VOTRE VIE DE CÉLIBATAIRE # », prétendent faire des rencontres en ligne. La plupart des membres sont les organisateurs eux-mêmes, avec plusieurs numéros et les photos d'autres personnes. Après avoir « mis en relation » une femme, l'un d'eux lui rend visite, filme en secret des moments intimes, vole chez elle, puis se sert de la vidéo pour lui extorquer de l'argent.\nL'administrateur du groupe, numéro 6XX XXX XXX, publie : Si vous rejoignez le groupe pour la première fois, envoyez-moi votre photo, nom, âge, lieu et profession\nAdministrateur : Ajoutez des membres et je vous mets en relation\nAdministrateur : Si vous êtes célibataire et cherchez une vraie relation, écrivez-moi maintenant\nAdministrateur : Ajoutez encore 200 membres et je vous mets en relation, si vous ne pouvez pas payer la mise en relation\nAdministrateur : N'écrivez à aucune dame ici sans l'autorisation de l'administrateur ; vous devez passer par une vérification avant d'être mis en relation. Nous ne publions pas votre photo sans votre permission, mais nous devons garder les photos pour des raisons de sécurité."
+      "fr": "Témoin : des groupes sur WhatsApp et d'autres applications, intitulés « # SPÉCIALISTE DE L'AMOUR - ANTIDOTE À VOTRE VIE DE CÉLIBATAIRE # », prétendent faire des rencontres en ligne. La plupart des membres sont les organisateurs eux-mêmes, avec plusieurs numéros et les photos d'autres personnes. Après avoir « mis en relation » une femme, l'un d'eux lui rend visite, filme en secret des moments intimes, vole chez elle, puis se sert de la vidéo pour lui extorquer de l'argent.\nL'administrateur du groupe, numéro 6XX XXX XXX, publie : Si vous rejoignez le groupe pour la première fois, envoyez-moi votre photo, nom, âge, lieu et profession\nAdministrateur : Ajoutez des membres et je vous mets en relation\nAdministrateur : Si vous êtes célibataire et cherchez une vraie relation, écrivez-moi maintenant\nAdministrateur : Ajoutez encore 200 membres et je vous mets en relation, si vous ne pouvez pas payer la mise en relation\nAdministrateur : N'écrivez à aucune dame ici sans l'autorisation de l'administrateur ; vous devez passer par une vérification avant d'être mis en relation. Nous ne publions pas votre photo sans votre permission, mais nous devons garder les photos pour des raisons de sécurité."
      }
     }
    ]
@@ -590,11 +590,11 @@
    },
    "fr": {
     "name": "Menaces et extorsion",
-    "starts": "Un appelant dit être un combattant, un policier ou un autre groupe puissant. Quelqu'un leur « a donné votre nom ». Payez un « soutien » ou ils viendront vous chercher, vous ou votre famille.",
+    "starts": "Un appelant dit être un combattant, un policier ou un autre groupe puissant. Quelqu'un leur « a donné votre nom ». Payez un « soutien » ou ils viendront vous chercher, vous ou votre famille.",
     "why": "La peur empêche de réfléchir. L'appelant semble vous connaître, et dans certaines zones la menace paraît réelle.",
     "flags": [
      "Des menaces contre vous ou votre famille si vous ne payez pas.",
-     "« Quelqu'un nous a donné votre nom et votre photo. »",
+     "« Quelqu'un nous a donné votre nom et votre photo. »",
      "Paiement par Mobile Money vers un numéro personnel.",
      "On exige que vous gardiez le secret."
     ],
@@ -611,7 +611,7 @@
      "kind": "retold",
      "text": "This people called me saying they are soldiers from the amba fighters and that someone gave them my name and picture that I am a \"black leg\" and that I am not supporting their fight. That they feel like I am a good person, if not they would have come at once against me and my family. I should sent them money for support. I said I am a student and don't have money and they started throwing threats that if i don't send them money, they'll come for me, asking that I send them 100000cfa",
      "translation": {
-      "fr": "Ces gens m'ont appelé en disant qu'ils étaient des combattants « amba », que quelqu'un leur avait donné mon nom et ma photo en disant que je suis un « black leg » qui ne soutient pas leur combat. Ils ont dit qu'ils me trouvaient quelqu'un de bien, sinon ils seraient déjà venus contre moi et ma famille, et que je devais leur envoyer de l'argent en soutien. J'ai dit que je suis étudiant et que je n'ai pas d'argent ; ils ont commencé à menacer de venir me chercher si je n'envoyais rien, en demandant 100 000 F"
+      "fr": "Ces gens m'ont appelé en disant qu'ils étaient des combattants « amba », que quelqu'un leur avait donné mon nom et ma photo en disant que je suis un « black leg » qui ne soutient pas leur combat. Ils ont dit qu'ils me trouvaient quelqu'un de bien, sinon ils seraient déjà venus contre moi et ma famille, et que je devais leur envoyer de l'argent en soutien. J'ai dit que je suis étudiant et que je n'ai pas d'argent ; ils ont commencé à menacer de venir me chercher si je n'envoyais rien, en demandant 100 000 F"
      }
     }
    ]

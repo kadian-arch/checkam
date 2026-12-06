@@ -112,13 +112,28 @@ cd engines/scout-intent && npm run evals
 CI runs all three on every push and pull request.
 
 ## Evaluation
-The only accuracy figure we publish is the first blind run, on 26 October 2026: the 267 labelled messages of the Stop Arnaque 237 data (87 scams, 180 genuine) gave precision 0.90 and recall 0.78. "Flagged" means scam or suspicious.
+"Flagged" means scam or suspicious. Precision is the share of flagged messages that are scams; recall is the share of scams that are flagged.
 
-Since then we studied CheckAm's mistakes on those same messages and fixed the rules. Later scores on that set are therefore not a fair measure of how CheckAm does on new messages, and we do not quote them as accuracy. We use them as regression checks: anything that worked before must still work. When a later run scores close to perfect, we treat it as a sign to look for leakage, not as a result.
+**The system as it is today** (6 December 2026), on the 267 labelled messages of the Stop Arnaque 237 data (87 scams, 180 genuine). Each message is checked with its own record and every near copy of it hidden from every tool, once with the sender name and once as text only.
+
+| Setting | Precision | Recall | Genuine flagged | "Can't tell" |
+|---|---|---|---|---|
+| Rules only, sender name given | 1.00 (82 of 82) | 0.94 (82 of 87) | 0 of 180 | 25 |
+| Rules only, text only | 0.83 (81 of 98) | 0.93 (81 of 87) | 17 of 180 | 113 |
+| Rules and hosted model, sender name given (before the sender change below) | 0.97 (87 of 90) | 1.00 (87 of 87) | 3 of 180 | 6 |
+| Rules and hosted model, text only (before the sender change below) | 0.69 (86 of 125) | 0.99 (86 of 87) | 39 of 180 | 17 |
+
+Read these with four facts beside them:
+- We built the rules by studying mistakes on these same messages, so every row is optimistic for messages CheckAm has never seen.
+- In this data almost every genuine message carries an operator's sender name (157 of 180) and almost no scam does (1 of 87). Rows with the sender lean on that. Text only is closer to real use, since most people paste the text alone.
+- The sender change (6 December): a missing sender is now treated as missing evidence, not as evidence against a message. When a message speaks as an operator and nothing in it can cost money except who sent it, CheckAm answers "can't tell" and says exactly what to look for on the phone: the operator's own sender name, or an ordinary phone number, which means a copy. The fakes' own openers stay warnings whoever sent them: a "you received money" notice, money asked for, a private number, cash given for nothing or for a survey. On text only this cut genuine messages flagged from 43 to 17 and recall moved from 0.95 to 0.93. We checked it on the same studied messages, so it too needs the independent set below.
+- Until 5 December the check that hides near copies missed long copies (a setting in Python's `difflib`), so some template messages could see their twins. It is fixed and tested (`api/tests/test_near_copy.py`); every row above uses the fixed check.
+
+**The one run nobody had studied before scoring**: on 26 October 2026, 148 labelled messages (46 scams, 102 genuine) with the hosted model on and the sender given: precision 0.90 (36 of 40 flagged), recall 0.78 (36 of 46), 4 false alarms. We then fixed the rules from its misses, so that set is no longer blind.
 
 - Sets re-run on every change: the 267 messages above, a red team of 65 messages and a Pidgin, spoken and elder set of 31 (5 of them written by an outside contributor).
-- The next real figure will come from a new blind set, frozen before anyone studies it. It will be published whatever it is.
-- Every verdict and reason of every run is kept in `evals/`.
+- The next independent figure will come from a new set of messages collected from outside the team and frozen before anyone studies it. It will be published whatever it is, text only first.
+- Every verdict and reason of every run is kept in `evals/` (`results-hinge2-rules-sender-all.json`, `results-hinge2-rules-nosender-all.json`, `results-nc-model-sender-all.json`, `results-nc-model-nosender-all.json`).
 
 ## When something fails
 | Failure | What happens |
@@ -162,8 +177,8 @@ Report a vulnerability privately: [SECURITY.md](SECURITY.md).
 Team CheckAm, University of Buea, Cameroon.
 
 - **Kum Donalsien Akwo**, Project Lead
-- **Chelsey**, Field Lead
-- **Emmanuela**, Community Lead
+- **Ticha Chelsey Neh Teneng**, Field Lead
+- **Wasi Emmanuela Kah**, Community Lead
 
 ## History
 CheckAm began as an entry to the Open Agent Hackathon 2026 (Track 02, Team Ground Truth), where it was submitted on 27 October 2026. It has been developed as a product since. The Stop Arnaque 237 dataset and its collection pipeline (github.com/kadian-arch/stop-arnaque-237) predate it.

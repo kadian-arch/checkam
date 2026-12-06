@@ -1,4 +1,5 @@
 import Contribute from "./Contribute";
+import Icon from "./icons";
 import { useEffect, useRef, useState } from "react";
 import { api, type Card, type Evidence } from "./api";
 import { fill, plural, type Dict } from "./i18n";
@@ -40,6 +41,7 @@ export default function VerdictReport({ card, t, onAgain, askSender, followUp, e
   };
   const sendFlag = (suggested: string) =>
     api.flag(card.check_id, suggested, flagNote).then(() => setFlagged(true)).catch(() => setFlagged(true));
+  const showActed = card.verdict !== "looks_genuine" && !card.quiet;
   const label = (card.quiet ? t.verdict_quiet : t[`verdict_${card.verdict}` as keyof Dict]) as string;
   const twin = card.genuine_twin;
   const share = () => {
@@ -86,27 +88,17 @@ export default function VerdictReport({ card, t, onAgain, askSender, followUp, e
         </form>
       )}
 
-      <div className="report-grid">
-        {card.why.length > 0 && (
-          <section className="sheet why">
-            <h2>{t.why}</h2>
-            <ol>
-              {card.why.map((w, i) => (
-                <li key={i} className={w.weight}>
-                  <p>{w.text}</p>
-                  {w.evidence.length > 0 && (
-                    <details>
-                      <summary>{w.evidence.length} {w.evidence.length === 1 ? t.evidence_one : t.evidence_many}</summary>
-                      <ul>{w.evidence.map((e, j) => <li key={j}><b>{source(e, t)}</b>{plain(e, t) ? <span> {plain(e, t)}</span> : null}</li>)}</ul>
-                    </details>
-                  )}
-                </li>
-              ))}
-            </ol>
+      {/* the answer first: what to do comes before the reasons, so a person who reads only the top knows how to stay safe */}
+      <div className={showActed ? "report-grid" : "report-grid one"}>
+        {(after.length === 0 || card.dont.length > 0) && (
+          <section className="sheet steps">
+            {after.length === 0 && <h2>{t.do_now}</h2>}
+            {after.length === 0 && <ul className="do">{card.do_now.map((d) => <li key={d}>{d}</li>)}</ul>}
+            {card.dont.length > 0 && (<><h2>{t.dont}</h2><ul className="dont">{card.dont.map((d) => <li key={d}>{d}</li>)}</ul></>)}
           </section>
         )}
 
-        {card.verdict !== "looks_genuine" && !card.quiet && (
+        {showActed && (
           <section className="sheet acted">
             <h2>{t.acted_q}</h2>
             <div className="chips">
@@ -116,15 +108,30 @@ export default function VerdictReport({ card, t, onAgain, askSender, followUp, e
             </div>
             {loadingAfter && <p className="muted small" role="status">{t.working_steps}</p>}
             {after.length > 0 && <ul className="do">{after.map((d) => <li key={d}>{d}</li>)}</ul>}
+            {/* money or a code already gone: the full steps (proof, case sheet, report, warn the family) are on their own page */}
+            {after.length > 0 && (acted === "money" || acted === "code") && <p className="paid-link"><a href={`/paid?for=${acted}`}>{t.paid_from_verdict} →</a></p>}
           </section>
         )}
-
-        <section className="sheet steps">
-          {after.length === 0 && <h2>{t.do_now}</h2>}
-          {after.length === 0 && <ul className="do">{card.do_now.map((d) => <li key={d}>{d}</li>)}</ul>}
-          {card.dont.length > 0 && (<><h2>{t.dont}</h2><ul className="dont">{card.dont.map((d) => <li key={d}>{d}</li>)}</ul></>)}
-        </section>
       </div>
+
+      {card.why.length > 0 && (
+        <section className="sheet why">
+          <h2>{t.why}</h2>
+          <ol>
+            {card.why.map((w, i) => (
+              <li key={i} className={w.weight}>
+                <p>{w.text}</p>
+                {w.evidence.length > 0 && (
+                  <details>
+                    <summary>{w.evidence.length} {w.evidence.length === 1 ? t.evidence_one : t.evidence_many}</summary>
+                    <ul>{w.evidence.map((e, j) => <li key={j}><b>{source(e, t)}</b>{plain(e, t) ? <span> {plain(e, t)}</span> : null}</li>)}</ul>
+                  </details>
+                )}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
 
       {twin?.text && (
         <section className="sheet twin">
@@ -137,26 +144,29 @@ export default function VerdictReport({ card, t, onAgain, askSender, followUp, e
       )}
 
       <footer className="report-actions">
-        <button className="ghost" onClick={share}>{t.share}</button>
-        {card.receipt && <a className="ghost" href={new URL(card.receipt.url).pathname} target="_blank" rel="noopener">{t.signed_answer}</a>}
+        <button className="ghost" onClick={share}><Icon name="share" />{t.share}</button>
+        {card.receipt && <a className="ghost" href={new URL(card.receipt.url).pathname} target="_blank" rel="noopener"><Icon name="seal" />{t.signed_answer}</a>}
         <button className="primary inline" onClick={onAgain}>{t.check_another}</button>
       </footer>
-      {card.check_id && <Contribute t={t} checkId={card.check_id} />}
+      {/* the two ways to help after an answer sit together, quieter than the answer and its actions */}
       {card.check_id && (
-        <div className="flag">
-          {flagged ? <p className="muted small">{t.flag_thanks}</p> : !flagOpen ? (
-            <button className="link small" onClick={() => setFlagOpen(true)}>{t.flag_open}</button>
-          ) : (
-            <div className="flag-box">
-              <p className="small">{t.flag_ask}</p>
-              <input value={flagNote} onChange={(e) => setFlagNote(e.target.value)} maxLength={300} placeholder={t.flag_note} aria-label={t.flag_note} />
-              <div className="row">
-                <button className="ghost small" onClick={() => sendFlag("scam")}>{t.flag_is_scam}</button>
-                <button className="ghost small" onClick={() => sendFlag("looks_genuine")}>{t.flag_is_genuine}</button>
-                <button className="ghost small" onClick={() => sendFlag("not_sure")}>{t.flag_not_sure}</button>
+        <div className="report-help">
+          <Contribute t={t} checkId={card.check_id} />
+          <div className={flagOpen && !flagged ? "flag open" : "flag"}>
+            {flagged ? <p className="muted small">{t.flag_thanks}</p> : !flagOpen ? (
+              <button className="act flag-it" onClick={() => setFlagOpen(true)}><Icon name="flag" />{t.flag_open}</button>
+            ) : (
+              <div className="flag-box">
+                <p className="small">{t.flag_ask}</p>
+                <input value={flagNote} onChange={(e) => setFlagNote(e.target.value)} maxLength={300} placeholder={t.flag_note} aria-label={t.flag_note} />
+                <div className="row">
+                  <button className="ghost small tone-scam" onClick={() => sendFlag("scam")}>{t.flag_is_scam}</button>
+                  <button className="ghost small tone-genuine" onClick={() => sendFlag("looks_genuine")}>{t.flag_is_genuine}</button>
+                  <button className="ghost small tone-unsure" onClick={() => sendFlag("not_sure")}>{t.flag_not_sure}</button>
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       )}
     </article>

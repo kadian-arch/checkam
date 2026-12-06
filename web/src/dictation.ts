@@ -14,10 +14,20 @@ export function useDictation(t: Dict, lang: Lang, onHeard: (said: string) => voi
   const [voiceMsg, setVoiceMsg] = useState("");
   const [speech, setSpeech] = useState<Speech>(lang);  // the language the person speaks, which may differ from the site's
   const [voiceHelp, setVoiceHelp] = useState<VoiceHelpState | null>(null);
+  const [choosing, setChoosing] = useState(false);  // the language buttons show only after the microphone is tapped
   const recog = useRef<{ stop: () => void } | null>(null);
 
-  async function dictate() {
+  // the microphone tap: stop if listening, otherwise show (or hide) the language buttons
+  function mic() {
     if (listening) { recog.current?.stop(); return; }
+    setChoosing((c) => !c);
+  }
+
+  // a language tap starts listening in that language, from the tap itself so the browser shows its own prompt
+  async function dictate(as: Speech = speech) {
+    if (listening) { recog.current?.stop(); return; }
+    setSpeech(as);
+    setChoosing(false);
     setVoiceMsg("");
     setVoiceHelp(null);
     if (Microphone.inApp()) { setVoiceHelp({ kind: "inapp", detail: "" }); return; }
@@ -27,7 +37,7 @@ export function useDictation(t: Dict, lang: Lang, onHeard: (said: string) => voi
     let heard = false;
     let failed = false;
     const r = new R();
-    r.lang = SPEECH_LANG[speech];
+    r.lang = SPEECH_LANG[as];
     r.interimResults = false;
     r.continuous = false;
     r.onstart = () => setVoiceMsg(t.voice_listening);
@@ -55,12 +65,12 @@ export function useDictation(t: Dict, lang: Lang, onHeard: (said: string) => voi
     r.onend = () => {
       setListening(false);
       if (!heard && !failed) setVoiceMsg(t.voice_nospeech);
-      else if (heard) setVoiceMsg(speech === "pcm" ? t.voice_pidgin_note : t.voice_done);
+      else if (heard) setVoiceMsg(as === "pcm" ? t.voice_pidgin_note : t.voice_done);
     };
     recog.current = r;
     setListening(true);
     try { r.start(); } catch { setListening(false); setVoiceMsg(t.voice_failed); }
   }
 
-  return { dictate, listening, voiceMsg, setVoiceMsg, speech, setSpeech, voiceHelp, setVoiceHelp };
+  return { dictate, mic, choosing, listening, voiceMsg, setVoiceMsg, speech, setSpeech, voiceHelp, setVoiceHelp };
 }

@@ -112,8 +112,8 @@ def test_private_pages_are_not_indexed_and_unknown_pages_are_not_found():
 
 @pytest.mark.skipif(not (WEB / "index.html").exists(), reason="web app not built here")
 def test_before_you_pay_and_on_a_call_pages_are_real_pages():
-    """/pay, /call and /library are pages of the site: they open the app with 200, so a shared link and the installed app's cache both work."""
-    for page in ("/pay", "/call", "/pay/", "/library"):
+    """/pay, /call, /paid and /library are pages of the site: they open the app with 200, so a shared link and the installed app's cache both work."""
+    for page in ("/pay", "/call", "/pay/", "/paid", "/library"):
         r = client.get(page)
         assert r.status_code == 200 and 'id="root"' in r.text
         assert r.headers.get("x-robots-tag") != "noindex"
@@ -144,3 +144,15 @@ def test_the_evidence_number_on_the_home_page_is_counted_from_the_data_not_typed
 def test_the_desk_and_machine_routes_are_never_listed_by_search_engines():
     for path in ("/analyst/overview", "/admin/api-clients", "/whatsapp/webhook"):
         assert "noindex" in client.get(path).headers.get("x-robots-tag", ""), path
+
+
+def test_the_home_page_never_says_more_messages_were_flagged_than_were_checked():
+    from checkam import store
+    row = {"id": "C-dd000003", "created": store.now(), "masked_text": "flagged wording repeated for the unit test", "verdict": "scam", "confidence": 0.9, "language": "en",
+           "numbers": [], "links": [], "scam_types": [], "campaign_id": None, "run_id": "r", "channel": "text"}
+    before = client.get("/stats/public").json()
+    for i in range(4, 8):
+        store.save_check({**row, "id": f"C-dd00000{i}"})
+    after = client.get("/stats/public").json()
+    assert after["flagged"] == before["flagged"] + 1
+    assert after["flagged"] <= after["checks"]

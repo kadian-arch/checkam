@@ -9,7 +9,6 @@ the chosen threshold are slightly optimistic; the numbers at a fixed 0.5 are sho
   python scripts/offline_train.py --no-write            # evaluate only
 """
 import argparse
-import difflib
 import json
 import os
 import re
@@ -23,12 +22,10 @@ sys.path.insert(0, str(ROOT / "api"))
 os.environ.setdefault("CHECKAM_SEED_ON_START", "false")
 from checkam import config, offline_model as om  # noqa: E402
 from checkam.adapters.data import data  # noqa: E402
+from checkam.similarity import is_near_copy  # noqa: E402
 
 OUT = ROOT / "web" / "public" / "offline-model.json"
 
-
-def _norm(s: str) -> str:
-    return re.sub(r"\[[A-Z_]+(?::[^\]]*)?\]|[^\w]+", " ", s or "").lower().strip()
 
 
 def load_rows() -> list[dict]:
@@ -38,11 +35,11 @@ def load_rows() -> list[dict]:
 
 def near_copy_matrix(rows: list[dict]) -> np.ndarray:
     n = len(rows)
-    t = [_norm(r["text"]) for r in rows]
+    t = [r["text"] for r in rows]
     m = np.eye(n, dtype=bool)
     for i in range(n):
         for j in range(i + 1, n):
-            if t[i] and t[j] and difflib.SequenceMatcher(None, t[i], t[j]).quick_ratio() >= 0.75 and difflib.SequenceMatcher(None, t[i], t[j]).ratio() >= 0.75:
+            if is_near_copy(t[i], t[j]):
                 m[i, j] = m[j, i] = True
     return m
 

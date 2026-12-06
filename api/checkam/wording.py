@@ -94,3 +94,26 @@ def well_written(s: str, lang: str) -> bool:
     other = "en" if lang == "fr" else "fr"
     mine, theirs = share(s, lang), share(s, other)
     return mine >= 0.7 and mine >= theirs and not garbled(s, lang)
+
+
+_FR_SPACE = re.compile(r"[   ]*([:;?!»])")
+_FR_OPEN = re.compile(r"(«)[   ]*")
+_URLISH = re.compile(r"https?://\S+|\b\d{1,2}:\d{2}\b|\*\d[\d*#]*#")
+
+
+def typeset_fr(s: str) -> str:
+    """French puts a non-breaking space before : ; ? ! and inside « », so the mark never starts a new line.
+    Links, times (10:30) and USSD codes are left as they are."""
+    if not isinstance(s, str) or not s:
+        return s
+    keep = {}
+
+    def hold(m):
+        keep[f"\x00{len(keep)}\x00"] = m.group(0)
+        return f"\x00{len(keep) - 1}\x00"
+    t = _URLISH.sub(hold, s)
+    t = _FR_SPACE.sub(lambda m: " " + m.group(1) if m.start() > 0 else m.group(1), t)
+    t = _FR_OPEN.sub(lambda m: m.group(1) + " ", t)
+    for k, v in keep.items():
+        t = t.replace(k, v)
+    return t

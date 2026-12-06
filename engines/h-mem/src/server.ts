@@ -39,8 +39,29 @@ function view(m: any, relevance?: number) {
            source: m.source, learned: m.provenance?.learnedAt, refs: m.provenance?.refs ?? [], relevance };
 }
 
+// an analyst's decision and a published alert are decisions people made and signed, not guesses to be tested by
+// time: they go straight to long-term memory, never fade, and are never merged into another memory (a merge
+// deleted the original with its check number, and once joined a "scam" decision with a "genuine" one)
+function decided(m: any): boolean {
+  const tags = m.tags as string[];
+  return String(m.source ?? "").startsWith("analyst:") || tags.includes("kind:correction") || tags.includes("kind:alert");
+}
+const verdictOf = (m: any) => (m.tags as string[]).find((t) => t.startsWith("verdict:")) ?? "";
+
+// corrections saved before 6 Dec 2026 sat in the "working" layer, which the sleep cycle never promotes
+for (const m of mem.store.all()) if (decided(m) && m.layer !== "long_term") mem.store.promote(m.id, "long_term");
+mem.store.persist();
+
 function sleepNow() {
-  const preview = mem.sleep.preview();
+  const raw = mem.sleep.preview();
+  const preview = {
+    toConsolidate: raw.toConsolidate,
+    toArchive: raw.toArchive.filter((id) => !decided(mem.store.get(id))),
+    toSynthesize: raw.toSynthesize.filter((group) => {
+      const ms = group.map((id) => mem.store.get(id)).filter(Boolean);
+      return ms.every((m) => !decided(m)) && new Set(ms.map(verdictOf)).size === 1;
+    }),
+  };
   const report = mem.sleep.execute(preview);
   for (const c of mem.conflicts.scan()) mem.conflicts.autoResolve(c);
   mem.store.persist();
@@ -61,7 +82,7 @@ createServer(async (req, res) => {
       if (!content.trim() || !KINDS.has(b.kind) || (b.verdict && !VERDICTS.has(b.verdict)))
         return send(res, 400, { error: "content, kind (correction|finding|alert) and a valid verdict are required" });
       const m = mem.add({
-        content, type: "factual", layer: b.kind === "correction" ? "working" : "long_term",
+        content, type: "factual", layer: b.kind === "finding" ? "working" : "long_term",
         tags: [`kind:${b.kind}`, ...(b.verdict ? [`verdict:${b.verdict}`] : []), ...((b.tags ?? []) as string[]).slice(0, 6).map(String)],
         confidence: Math.min(1, Math.max(0.5, Number(b.confidence ?? 0.9))),
         source: String(b.source ?? "analyst"),
@@ -91,6 +112,7 @@ createServer(async (req, res) => {
   }
 }).listen(PORT, HOST, () => console.log(`h-mem on :${PORT}, dir ${DIR}`));
 
-// the sleep cycle runs once a day: repeated corrections settle into long-term memory, one-offs fade
+// the sleep cycle runs once a day: unreviewed findings that stay unused fade and near-identical ones of the same
+// verdict merge; analysts' decisions and published alerts are kept as they are
 setInterval(() => { try { sleepNow(); } catch (e) { console.error("sleep failed", e); } }, DAY).unref();
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => { mem.store.persist(); process.exit(0); });

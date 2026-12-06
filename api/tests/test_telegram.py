@@ -129,7 +129,7 @@ def test_small_talk_while_waiting_is_answered_as_talk_and_the_message_is_not_che
 
 def test_menu_commands_answer_and_unknown_ones_are_told_so(monkeypatch):
     sent, calls, ran = _capture(monkeypatch)
-    for command, expect in (("/help", "What I can do"), ("/about", "CheckAm"), ("/privacy", "6 years"), ("/radar", "This week"), ("/alerts", "alert"), ("/nonsense", "do not know")):
+    for command, expect in (("/help", "What I can do"), ("/about", "CheckAm"), ("/privacy", "6 years"), ("/radar", "Going round this week"), ("/alerts", "alert"), ("/nonsense", "do not know")):
         telegram.handle({"message": {"chat": {"id": 90}, "from": {"language_code": "en"}, "text": command}})
         assert expect in sent[-1], command
     telegram.handle({"message": {"chat": {"id": 90}, "from": {"language_code": "en"}, "text": "/language"}})
