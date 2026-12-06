@@ -301,7 +301,9 @@ def issue(report: ReportBuilder, email: str, name: str = "", org: str = "", role
     signature = sign(rid, sha)
     store.report_add({"id": rid, "created": store.now(), "kind": report.kind, "subject": report.subject, "issued_to": email, "sha256": sha, "signature": signature,
                       "issued_name": name, "issued_org": org, "scope": scope})
-    return rid, PdfRenderer(report, {"name": name, "org": org, "role": role, "email": email}, rid, sha, signature, when).render()
+    pdf = PdfRenderer(report, {"name": name, "org": org, "role": role, "email": email}, rid, sha, signature, when).render()
+    store.report_file_add(rid, pdf)  # the copy handed out is kept, so the same document can be opened again later
+    return rid, pdf
 
 
 # ---- the three kinds of report, built from stored records -------------------------------------------------------------------------------

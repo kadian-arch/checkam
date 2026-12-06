@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 from . import crowd, forensics, ids, notices, numbering, timeline, advice, claims, config, learned, ledger, privacy, store, wording
 from .adapters import linkcheck, memory, nvidia, ocr, scout, world
 from .adapters.data import data
-from .similarity import containment, cosine, jaccard, norm, shingles, words
+from .similarity import containment, cosine, is_near_copy, jaccard, norm, shingles, words
 from .trace import Trace, public_line, timer
 
 DB = config.ZETARIS_DB
@@ -1102,7 +1102,10 @@ def _tool_memory(case: Case, trace: Trace) -> list[Finding]:
             f"A fraud analyst already reviewed a message like this one and found it {'genuine' if genuine else 'a scam'}",
             f"Un analyste anti-fraude a déjà examiné un message comme celui-ci et l'a jugé {'authentique' if genuine else 'frauduleux'}"),
             "genuine" if genuine else "scam", "strong" if settled else "medium",
-            [{"table": "memory", "id": m["id"], "detail": m["content"][:200], "relevance": m.get("relevance")}]))
+            # the card shows only that an analyst decided: the remembered text is another person's message and the
+            # note is the analyst's own, neither is for the public answer
+            [{"table": "memory", "id": m["id"], "detail": "decision by a fraud analyst", "relevance": m.get("relevance")}]))
+        case.facts.setdefault("memory_texts", {})[m["id"]] = m["content"]
         break  # the closest decision speaks; the rest are in the trace
     return out
 
@@ -1367,9 +1370,56 @@ def red_flags(case: Case, twin_text: str = "") -> list[str]:
     return flags
 
 
+class AnalystClearance:
+    """An analyst who reviewed this same message and found it genuine decides the next check of it.
+
+    Memory used to add one medium reason on the genuine side, while the verdict counts only the scam side, so a
+    message an analyst had cleared was flagged again. A clearance now overrules what only the look of the message
+    suggested. It never overrules what the message itself does: a PIN asked, a dial code that pays a person, a
+    private number to contact, hidden instructions. A near copy can add exactly that, so it still counts."""
+
+    def __init__(self, case: Case):
+        self.case = case
+
+    def same_message(self, remembered: str) -> bool:
+        """The memory holds the masked text, then the analyst's note. Recall relevance is not a measure of sameness
+        (an identical text scores about 0.77), so the near-copy test used everywhere else decides."""
+        before_note = remembered.split(" | Analyst note:")[0]
+        return is_near_copy(privacy.mask(self.case.facts["text"]), before_note)
+
+    def memory(self) -> "Finding | None":
+        for fd in self.case.findings:
+            ev = next((e for e in fd.evidence if e.get("table") == "memory"), None)
+            if fd.tool == "memory" and fd.status == "accepted" and fd.direction == "genuine" and ev and self.same_message(self.case.facts.get("memory_texts", {}).get(ev["id"], "")):
+                return fd
+        return None
+
+    def dangerous(self) -> bool:
+        f = self.case.facts
+        return bool("pin" in f["asks"] or USSD_TO_PERSON.search(f["text"]) or private_contact(f) or f.get("injection")
+                    or f.get("hidden_characters") or f.get("stake_return"))
+
+    def apply(self, trace: Trace) -> bool:
+        fd = self.memory()
+        if not fd or self.dangerous():
+            return False
+        case = self.case
+        fd.weight = "strong"
+        fd.claim = L(case, "A fraud analyst reviewed this same message and found it genuine",
+                     "Un analyste anti-fraude a examiné ce même message et l'a jugé authentique")
+        for other in case.findings:
+            if other is not fd and other.status == "accepted" and other.direction == "scam":
+                other.direction, other.weight, other.critic_note = "context", "weak", "overruled: an analyst cleared this same message"
+                trace.log("Critic", "arbitrate", input=other.claim, output=other.critic_note, status="rejected", target="Reporter")
+        case.facts["promise"] = False  # what the analyst read already includes the offer
+        return True
+
+
 def arbitrate(case: Case, trace: Trace) -> None:
     """Resolve conflicts with evidence. A near copy of a real operator message that carries none of the
     red flags is the real thing (or a harmless copy): scam readings based only on look and tone are overruled."""
+    if AnalystClearance(case).apply(trace):
+        return
     twin = next((f for f in case.findings if f.tool == "genuine_twin" and f.status == "accepted"), None)
     tw = next((e for e in (twin.evidence if twin else []) if "similarity" in e), None)
     flags = red_flags(case, tw["text"] if tw else "")
@@ -1615,8 +1665,89 @@ def decide(case: Case) -> tuple[str, float, int]:
     # left unsure. They never clear a flag nor flag a message the rules cleared: on phrasings unlike our data
     # (a new kind of claim) they are less sure than the rules that were written for it
     if p is not None and verdict == "cant_tell" and p >= learned.threshold():
-        return "suspicious", round(max(0.6, min(p, 0.85)), 2), score
+        verdict, confidence = "suspicious", round(max(0.6, min(p, 0.85)), 2)
+    hinge = SenderHinge(case)
+    if verdict in ("scam", "suspicious") and hinge.holds():
+        hinge.apply()
+        return "cant_tell", 0.5, score
     return verdict, confidence, score
+
+
+SURVEY = re.compile(r"(?i)\b(sondage|enqu[êe]te|questionnaire|survey)\b")
+DRAW = re.compile(r"(?i)\b(stand a chance|a chance to win|chance de gagner|tentez votre chance|tirage|draw|lucky)\b")
+
+
+class SenderHinge:
+    """A missing sender is missing evidence, not evidence against a message.
+
+    Most people paste only the text. An operator's promotion, loan notice or receipt then looks like any text
+    a stranger could type, and the warning it earned came only from not knowing who sent it. This asks what
+    would change if the operator really sent it: when nothing else in the message can cost the reader money,
+    the honest answer is that it depends on the sender, and the reader can settle that in one look."""
+
+    OPERATORS = {"mtn": ("MTN", "MTN, MoMo or MobileMoney"), "orange": ("Orange", "Orange or OrangeMoney"), "camtel": ("Camtel", "Camtel or Blue")}
+
+    def __init__(self, case: "Case"):
+        self.case = case
+        self.f = case.facts
+
+    def operator(self) -> str | None:
+        return next((b for b in self.f.get("brands", []) if b in self.OPERATORS), None)
+
+    def holds(self) -> bool:
+        f = self.f
+        if (f.get("sender") or "").strip() or f.get("relation") == "known":
+            return False  # a sender was given: the rules already weighed it
+        if not (self.operator() or f.get("official_links") or OFFICIAL_ROUTE.search(f["text"])):
+            return False  # it does not speak as an operator, so no sender name could settle it
+        # the same message under the operator's own name: what it still asks is what it asks of anyone
+        as_operator = {**f, "sender_kind": "official"}
+        if risky_asks(as_operator) or "pin" in f["asks"] or private_contact(f) or USSD_TO_PERSON.search(f["text"]):
+            return False
+        if f.get("stake_return") or f.get("injection") or f.get("hidden_characters") or f.get("impossible_date") \
+                or f.get("known_copy") or f.get("scam_story") or f.get("retold") or scam_story(f["text"]):
+            return False
+        # the fakes' own openers stay warnings whoever sent them: a "you received money" notice is settled by the
+        # balance, not the sender; cash handed out for nothing or for a survey is how the copied promos pay out,
+        # while a real promotion offers a draw on something you buy ("stand a chance to win")
+        if unverified_credit(f) or SURVEY.search(f["text"]) or ((FREE_CASH.search(f["text"]) or notices.grants_something(f["text"])) and not DRAW.search(f["text"])):
+            return False
+        # a claim the reader cannot see behind (an account blocked, a parcel held, a prize won) is settled at its
+        # source, not by the sender line: sender names can be spoofed, and that is how these claims arrive
+        if [c for c in claims.found(f["text"]) if c not in ("money_received", "opportunity")]:
+            return False
+        # a link that hides where it goes is settled by the sender too; a page on an unknown site is not
+        if any(h not in SHORTENERS and h not in f.get("old_sites", []) for h in f["links"]):
+            return False
+        # what our records or a strong check found stands whoever sent it
+        return not any(fd.status == "accepted" and fd.direction == "scam" and fd.weight == "strong" and fd.tool != "model_judgement"
+                       and not self.shortened_only(fd) for fd in self.case.findings)
+
+    @staticmethod
+    def shortened_only(fd: "Finding") -> bool:
+        """'It names MTN but links to bit.ly': under the operator's own name the same link is context (_vet_site),
+        because real promotions link their terms that way. Only the sender tells the two apart."""
+        hosts = [e.get("id", "") for e in fd.evidence if e.get("table") == "message"]
+        return fd.tool == "link_check" and bool(hosts) and all(linkcheck.registrable(h) in SHORTENERS for h in hosts)
+
+    def apply(self) -> None:
+        case = self.case
+        for fd in case.findings:
+            if fd.status == "accepted" and fd.direction == "scam":
+                fd.direction, fd.weight, fd.critic_note = "context", "weak", "depends on the sender, which was not given"
+        op = self.operator()
+        name, senders = self.OPERATORS.get(op, ("the operator", "the operator's own name"))
+        fr_senders = senders.replace(" or ", " ou ")
+        name_fr = "l'opérateur" if not op else name
+        case.facts["sender_decides"] = op or "operator"
+        case.findings.append(Finding(_fid(), "sender_decides", L(case,
+            f"It reads like a message from {name} and asks for nothing that can cost you money if {name} really sent it. "
+            f"So everything depends on who sent it, and you did not say. Look at the sender on your phone: a name like {senders} means it is "
+            f"{name}'s own message. An ordinary phone number means someone copied it: do not follow it",
+            f"Il se présente comme un message de {name_fr} et ne demande rien qui puisse vous coûter de l'argent si c'est vraiment {name_fr} qui l'a envoyé. "
+            f"Tout dépend donc de l'expéditeur, et vous ne l'avez pas indiqué. Regardez l'expéditeur sur votre téléphone : un nom comme {fr_senders} veut dire "
+            f"que c'est un message de {name_fr}. Un numéro de téléphone ordinaire veut dire que quelqu'un l'a copié : ne le suivez pas"),
+            "context", "medium", [{"table": "message", "id": "sender", "detail": "not given"}], status="accepted"))
 
 
 SOFT_MONEY = re.compile(r"(?i)\bm['’]envoyer\b|\b(?:aid\w*|help)\b(?:\W+\w+){0,3}\W+(?:avec|with)\W+\d|\bsend me\b\W+(?:\w+\W+){0,2}\d")
@@ -1754,8 +1885,9 @@ def contradicts(text: str, verdict: str) -> bool:
 
 def report(case: Case, verdict: str, confidence: float, trace: Trace) -> dict:
     lang = case.language if case.language in TEXT["scam"] else "en"
-    acc = [f for f in case.findings if f.status == "accepted" and f.direction in ("scam", "genuine")]
-    acc.sort(key=lambda f: -WEIGHT[f.weight])
+    # when the answer turns on who sent it, the way to tell comes first: it is the one thing the reader can act on
+    acc = [f for f in case.findings if f.status == "accepted" and (f.direction in ("scam", "genuine") or f.tool == "sender_decides")]
+    acc.sort(key=lambda f: (f.tool != "sender_decides", -WEIGHT[f.weight]))
     # "it comes from a name a phone cannot fake" already says what the sender check says: one reason, not two
     if any(f.tool == "no_harm_path" for f in acc):
         acc = [f for f in acc if not (f.tool == "sender" and f.direction == "genuine")]
@@ -1835,7 +1967,9 @@ def report(case: Case, verdict: str, confidence: float, trace: Trace) -> dict:
     explain = (llm or {}).get("explain")
     if not (isinstance(explain, str) and well_written(explain, lang)):
         explain = " ".join(w["text"].rstrip(".") + "." for w in why[:2])
-    if llm and isinstance(llm.get("headline"), str) and well_written(llm["headline"], lang):
+    # on a scam or be-careful answer the headline stays ours: a written one can repeat the scammer's claim as fact
+    # ("You received 25000 FCFA by mistake" under a SCAM stamp), and the biggest line is the one people read
+    if verdict not in ("scam", "suspicious") and llm and isinstance(llm.get("headline"), str) and well_written(llm["headline"], lang):
         headline = llm["headline"]
     safe = nvidia.safety(case.facts["text"], "\n".join([headline, explain] + [w["text"] for w in why]), trace)
     if safe is False:
@@ -1898,7 +2032,15 @@ def report(case: Case, verdict: str, confidence: float, trace: Trace) -> dict:
         "campaign": {"id": case.campaign["id"], "size": len(case.campaign["members"])} if case.campaign else None,
         "facts": {k: case.facts[k] for k in ("numbers", "links", "asks", "brands", "hidden_characters", "channel")},
     }
-    trace.log("Reporter", "card", output={"verdict": verdict, "confidence": card["confidence"], "headline": headline}, confidence=card["confidence"])
+    if lang == "fr":
+        # one pass over every sentence the person reads, written by us or by a model
+        fr = wording.typeset_fr
+        card["headline"], card["explain"], card["scheme_note"] = fr(card["headline"]), fr(card["explain"]), fr(card["scheme_note"])
+        card["do_now"], card["dont"] = [fr(x) for x in card["do_now"]], [fr(x) for x in card["dont"]]
+        card["questions"] = [fr(x) if isinstance(x, str) else x for x in card["questions"]]
+        for w in card["why"]:
+            w["text"] = fr(w["text"])
+    trace.log("Reporter", "card", output={"verdict": verdict, "confidence": card["confidence"], "headline": card["headline"]}, confidence=card["confidence"])
     return card
 
 

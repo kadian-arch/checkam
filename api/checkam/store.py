@@ -52,6 +52,8 @@ CREATE TABLE IF NOT EXISTS enrol_codes (email TEXT PRIMARY KEY, code_hash TEXT, 
 CREATE TABLE IF NOT EXISTS reset_codes (email TEXT PRIMARY KEY, code_hash TEXT, expires TEXT);
 CREATE TABLE IF NOT EXISTS vault (token TEXT PRIMARY KEY, kind TEXT, sealed TEXT, created TEXT);
 CREATE TABLE IF NOT EXISTS contributions (check_id TEXT PRIMARY KEY, created TEXT, label TEXT, language TEXT);
+CREATE TABLE IF NOT EXISTS report_files (id TEXT PRIMARY KEY, created TEXT, pdf TEXT);
+CREATE TABLE IF NOT EXISTS decisions (check_id TEXT PRIMARY KEY, at TEXT, verdict TEXT, masked_text TEXT, language TEXT, checkam_said TEXT, scheme TEXT, analyst TEXT);
 """
 
 
@@ -330,7 +332,10 @@ def check_stats(operator: str = "") -> dict:
         total += n or 0
     # the same words sent again are counted once for the public number, so pasting one message many times cannot inflate it
     unique = c.execute("SELECT count(DISTINCT masked_text) FROM checks").fetchone()[0] + (total - c.execute("SELECT count(*) FROM checks").fetchone()[0])
-    return {"total": total, "unique": unique, "by_verdict": by}
+    # the flagged number counts the same way, or it can exceed the number of messages checked
+    archived_flagged = c.execute("SELECT sum(n) FROM monthly_stats WHERE verdict IN ('scam','suspicious')").fetchone()[0] or 0
+    unique_flagged = c.execute("SELECT count(DISTINCT masked_text) FROM checks WHERE verdict IN ('scam','suspicious')").fetchone()[0] + archived_flagged
+    return {"total": total, "unique": unique, "unique_flagged": unique_flagged, "by_verdict": by}
 
 
 # ---------- analysts ----------
@@ -499,6 +504,74 @@ def contributions(limit: int = 1000) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+# the input columns of api/scripts/dataset_curate.py (huawei_ict/message_log_template.csv), in that order
+DATASET_FIELDS = ["date", "who", "source", "link", "text", "language", "label", "organisation_or_scam_type", "notes"]
+_DATASET_LABEL = {"scam": "scam", "genuine": "genuine", "not_sure": "unsure"}
+
+
+def contribution_records() -> list[dict]:
+    """Contributed checks as rows for the dataset curation step. The text is the stored masked text and nothing else. The person's
+    own label is the label; CheckAm's answer and the check number go in notes, which the curation step does not publish."""
+    rows = conn().execute("SELECT k.check_id, k.created, k.label, c.language, c.verdict, c.scheme, c.channel, c.masked_text FROM contributions k "
+                          "JOIN checks c ON c.id = k.check_id ORDER BY k.created").fetchall()
+    out = []
+    for r in rows:
+        if not r["masked_text"]:
+            continue
+        note = f"check {r['check_id']}; CheckAm said {r['verdict'] or 'nothing'}" + (f"; kind {r['scheme']}" if r["scheme"] else "") + (f"; channel {r['channel']}" if r["channel"] else "")
+        out.append({"date": (r["created"] or "")[:10], "who": "", "source": "checkam_contribution", "link": "", "text": r["masked_text"],
+                    "language": r["language"] or "", "label": _DATASET_LABEL.get(r["label"], "unsure"), "organisation_or_scam_type": "", "notes": note})
+    return out
+
+
+_DECISION_LABEL = {"scam": "scam", "looks_genuine": "genuine", "suspicious": "unsure"}
+
+
+def record_decision(check_id: str, verdict: str, analyst: str) -> None:
+    """An analyst's final word on a check, kept with its masked text so it outlives the check and reaches the next dataset
+    release. A later decision on the same check replaces the earlier one."""
+    c = get_check(check_id)
+    if not c:
+        return
+    with _lock:
+        conn().execute("INSERT OR REPLACE INTO decisions VALUES (?,?,?,?,?,?,?,?)",
+                       (check_id, now(), verdict, c["masked_text"], c.get("language"), c.get("verdict"), c.get("scheme"), analyst))
+        conn().commit()
+
+
+def dataset_records() -> list[dict]:
+    """Everything CheckAm gathered for the next dataset release, one row per check, in the curation step's columns.
+    An analyst's decision outranks what the person who gave the check said; when the two differ, both go in notes so a
+    reviewer sees the disagreement. Analysts' emails never leave: who is left empty."""
+    out, seen = [], set()
+    for r in conn().execute("SELECT * FROM decisions ORDER BY at").fetchall():
+        k = conn().execute("SELECT label FROM contributions WHERE check_id = ?", (r["check_id"],)).fetchone()
+        note = f"check {r['check_id']}; CheckAm said {r['checkam_said'] or 'nothing'}; analyst decided {r['verdict']}"
+        if k:
+            note += f"; the person who gave it said {k['label']}"
+        if r["scheme"]:
+            note += f"; kind {r['scheme']}"
+        out.append({"date": (r["at"] or "")[:10], "who": "", "source": "checkam_analyst", "link": "", "text": r["masked_text"] or "",
+                    "language": r["language"] or "", "label": _DECISION_LABEL.get(r["verdict"], "unsure"), "organisation_or_scam_type": "", "notes": note})
+        seen.add(r["check_id"])
+    out += [x for x in contribution_records() if x["notes"].split(";")[0].removeprefix("check ") not in seen]
+    return [x for x in out if x["text"]]
+
+
+def contributions_csv(rows: list[dict] | None = None, excel_safe: bool = False) -> str:
+    """The contributed checks as CSV text in DATASET_FIELDS order, with a byte order mark so Excel reads French accents. With
+    excel_safe, a cell that would start a spreadsheet formula gets a leading quote (for a file a person opens, not for the pipeline)."""
+    import csv
+    import io
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=DATASET_FIELDS, lineterminator="\r\n")
+    w.writeheader()
+    safe = (lambda v: ("'" + v) if v[:1] in ("=", "+", "-", "@", "\t", "\r") else v) if excel_safe else (lambda v: v)
+    for row in contribution_records() if rows is None else rows:
+        w.writerow({k: safe(str(v)) for k, v in row.items()})
+    return "﻿" + buf.getvalue()
+
+
 def get_check(check_id: str) -> dict | None:
     r = conn().execute("SELECT * FROM checks WHERE id = ?", (check_id,)).fetchone()
     return dict(r) if r else None
@@ -662,13 +735,32 @@ def report_add(row: dict) -> None:
         conn().commit()
 
 
+_REPORT_COLS = "r.id, r.created, r.kind, r.subject, r.issued_to, r.issued_name, r.issued_org, r.scope, r.sha256, (f.id IS NOT NULL) AS has_copy"
+
+
 def reports_list(org: str = "", limit: int = 100) -> list[dict]:
-    """Reports that were issued. An external account lists only those made by its own organisation; "" lists every one."""
+    """Reports that were issued. An external account lists only those made by its own organisation; "" lists every one.
+    Each row says whether a copy of the PDF was kept (reports issued before copies were kept have none)."""
+    base = f"SELECT {_REPORT_COLS} FROM reports_issued r LEFT JOIN report_files f ON f.id = r.id"
     if org:
-        rows = conn().execute("SELECT id, created, kind, subject, issued_to, issued_name, issued_org, scope FROM reports_issued WHERE lower(issued_org) = ? ORDER BY created DESC LIMIT ?", (org.lower(), limit)).fetchall()
+        rows = conn().execute(base + " WHERE lower(r.issued_org) = ? ORDER BY r.created DESC LIMIT ?", (org.lower(), limit)).fetchall()
     else:
-        rows = conn().execute("SELECT id, created, kind, subject, issued_to, issued_name, issued_org, scope FROM reports_issued ORDER BY created DESC LIMIT ?", (limit,)).fetchall()
-    return [dict(r) for r in rows]
+        rows = conn().execute(base + " ORDER BY r.created DESC LIMIT ?", (limit,)).fetchall()
+    return [{**dict(r), "has_copy": bool(r["has_copy"])} for r in rows]
+
+
+def report_file_add(report_id: str, pdf: bytes) -> None:
+    """Keep the exact PDF that was handed out, so it can be opened again. Stored as base64 text so SQLite and PostgreSQL agree."""
+    import base64
+    with _lock:
+        conn().execute("INSERT OR REPLACE INTO report_files VALUES (?,?,?)", (report_id, now(), base64.b64encode(pdf).decode("ascii")))
+        conn().commit()
+
+
+def report_file(report_id: str) -> bytes | None:
+    import base64
+    r = conn().execute("SELECT pdf FROM report_files WHERE id = ?", (report_id,)).fetchone()
+    return base64.b64decode(r["pdf"]) if r and r["pdf"] else None
 
 
 def report_get(report_id: str) -> dict | None:

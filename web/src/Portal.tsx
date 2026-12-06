@@ -7,7 +7,7 @@ const ROLE_LABEL: Record<string, string> = { admin: "Administrator", analyst: "C
 const KEY = "checkam.analyst";
 type Session = { token: string; name: string; org: string; role: string };
 type Filter = { label: string; flagged?: boolean; scamType?: string; number?: string; operator?: string };
-type View = { name: "overview" } | { name: "campaigns" } | { name: "dossier"; id: string } | { name: "checks"; filter?: Filter } | { name: "memory" } | { name: "alerts" } | { name: "admin" } | { name: "watchlist" } | { name: "oversight" } | { name: "reports" } | { name: "feedback"; id?: string } | { name: "notifications" }
+type View = { name: "overview" } | { name: "campaigns" } | { name: "dossier"; id: string } | { name: "checks"; filter?: Filter } | { name: "memory" } | { name: "alerts" } | { name: "admin" } | { name: "watchlist" } | { name: "oversight" } | { name: "reports" } | { name: "contributions" } | { name: "feedback"; id?: string } | { name: "notifications" }
   | { name: "check"; id: string } | { name: "number"; code: string } | { name: "alert"; id: string };
 type Go = (v: View) => void;
 // what each detail page belongs to in the left rail
@@ -181,6 +181,7 @@ function Desk({ s, out }: { s: Session; out: () => void }) {
     ...(s.role !== "operator" ? [["campaigns", "Campaigns"] as [View["name"], string]] : []), ["checks", "Citizen checks"], ["watchlist", "Watchlist"],
     ...(s.role === "regulator" || s.role === "judge" || desk ? [["oversight", "Operators"] as [View["name"], string]] : []),
     ...(desk ? [["memory", "Review & memory"] as [View["name"], string]] : []), ["alerts", "Published alerts"], ...(s.role === "admin" ? [["feedback", "Feedback"] as [View["name"], string]] : []), ["reports", "Reports"],
+    ...(desk ? [["contributions", "Contributions"] as [View["name"], string]] : []),  // the contributions permission (access.py): admin and analyst only
     ...(s.role === "admin" ? [["admin", "Administration"] as [View["name"], string]] : [])];
   const guard = (p: Promise<any>) => p.catch((e) => { if (e.status === 401) out(); throw e; });
   const [notes, setNotes] = useState<{ unread: number; items: any[] }>({ unread: 0, items: [] });
@@ -219,6 +220,7 @@ function Desk({ s, out }: { s: Session; out: () => void }) {
         {view.name === "notifications" && <Notifications items={notes.items} go={go} />}
         {view.name === "feedback" && s.role === "admin" && <FeedbackDesk token={s.token} guard={guard} say={say} focus={view.id} />}
         {view.name === "reports" && <ReportsView token={s.token} guard={guard} say={say} />}
+        {view.name === "contributions" && desk && <Contributions token={s.token} guard={guard} say={say} />}
         {view.name === "watchlist" && <Watchlist token={s.token} guard={guard} say={say} go={go} />}
         {view.name === "memory" && <Memory token={s.token} guard={guard} say={say} open={(id) => go({ name: "check", id })} />}
         {view.name === "alerts" && <PublishedAlerts go={go} token={s.token} role={s.role} />}
@@ -604,6 +606,62 @@ function Oversight({ token, guard, go }: { token: string; guard: G; go: Go }) {
   );
 }
 
+function saveBlob(blob: Blob, name: string) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// messages people agreed to give to improve CheckAm, with the label they gave, for the next dataset release
+const CLABEL: Record<string, string> = { scam: "Scam", genuine: "Genuine", not_sure: "Not sure" };
+const LANG_NAME: Record<string, string> = { en: "English", fr: "French", pcm: "Pidgin", mixed: "Mixed" };
+
+function Contributions({ token, guard, say }: { token: string; guard: G; say: (m: string) => void }) {
+  const [rows, setRows] = useState<any[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { guard(api.contributions(token)).then((r) => setRows(r.contributions)).catch(() => setRows([])); }, [token]);
+  const download = (all = false) => {
+    setBusy(true);
+    guard(api.contributionsCsv(token, all)).then((b) => saveBlob(b, `checkam-${all ? "dataset-candidates" : "contributions"}-${new Date().toISOString().slice(0, 10)}.csv`))
+      .catch((e) => say(e.message || "Could not download.")).finally(() => setBusy(false));
+  };
+  if (!rows) return <p className="muted">Loading…</p>;
+  const count = (key: string) => rows.reduce<Record<string, number>>((m, r) => { const k = r[key] || "unknown"; m[k] = (m[k] ?? 0) + 1; return m; }, {});
+  const byLabel = count("label");
+  const byLang = count("language");
+  return (
+    <>
+      <header className="pane-head"><h1>Contributions</h1><p className="muted">Messages people agreed to give to improve CheckAm, with what they said each one was. The text is the masked copy CheckAm stored. A contribution is deleted with its check at the end of the keep period, so download them before then.</p></header>
+      <div className="kpis">
+        <Kpi label="Contributions" value={rows.length} />
+        {Object.keys(CLABEL).map((k) => <Kpi key={k} label={`Said ${CLABEL[k].toLowerCase()}`} value={byLabel[k] ?? 0} />)}
+      </div>
+      <div className="cards">
+        <section className="card wide">
+          <div className="row">
+            <p className="muted small">By language: {Object.entries(byLang).map(([k, n]) => `${LANG_NAME[k] ?? k} ${n}`).join(", ") || "none yet"}</p>
+            <button className="ghost inline" disabled={busy || !rows.length} onClick={() => download(false)}>Contributions only</button>
+            <button className="primary inline" disabled={busy} onClick={() => download(true)}>{busy ? "Preparing…" : "Download for the next dataset"}</button>
+          </div>
+          <p className="muted small">"Download for the next dataset" adds every check an analyst confirmed or corrected, one row per message. Where an analyst and the person disagree, the analyst's word is the label and both are noted. The file has the columns the dataset curation script reads; run it through that script before anything is published.</p>
+          {rows.length ? <div className="tbl-wrap"><table className="tbl">
+            <thead><tr><th>Date</th><th>Person said</th><th>CheckAm said</th><th>Language</th><th>Message (masked)</th></tr></thead>
+            <tbody>{rows.map((r) => <tr key={r.check_id}>
+              <td>{String(r.created || "").slice(0, 10)}</td>
+              <td>{CLABEL[r.label] ?? r.label}</td>
+              <td>{r.verdict ? VLABEL[r.verdict] ?? r.verdict : "Check deleted"}</td>
+              <td>{LANG_NAME[r.language] ?? (r.language || "unknown")}</td>
+              <td title={r.masked_text || ""}>{r.masked_text ? (r.masked_text.length > 120 ? r.masked_text.slice(0, 120) + "…" : r.masked_text) : "not available"}</td>
+            </tr>)}</tbody>
+          </table></div> : <p className="muted small">Nobody has given a message yet.</p>}
+        </section>
+      </div>
+    </>
+  );
+}
+
 // signed PDF reports for audits, legal files and authorities
 function ReportsView({ token, guard, say }: { token: string; guard: G; say: (m: string) => void }) {
   const [kind, setKind] = useState("period");
@@ -617,11 +675,12 @@ function ReportsView({ token, guard, say }: { token: string; guard: G; say: (m: 
   const make = () => {
     setBusy(true);
     guard(api.report(token, { kind, code, subject, days })).then(({ blob, id }) => {
-      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `CheckAm-${id}.pdf`; a.click(); URL.revokeObjectURL(a.href);
-      say(`Report ${id} issued and downloaded. Anyone can confirm it at /verify/report/${id}.`);
+      saveBlob(blob, `CheckAm-${id}.pdf`);
+      say(`Report ${id} issued and downloaded. Anyone can confirm it with the address on its last page.`);
       loadPast();
     }).catch((e) => say(e.message || "Could not make the report.")).finally(() => setBusy(false));
   };
+  const reopen = (id: string) => guard(api.reportPdf(token, id)).then((blob) => saveBlob(blob, `CheckAm-${id}.pdf`)).catch((e) => say(e.message || "Could not download the report."));
   const needsCode = kind !== "period";
   const KIND: Record<string, string> = { period: "Fraud summary", case_file: "Case file", check: "Record of one check" };
   return (
@@ -646,9 +705,12 @@ function ReportsView({ token, guard, say }: { token: string; guard: G; say: (m: 
         <section className="card wide">
           <h3>Reports already made</h3>
           {past.length ? <table className="tbl">
-            <thead><tr><th>Date</th><th>Report</th><th>About</th><th>Made by</th><th>Organisation</th><th>Number</th></tr></thead>
-            <tbody>{past.map((r) => <tr key={r.id}><td>{r.created.slice(0, 16).replace("T", " ")}</td><td>{KIND[r.kind] ?? r.kind}</td><td>{r.subject}</td><td>{r.issued_name || r.issued_to}</td><td>{r.issued_org || "–"}</td><td className="mono"><a href={`/verify/report/${r.id}`} target="_blank" rel="noreferrer">{r.id}</a></td></tr>)}</tbody>
+            <thead><tr><th>Date</th><th>Report</th><th>About</th><th>Made by</th><th>Organisation</th><th>Number</th><th>Check</th></tr></thead>
+            <tbody>{past.map((r) => <tr key={r.id}><td>{r.created.slice(0, 16).replace("T", " ")}</td><td>{KIND[r.kind] ?? r.kind}</td><td>{r.subject}</td><td>{r.issued_name || r.issued_to}</td><td>{r.issued_org || "–"}</td>
+              <td className="mono"><button className="link mono" title={r.has_copy ? "Download this report again" : "No copy was kept for this report"} onClick={() => reopen(r.id)}>{r.id}</button></td>
+              <td>{r.sha256 ? <a className="small" href={`/verify/report/${r.id}?sha=${r.sha256}`} target="_blank" rel="noreferrer">Verify</a> : null}</td></tr>)}</tbody>
           </table> : <p className="muted small">No report has been made yet.</p>}
+          {past.length > 0 && <p className="muted small">Click a number to download that report again. Verify opens the public page that confirms it is genuine.</p>}
         </section>
       </div>
     </>
@@ -811,7 +873,7 @@ function Memory({ token, guard, say, open }: { token: string; guard: G; say: (m:
   useEffect(load, [token]);
   const act = (f: any, action: "confirm" | "dismiss", verdict = "") =>
     guard(api.review(token, f.id, action, verdict, note[f.id] ?? "")).then(() => { say(action === "confirm" ? "Saved. CheckAm will remember this and recall it on similar messages." : "Report dismissed. The answer stays as it was."); load(); }).catch((e) => say(e.message || "Could not save."));
-  const sleep = () => guard(api.sleep(token)).then((r) => { say(`Memory settled: ${r.report.consolidated} moved to long-term memory, ${r.report.archived} faded.`); load(); }).catch(() => say("The memory engine is not reachable."));
+  const sleep = () => guard(api.sleep(token)).then((r) => { say(`Memory tidied: ${r.report.consolidated} machine findings kept, ${r.report.archived} unused ones faded, ${r.preview.toSynthesize.length} near-duplicate groups merged. Analyst decisions are never touched.`); load(); }).catch(() => say("The memory engine is not reachable."));
   return (
     <>
       <header className="pane-head"><h1>Review & memory</h1>
@@ -839,17 +901,17 @@ function Memory({ token, guard, say, open }: { token: string; guard: G; say: (m:
         )}
       </section>
       <section className="card wide flat">
-        <h3>What CheckAm remembers {mem?.health ? `(${mem.health.memories}, ${mem.health.long_term} settled)` : ""}</h3>
-        <p className="muted small">A correction starts in short-term memory. Once a day the memory settles the ones that keep proving right into long-term memory and lets one-offs fade. Every change is recorded.</p>
-        <button className="ghost small" title="Runs the daily settling now. Corrections that keep proving right move to long-term memory; one-off ones fade. It also runs by itself once a day, so you rarely need this." onClick={sleep}>Settle memory now</button>
+        <h3>What CheckAm remembers {mem?.health ? `(${mem.health.memories}, ${mem.health.long_term} kept for good)` : ""}</h3>
+        <p className="muted small">When you confirm or correct a check, that decision is kept for good and the next check of the same message follows it. Published alerts are kept the same way. Once a day the memory tidies only what CheckAm noted by itself: near-identical notes with the same verdict merge and unused ones fade. Every change is recorded.</p>
+        <button className="ghost small" title="Runs the daily tidy now. It never changes analyst decisions or alerts. It also runs by itself once a day, so you rarely need this." onClick={sleep}>Tidy memory now</button>
         {!mem ? <p className="muted">The memory engine is not reachable.</p> : (
           <div className="tbl-wrap">
             <table className="tbl static">
               <thead><tr><th>Kind</th><th>Verdict</th><th>Memory</th><th>What was learned</th><th>From</th></tr></thead>
               <tbody>{mem.memories.slice().reverse().map((m) => (
                 <Fragment key={m.id}>
-                  <tr className="clickable" title="Show everything held about this memory" {...hit(() => setOpenMem(openMem === m.id ? null : m.id))}><td><RowLink expanded={openMem === m.id}>{m.kind}</RowLink></td><td><span className={`chip v-${m.verdict}`}>{VLABEL[m.verdict] ?? m.verdict}</span></td>
-                    <td className="mono">{m.layer}</td><td className="clip">{m.content}</td><td className="mono small">{m.source}</td></tr>
+                  <tr className="clickable" title="Show everything held about this memory" {...hit(() => setOpenMem(openMem === m.id ? null : m.id))}><td className="nowrap"><RowLink expanded={openMem === m.id}>{m.kind}</RowLink></td><td><span className={`chip v-${m.verdict}`}>{VLABEL[m.verdict] ?? m.verdict}</span></td>
+                    <td className="nowrap" title={m.layer}>{({ long_term: "Kept for good", working: "Recent", short_term: "New" } as Record<string, string>)[m.layer] ?? m.layer}</td><td className="clip">{m.content}</td><td className="mono small">{m.source}</td></tr>
                   {openMem === m.id && <tr className="expand"><td colSpan={5}><FieldList rec={m} /></td></tr>}
                 </Fragment>
               ))}</tbody>

@@ -1,7 +1,7 @@
 """Analyst side: campaigns from the world model, investigated with evidence from Zetaris."""
 import json
 
-from . import config, store
+from . import advice, config, store
 from .adapters import nvidia, world
 from .adapters.data import data
 from .trace import Trace
@@ -68,14 +68,17 @@ def investigate(campaign_id: str | None) -> dict:
 
     lost = sum(int(m.get("lost_fcfa") or 0) for m in members if m["kind"] == "report")
     facts = {"members": len(camp["members"]), "reports": len(reps), "alerts": len(alr), "citizen_checks": len(checks),
-             "numbers": camp["numbers"], "scam_types": camp["scamTypes"], "brands": camp["brands"],
+             "numbers": camp["numbers"], "kinds_of_scam_en": advice.tag_names(camp["scamTypes"], "en"),
+             "kinds_of_scam_fr": advice.tag_names(camp["scamTypes"], "fr"), "brands": camp["brands"],
              "first_seen": camp["firstSeenAt"][:10], "last_seen": camp["lastSeenAt"][:10], "reported_loss_fcfa": lost,
              "links": sorted({l["why"] for l in camp["links"]}), "examples": [m["text"][:160] for m in members[:4]]}
     llm = nvidia.chat_json([
         {"role": "system", "content": "You write a fraud-analyst dossier for Cameroon. Use ONLY the facts given; every sentence must trace to them. Reply with JSON only."},
         {"role": "user", "content": json.dumps(facts, ensure_ascii=False) +
          "\nReturn {\"name\": short campaign name, \"summary\": 2-3 sentences, \"how_it_works\": 1-2 sentences, \"limitations\": 1 sentence, "
-         "\"alert_title\": max 10 words, \"alert_title_fr\": the same title in French, \"alert_en\": max 60 words for the public, \"alert_fr\": same in French}"},
+         "\"alert_title\": max 10 words, \"alert_title_fr\": the same title in French, \"alert_en\": max 60 words for the public, \"alert_fr\": same in French}"
+         "\nThe public alert is for ordinary people: name at most the two main kinds of scam, in the words given in kinds_of_scam_en and kinds_of_scam_fr, "
+         "never a code-like label. Write the French as natural French, not a word-for-word translation."},
     ], model=config.MODEL_REASON, trace=trace, agent="Reporter", action="write_dossier", max_tokens=900)
     d = llm or {}
     name = d.get("name") or f"Campaign {camp['id'][-6:]}"

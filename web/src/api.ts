@@ -136,6 +136,19 @@ export const api = {
   notificationsRead: (t: string) => call<any>("/analyst/notifications/read", { method: "POST" }, t),
   analystAlerts: (t: string) => call<{ alerts: any[] }>("/analyst/alerts", {}, t),
   reportList: (t: string) => call<{ reports: any[] }>("/analyst/reports", {}, t),
+  reportPdf: async (t: string, id: string) => {
+    const r = await fetch(`/analyst/reports/${encodeURIComponent(id)}/pdf`, { headers: { Authorization: `Bearer ${t}` } });
+    if (r.status === 401) throw Object.assign(new Error("signed-out"), { status: 401 });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+    return r.blob();
+  },
+  contributions: (t: string) => call<{ contributions: any[] }>("/analyst/contributions", {}, t),
+  contributionsCsv: async (t: string, all = false) => {
+    const r = await fetch(all ? "/analyst/dataset.csv" : "/analyst/contributions.csv", { headers: { Authorization: `Bearer ${t}` } });
+    if (r.status === 401) throw Object.assign(new Error("signed-out"), { status: 401 });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+    return r.blob();
+  },
   adminOrganisations: (t: string) => call<{ operator: { key: string; name: string }[]; regulator: string[]; analyst: string[] }>("/admin/organisations", {}, t),
   adminResetCode: (t: string, email: string) => call<{ reset_code: string }>("/admin/analysts/reset-code", { method: "POST", body: JSON.stringify({ email }) }, t),
   resetPassword: (body: { email: string; reset_code: string; second_code: string; new_password: string }) => authPost<{ ok: boolean }>("/auth/reset", body),

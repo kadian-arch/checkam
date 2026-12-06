@@ -4221,7 +4221,7 @@
   },
   {
    "kind": "para",
-   "text": "Each of the 267 labelled messages is checked by the full system with its own record hidden from every tool and with every near copy of it hidden (75 percent or more shared wording). The sender shown on the phone is given. \"Be careful\" counts as flagged. Precision is the share of flagged messages that are scams. Recall is the share of scams that are flagged. A false alarm is a genuine message that is flagged.",
+   "text": "Each of the 267 labelled messages (87 scams, 180 genuine) is checked by the full system with its own record and every near copy of it hidden from every tool (75 percent or more shared wording). Every message is run twice: once with the sender name shown on the phone and once as text only, because most people paste the text alone. \"Be careful\" counts as flagged. Precision is the share of flagged messages that are scams. Recall is the share of scams that are flagged. A false alarm is a genuine message that is flagged.",
    "fmt": {
     "spacing": {
      "after": "140"
@@ -4274,55 +4274,69 @@
     ],
     [
      [
-      "Version 6, rules and hosted model, near copies hidden (23 Nov 2026)"
+      "Today's system, rules only, sender given (6 Dec 2026)"
      ],
      [
-      "0.954"
+      "1.00"
      ],
      [
-      "0.954"
+      "0.94"
      ],
      [
-      "4"
+      "0"
      ]
     ],
     [
      [
-      "Version 5, rules only, near copies hidden (20 Nov 2026)"
+      "Today's system, rules only, text only (6 Dec 2026)"
      ],
      [
-      "0.987"
+      "0.83"
      ],
      [
-      "0.897"
+      "0.93"
      ],
      [
-      "1"
+      "17"
      ]
     ],
     [
      [
-      "Hosted model, near copies hidden (17 Nov 2026, earlier rules)"
+      "Rules and hosted model, sender given (6 Dec 2026, before the sender change)"
      ],
      [
-      "0.948"
+      "0.97"
      ],
      [
-      "0.839"
+      "1.00"
      ],
      [
-      "4"
+      "3"
      ]
     ],
     [
      [
-      "First release, nested cross-validation (27 Oct 2026; a different method)"
+      "Rules and hosted model, text only (6 Dec 2026, before the sender change)"
      ],
      [
-      "0.956"
+      "0.69"
      ],
      [
-      "0.989"
+      "0.99"
+     ],
+     [
+      "39"
+     ]
+    ],
+    [
+     [
+      "First blind run, hosted model on, sender given (26 Oct 2026; 148 messages, 46 scams, false alarms of 102)"
+     ],
+     [
+      "0.90"
+     ],
+     [
+      "0.78"
      ],
      [
       "4"
@@ -4346,7 +4360,7 @@
   },
   {
    "kind": "para",
-   "text": "In version 6, recall on the messages that can be judged from their text at all is 0.973, and four checks end in \"need more details\". The strict method hides a message's own record and its near copies, which is harsh for template-like genuine messages: in use, the record would match and clear them.",
+   "text": "In this data 157 of the 180 genuine messages carry an operator's sender name and only 1 of the 87 scams does, so the rows with the sender lean on it. Text only is closer to real use. On 6 December the system was changed to treat a missing sender as missing evidence: when a message speaks as an operator and nothing in it can cost money except who sent it, CheckAm answers \"can't tell\" and says what to look for on the phone. The fakes' own openers stay warnings whoever sent them: a \"you received money\" notice, money asked for, a private number, cash given for nothing or for a survey. On text only this cut genuine messages flagged from 43 to 17, while recall moved from 0.95 to 0.93; 113 checks now end in \"can't tell\" with that advice.",
    "fmt": {
     "spacing": {
      "after": "140"
@@ -4355,7 +4369,7 @@
   },
   {
    "kind": "para",
-   "text": "Every row above was measured on messages we had already studied while building the rules, so the figures are optimistic. The honest starting point is the first blind run of 26 October 2026: precision 0.90 and recall 0.78. Later runs on this set are used as regression checks, not as accuracy. A run that scores close to perfect is treated as a sign to look for leakage. The next real figure will come from a new blind set, frozen before anyone studies it.",
+   "text": "The two rows for today's system were measured on messages we had studied while building the rules, so they are optimistic for messages CheckAm has never seen. Until 5 December 2026 the check that hides near copies missed long copies because of a default setting in Python's difflib; it is fixed and covered by a test, and the rows above use the fixed check. The first blind run is the only figure measured on messages nobody had studied; its misses were then used to improve the rules, so that set is no longer blind. The next independent figure will come from new messages collected from outside the team and frozen before anyone studies them.",
    "fmt": {
     "spacing": {
      "after": "140"

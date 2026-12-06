@@ -62,6 +62,8 @@ RECORDS = (
     ("report_events", "at", "live", "", "epoch"),                   # number reports for the reputation rule
     ("watch_history", "at", 1095, "", "iso"),
     ("reports_issued", "created", 1095, "", "iso"),
+    ("report_files", "created", 1095, "", "iso"),                   # the kept PDF goes with its register entry
+    ("decisions", "at", 1095, "", "iso"),                            # analysts' decisions: masked text kept for the dataset release
     ("admin_audit", "at", 1095, "", "iso"),
     ("enrol_codes", "expires", 0, "", "iso"),                        # sign-in and reset codes go once they expire
     ("reset_codes", "expires", 0, "", "iso"),

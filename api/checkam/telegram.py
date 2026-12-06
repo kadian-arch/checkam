@@ -1,7 +1,14 @@
 """Telegram bot: forward a message or a screenshot and get the same verdict as the app; talk to it and it
-answers like a person would. Webhook mode, so it runs inside the API process on Render with no extra worker."""
+answers like a person would. Webhook mode, so it runs inside the API process on Render with no extra worker.
+
+The bot says what the website says. Short shared names (the radar title, the page names) are read from the site's own
+i18n files when they are there, with the copies below as a fallback; api/tests/test_telegram_in_step.py fails when a copy
+drifts. The bot's Telegram profile (descriptions and command menu) is built from PROFILE and COMMANDS below by
+api/scripts/telegram_profile.py, so it cannot drift from /help either."""
 import base64
+import functools
 import html
+import json
 import re
 import sys
 import threading
@@ -12,12 +19,21 @@ from urllib.parse import quote
 import httpx
 
 from . import agents, assistant, claims, config, security
+from .wording import typeset_fr
 
 TOKEN = config.env("TELEGRAM_BOT_TOKEN")
 SECRET = config.env("TELEGRAM_WEBHOOK_SECRET")
 API = f"https://api.telegram.org/bot{TOKEN}"
 _client = httpx.Client(timeout=30)
-SITE = config.env("CHECKAM_PUBLIC_URL", "https://checkam.me")
+SITE = config.env("CHECKAM_PUBLIC_URL", "https://checkam.me").rstrip("/")
+
+# Raise this whenever PROFILE or COMMANDS change, then run api/scripts/telegram_profile.py. It shows in /about and at the
+# end of the bot's description on Telegram, so anyone can see which version is set there.
+PROFILE_VERSION = "2026-12-06.1"
+
+# the site's pages the bot sends people to; every path must be one of app.PUBLIC_PAGES (the test checks it)
+PAGE = {"home": SITE, "pay": f"{SITE}/pay", "call": f"{SITE}/call", "paid": f"{SITE}/paid", "library": f"{SITE}/library",
+        "privacy": f"{SITE}/privacy", "alerts": f"{SITE}/#alerts"}
 
 LABEL = {
     "en": {"scam": "🔴 SCAM", "suspicious": "🟠 BE CAREFUL", "looks_genuine": "🟢 LOOKS GENUINE", "cant_tell": "⚪ NEED MORE DETAILS", "quiet": "⚪ NOTHING TO CHECK YET"},
@@ -27,12 +43,47 @@ EVIDENCE = {
     "en": {"strong": "strong evidence", "positive": "positive signs", "limited": "limited evidence, confirm at the source", "none": "not enough to judge", "quiet": "nothing risky in it"},
     "fr": {"strong": "preuves solides", "positive": "signes positifs", "limited": "preuves limitées, confirmez à la source", "none": "pas assez d'éléments", "quiet": "rien de risqué dedans"},
 }
+
+# The bot's commands, in the order /help and the Telegram menu show them. (command, English, French)
+COMMANDS = [
+    ("check", "Check a message (in a group, reply to it)", "Vérifier un message (en groupe, répondez-y)"),
+    ("pay", "Before you pay", "Avant de payer"),
+    ("call", "I am on a call", "Je suis au téléphone"),
+    ("paid", "I already paid or gave a code", "J'ai déjà payé ou donné un code"),
+    ("alerts", "Live scam alerts", "Alertes d'arnaque en direct"),
+    ("radar", "Going round this week", "Ce qui circule cette semaine"),
+    ("library", "Scam library", "Bibliothèque des arnaques"),
+    ("alertme", "Get new alerts in this chat", "Recevoir les nouvelles alertes ici"),
+    ("stopalerts", "Stop the alerts", "Arrêter les alertes"),
+    ("language", "English or French", "Français ou anglais"),
+    ("privacy", "How I treat your data", "Comment je traite vos données"),
+    ("about", "What CheckAm is", "Ce qu'est CheckAm"),
+    ("help", "What I can do", "Ce que je sais faire"),
+]
+
+# What Telegram shows before /start (long) and on the bot's profile (short). Set with api/scripts/telegram_profile.py.
+PROFILE = {
+    "en": {"name": "CheckAm",
+           "short": "Free fraud checker for Cameroon. Send a message, link, number or screenshot. I tell you what to do.",
+           "long": "CheckAm is a free fraud checker for Cameroon. Forward a message, a link or a phone number, send a screenshot, or write what happened on a call. "
+                   "I compare it with real scam reports, public alerts and genuine MTN and Orange messages. Then I tell you what it is, why and what to do.\n\n"
+                   "About to pay? /pay. On a call? /call. Already paid? /paid.\n"
+                   "No sign-up. English and French. Your number is never kept.\n\nVersion {version}"},
+    "fr": {"name": "CheckAm",
+           "short": "Vérificateur de fraude gratuit pour le Cameroun. Envoyez un message, un lien, un numéro ou une capture.",
+           "long": "CheckAm vérifie gratuitement les fraudes au Cameroun. Transférez un message, un lien ou un numéro, envoyez une capture, ou écrivez ce qui s'est passé lors d'un appel. "
+                   "Je le compare à de vrais signalements, aux alertes publiques et à de vrais messages de MTN et d'Orange. Puis je vous dis ce que c'est, pourquoi et quoi faire.\n\n"
+                   "Vous allez payer ? /pay. Au téléphone ? /call. Déjà payé ? /paid.\n"
+                   "Sans inscription. Français et anglais. Votre numéro n'est jamais conservé.\n\nVersion {version}"},
+}
+
 TEXT = {
     "en": {"start": "Hi, I'm CheckAm 🛡️\n\nForward me anything that feels like fraud (a message, a link, a phone number, a job or scholarship offer, a prize, a seller, a romance, a threat), send screenshots, or write what happened on a call or in person. "
-                    "I compare it with real scam reports and official messages, then tell you what it is, why, and what to do. There is no sign-up and I do not keep your number.\n\nTry it: forward the last suspicious message you got.",
+                    "I compare it with real scam reports and official messages, then tell you what it is, why and what to do. There is no sign-up and I do not keep your number.\n\n"
+                    "About to pay someone? /pay\nOn a suspicious call? /call\nAlready paid or gave a code? /paid\n\nTry it: forward the last suspicious message you got.",
            "wait": "🔎 Checking…", "busy": "Too many checks from this chat. Try again in {s} s.",
            "why": "Why", "do": "What to do", "dont": "Don't", "error": "The check failed. Please try again in a minute.",
-           "web": "🔏 Signed answer", "warn": "📣 Warn a friend", "share": "I checked this message with CheckAm: {v}. Check yours before you send money:",
+           "web": "🔏 Signed answer", "warn": "📣 Warn a friend",
            "who": "Who sent it? Reply with the name or number shown at the top of the message on your phone, and I'll check again.",
            "ask": "To decide, I need to know:", "reply": "Just reply here in your own words and I'll check again with your answer.",
            "seconds": "checked in {s} s", "more": "(What I can add:", "unsupported": "I cannot listen to voice notes or open files yet. Type or paste what was said, or send a screenshot of the message, and I will check it.", "again": "Seen before: same answer as {n} earlier check(s)",
@@ -40,12 +91,46 @@ TEXT = {
                      "Critic": "⚖️ Weighing the evidence", "Reporter": "✍️ Writing your answer"},
            "after_title": "What to do now, since you already {did}", "thanks": "Thank you. An analyst will look at this.", "gone": "I no longer have that check.",
            "did": {"money": "sent money", "code": "gave a code", "documents": "sent your ID", "clicked": "opened the link", "installed": "installed an app"},
-           "paid": "💸 I paid", "gavecode": "🔑 I gave a code", "sentid": "🪪 I sent my ID", "right": "👍 Right answer", "wrong": "👎 Wrong answer"},
+           "paid": "💸 I paid", "gavecode": "🔑 I gave a code", "sentid": "🪪 I sent my ID", "right": "👍 Right answer", "wrong": "👎 Wrong answer",
+           "help_intro": "<b>What I can do</b>\n• Forward me any message that feels off, send a link, a number or screenshots, or write what happened. I tell you what it is, why and what to do.\n"
+                         "• Under an answer, tell me what you already did (paid, gave a code) and I give you the steps for that.",
+           "about": "<b>CheckAm</b>\nA free fraud checker for Cameroon. Send me a message, a link, a phone number or a screenshot, or tell me what happened on a call or in person. "
+                    "I compare it with real scam reports, public alerts and genuine MTN and Orange messages. Then I tell you what it is, why and what to do.\n"
+                    "No sign-up. English and French, and I understand Pidgin.\n\n"
+                    "/pay before you pay someone\n/call during a suspicious call\n/paid if you already paid or gave a code\n/library the scams seen in Cameroon\n\n"
+                    "Built on Stop Arnaque 237, an open dataset of real scams reported in Cameroon.\nWebsite: {home}\nOpen source: https://github.com/kadian-arch/checkam\nVersion {version}",
+           "privacy": "<b>Your privacy</b>\nNo account, no name and no phone number are needed. I never know or keep your own number.\n"
+                      "Numbers in a message become codes and PINs are removed before anything is saved. Screenshots are not saved. To read one, it is sent as an image to the AI service that writes the answer.\n"
+                      "If the answer is scam or be careful, the number the message asks you to call or pay is kept encrypted so fraud teams can act on it. Only the administrator can open it, for a written reason that is logged.\n"
+                      "{keep}\nIf you use /alertme, I keep this chat number until you send /stopalerts.\n"
+                      "To see, correct or delete a check, write to groundtruth.cm@gmail.com with its signed link.\nAll the details: {link}",
+           "keep_archive": "A record is kept for {keep} months. Then it moves to a compressed archive and is deleted after at most {years} years. Records are not published and not sold.",
+           "keep_plain": "A record is kept for {keep} months, then it is counted into anonymous monthly totals and deleted. Records are not published and not sold.",
+           "alerts_more": "All alerts and how to verify them:", "alerts_sub": "/alertme to get new alerts in this chat.",
+           "radar_none": "Not enough checks this week to show a trend yet.",
+           "pay_here": "Send me here who is asking, how much and why, or forward their message. Or use the form:",
+           "call_here": "Type here in a few words what the caller is asking you to do, and I tell you if you should hang up. I do not listen to your call. I only read what you type.",
+           "call_rule": "If they ask for a code, a PIN or money, hang up. Then call the company yourself on a number you already know.",
+           "call_page": "The page made for calls:",
+           "library_intro": "The scams in our data, grouped by how they work. Each card says how it starts, the red flags and what to do.",
+           "library_seen": "{n} messages",
+           "paid_bot": "Send me their message here and I check the number they used.",
+           "lang_now": "Language: English. I will answer in English.", "lang_hint": "Use /language to switch to French.",
+           "noted": "Thank you, noted.", "to_analyst": "Thank you. An analyst will look at this answer.", "sent_steps": "✅ Steps sent below",
+           "thanks_row": "✅ Thank you for your feedback", "waiting_hint": "(I am still waiting for the sender, or what the message asks, if you want me to look at it again.)",
+           "m_lang": "🌍 Français", "unknown_cmd": "I do not know that command. /help shows what I can do.",
+           # the site's own words, read live from web/src/i18n when it is there; these copies are the fallback and are tested
+           "radar_title": "Going round this week", "radar_sub": "{n} scams caught in the last {days} days, by kind",
+           "alerts_title": "Live scam alerts", "alerts_empty": "No alert published yet.", "nav_alerts": "Alerts",
+           "nav_pay": "Before you pay", "nav_call": "I am on a call", "nav_paid": "I already paid", "nav_library": "Scam library", "privacy_title": "Privacy",
+           "share_text": "I checked this message on CheckAm: {verdict}. Before you send, check it:", "share_receipt": "CheckAm checked this message: {verdict}. See the signed answer:",
+           "paid_from_verdict": "All the steps: save the proof, report it, warn your family"},
     "fr": {"start": "Bonjour, je suis CheckAm 🛡️\n\nTransférez-moi tout ce qui ressemble à une fraude (message, lien, numéro de téléphone, offre d'emploi ou de bourse, gain, vendeur, relation, menace), envoyez des captures d'écran, ou écrivez ce qui s'est passé lors d'un appel ou en personne. "
-                    "Je le compare à de vrais signalements et de vrais messages officiels, puis je vous dis ce que c'est, pourquoi, et quoi faire. Aucune inscription, et je ne garde pas votre numéro.\n\nEssayez : transférez le dernier message suspect que vous avez reçu.",
+                    "Je le compare à de vrais signalements et de vrais messages officiels, puis je vous dis ce que c'est, pourquoi et quoi faire. Aucune inscription, et je ne garde pas votre numéro.\n\n"
+                    "Vous allez payer quelqu'un ? /pay\nUn appel suspect ? /call\nDéjà payé ou donné un code ? /paid\n\nEssayez : transférez le dernier message suspect que vous avez reçu.",
            "wait": "🔎 Vérification…", "busy": "Trop de vérifications depuis ce chat. Réessayez dans {s} s.",
            "why": "Pourquoi", "do": "Que faire", "dont": "À ne pas faire", "error": "La vérification a échoué. Réessayez dans une minute.",
-           "web": "🔏 Réponse signée", "warn": "📣 Prévenir un proche", "share": "J'ai vérifié ce message avec CheckAm : {v}. Vérifiez les vôtres avant d'envoyer de l'argent :",
+           "web": "🔏 Réponse signée", "warn": "📣 Prévenir un proche",
            "who": "Qui l'a envoyé ? Répondez avec le nom ou le numéro affiché en haut du message sur votre téléphone, et je vérifie à nouveau.",
            "ask": "Pour trancher, j'ai besoin de savoir :", "reply": "Répondez simplement ici avec vos mots et je vérifie à nouveau avec votre réponse.",
            "more": "(Ce que je peux ajouter :",
@@ -54,8 +139,65 @@ TEXT = {
                      "Critic": "⚖️ Pesée des preuves", "Reporter": "✍️ Rédaction de votre réponse"},
            "after_title": "Que faire maintenant, puisque vous avez déjà {did}", "thanks": "Merci. Un analyste va regarder cela.", "gone": "Je n'ai plus cette vérification.",
            "did": {"money": "envoyé de l'argent", "code": "donné un code", "documents": "envoyé votre pièce d'identité", "clicked": "ouvert le lien", "installed": "installé une application"},
-           "paid": "💸 J'ai envoyé de l'argent", "gavecode": "🔑 J'ai donné un code", "sentid": "🪪 J'ai envoyé ma CNI", "right": "👍 Bonne réponse", "wrong": "👎 Mauvaise réponse"},
+           "paid": "💸 J'ai envoyé de l'argent", "gavecode": "🔑 J'ai donné un code", "sentid": "🪪 J'ai envoyé ma CNI", "right": "👍 Bonne réponse", "wrong": "👎 Mauvaise réponse",
+           "help_intro": "<b>Ce que je sais faire</b>\n• Transférez-moi tout message qui vous paraît louche, envoyez un lien, un numéro ou des captures d'écran, ou écrivez ce qui s'est passé. Je vous dis ce que c'est, pourquoi et quoi faire.\n"
+                         "• Sous une réponse, dites-moi ce que vous avez déjà fait (payé, donné un code) et je vous donne les étapes pour ce cas.",
+           "about": "<b>CheckAm</b>\nUn vérificateur de fraude gratuit pour le Cameroun. Envoyez-moi un message, un lien, un numéro de téléphone ou une capture d'écran, ou racontez ce qui s'est passé lors d'un appel ou en personne. "
+                    "Je le compare à de vrais signalements, aux alertes publiques et à de vrais messages de MTN et d'Orange. Puis je vous dis ce que c'est, pourquoi et quoi faire.\n"
+                    "Sans inscription. Français et anglais, et je comprends le pidgin.\n\n"
+                    "/pay avant de payer quelqu'un\n/call pendant un appel suspect\n/paid si vous avez déjà payé ou donné un code\n/library les arnaques vues au Cameroun\n\n"
+                    "Construit sur Stop Arnaque 237, un jeu de données ouvert de vraies arnaques signalées au Cameroun.\nSite : {home}\nCode source ouvert : https://github.com/kadian-arch/checkam\nVersion {version}",
+           "privacy": "<b>Votre vie privée</b>\nAucun compte, aucun nom et aucun numéro de téléphone ne sont nécessaires. Je ne connais ni ne garde jamais votre propre numéro.\n"
+                      "Les numéros d'un message sont remplacés par des codes et les codes secrets sont supprimés avant toute sauvegarde. Les captures d'écran ne sont pas conservées. Pour la lire, une capture est envoyée comme image au service d'IA qui rédige la réponse.\n"
+                      "Si la réponse est arnaque ou prudence, le numéro que le message demande d'appeler ou de payer est conservé chiffré pour que les équipes anti-fraude puissent agir. Seul l'administrateur peut l'ouvrir, pour une raison écrite et enregistrée.\n"
+                      "{keep}\nSi vous utilisez /alertme, je garde le numéro de cette discussion jusqu'à ce que vous envoyiez /stopalerts.\n"
+                      "Pour voir, corriger ou supprimer une vérification, écrivez à groundtruth.cm@gmail.com avec son lien signé.\nTous les détails : {link}",
+           "keep_archive": "Un enregistrement est conservé {keep} mois. Ensuite, il passe dans une archive compressée et il est supprimé au plus tard après {years} ans. Les enregistrements ne sont ni publiés ni vendus.",
+           "keep_plain": "Un enregistrement est conservé {keep} mois, puis il est compté dans des totaux mensuels anonymes et supprimé. Les enregistrements ne sont ni publiés ni vendus.",
+           "alerts_more": "Toutes les alertes et comment les vérifier :", "alerts_sub": "/alertme pour recevoir les nouvelles alertes ici.",
+           "radar_none": "Pas assez de vérifications cette semaine pour montrer une tendance.",
+           "pay_here": "Envoyez-moi ici qui demande, combien et pourquoi, ou transférez son message. Ou utilisez le formulaire :",
+           "call_here": "Écrivez ici en quelques mots ce que l'appelant vous demande de faire, et je vous dis s'il faut raccrocher. Je n'écoute pas votre appel. Je lis seulement ce que vous écrivez.",
+           "call_rule": "S'il demande un code, un code secret ou de l'argent, raccrochez. Puis appelez vous-même l'entreprise sur un numéro que vous connaissez déjà.",
+           "call_page": "La page faite pour les appels :",
+           "library_intro": "Les arnaques de nos données, regroupées selon leur fonctionnement. Chaque fiche dit comment ça commence, les signaux d'alerte et quoi faire.",
+           "library_seen": "{n} messages",
+           "paid_bot": "Envoyez-moi leur message ici et je vérifie le numéro utilisé.",
+           "lang_now": "Langue : français. Je répondrai en français.", "lang_hint": "Utilisez /language pour passer à l'anglais.",
+           "noted": "Merci, c'est noté.", "to_analyst": "Merci. Un analyste va regarder cette réponse.", "sent_steps": "✅ Étapes envoyées ci-dessous",
+           "thanks_row": "✅ Merci pour votre retour", "waiting_hint": "(J'attends toujours l'expéditeur, ou ce que le message demande, si vous voulez que je le regarde à nouveau.)",
+           "m_lang": "🌍 English", "unknown_cmd": "Je ne connais pas cette commande. /help montre ce que je sais faire.",
+           "radar_title": "Ce qui circule cette semaine", "radar_sub": "{n} arnaques repérées ces {days} derniers jours, par type",
+           "alerts_title": "Alertes d'arnaque en direct", "alerts_empty": "Aucune alerte publiée pour l'instant.", "nav_alerts": "Alertes",
+           "nav_pay": "Avant de payer", "nav_call": "Je suis au téléphone", "nav_paid": "J'ai déjà payé", "nav_library": "Bibliothèque des arnaques", "privacy_title": "Confidentialité",
+           "share_text": "J'ai vérifié ce message sur CheckAm : {verdict}. Avant d'envoyer de l'argent, vérifiez :", "share_receipt": "CheckAm a vérifié ce message : {verdict}. Voir la réponse signée :",
+           "paid_from_verdict": "Toutes les étapes : garder les preuves, porter plainte, prévenir vos proches"},
 }
+# the keys above that are the site's own words: read live from the site, and kept equal to it by the test
+SITE_KEYS = ("radar_title", "radar_sub", "alerts_title", "alerts_empty", "nav_alerts", "nav_pay", "nav_call", "nav_paid", "nav_library",
+             "privacy_title", "share_text", "share_receipt", "paid_from_verdict")
+
+ALERTME = {
+    "en": {"on": "Done. I will message you when CheckAm publishes a new public alert. I keep only this chat and your language, nothing else. /stopalerts turns it off.",
+           "off": "Done. I will not send you alerts any more, and I have deleted this chat from the list.", "none": "You were not on the alert list.",
+           "push": "📣 <b>New public alert</b>\n{title}\n\nRead it and see how to verify it: {link}\n\n/stopalerts to stop these messages."},
+    "fr": {"on": "C'est fait. Je vous écrirai quand CheckAm publie une nouvelle alerte publique. Je ne garde que cette conversation et votre langue. /stopalerts l'arrête.",
+           "off": "C'est fait. Je ne vous enverrai plus d'alertes et j'ai retiré cette conversation de la liste.", "none": "Vous n'étiez pas sur la liste des alertes.",
+           "push": "📣 <b>Nouvelle alerte publique</b>\n{title}\n\nLisez-la et voyez comment la vérifier : {link}\n\n/stopalerts pour arrêter ces messages."},
+}
+
+
+def _typeset_tree(x):
+    """French typography for every French string the bot holds: a non-breaking space before : ; ? ! and inside « »."""
+    if isinstance(x, dict):
+        return {k: _typeset_tree(v) for k, v in x.items()}
+    return typeset_fr(x) if isinstance(x, str) else x
+
+
+for _table in (TEXT, ALERTME, PROFILE, LABEL, EVIDENCE):
+    _table["fr"] = _typeset_tree(_table["fr"])
+COMMANDS = [(c, en, typeset_fr(fr)) for c, en, fr in COMMANDS]
+
 # a message worth checking carries something that can cost money: a link, a number, an amount, a code, a demand
 SIGNALS = re.compile(r"(?i)https?://|www\.|\b[a-z0-9-]+\.(com|cm|net|org|me|xyz|top|online|site|link|info|app)\b|[*#]\d{2,4}|\b[26]\d{8}\b|\d[\d .,]*\s*(f|fcfa|xaf|frs?|francs?)\b|"
                      r"\b(pin|otp|code|momo|mobile money|orange money|transf|envoy|send|pay|pai|gagn|won|prize|visa|bourse|scholarship|recrut|job|emploi|loan|pr[êe]t|invest|bonus|cadeau|promo)\b")
@@ -75,40 +217,135 @@ def _remember(chat_id: int, message_ids: list, held: str, sender: str) -> None:
             _threads[(chat_id, mid)] = (now, held, sender)
 _prefs: dict[int, str] = {}  # chat -> language chosen with /language
 
-MORE = {
-    "en": {"help": "<b>What I can do</b>\n• Forward me any message that feels off, send a link or a number, send screenshots, or write what happened. I tell you what it is, why, and what to do.\n"
-                   "• Under an answer, tell me what you already did (paid, gave a code) and I give you the steps for that.\n"
-                   "• /alerts the latest public alerts\n• /radar what is going round this week\n• /privacy how I treat your data\n• /language switch between English and French\n• /about what CheckAm is",
-           "about": "<b>CheckAm</b> protects people in Cameroon from fraud before they lose money, whatever the channel: SMS, calls, WhatsApp, social media, email or in person. I compare what you send with real scam reports, public alerts and genuine operator messages, "
-                    "and I explain every answer. Free, no sign-up, in English and French, and I understand Pidgin.\nOpen source: github.com/kadian-arch/checkam\nWebsite: checkam.me",
-           "privacy": "<b>Your privacy</b>\nI never know or keep your own phone number. Numbers in the messages you send are replaced by codes before anything is saved. If a message is judged a scam, the number it asks you to call or pay is also kept encrypted so fraud teams can act on it; only the administrator can open it, for a written reason that is logged.  codes and PINs you type are removed, "
-                      "and screenshots are never stored. The masked checks help spot scam campaigns and are kept in a compressed archive for up to {years} years. I do not publish or sell messages. "
-                      "To have a check removed, write to groundtruth.cm@gmail.com with its signed link.",
-           "alerts_title": "📣 Latest public alerts", "alerts_none": "There is no public alert right now.", "alerts_more": "All alerts and how to verify them:",
-           "radar_title": "📊 This week in Cameroon", "radar_line": "{c} messages checked, {f} flagged.", "radar_none": "Not enough checks this week to show a trend yet.",
-           "lang_now": "Language: English. I will answer in English.", "lang_hint": "Use /language to switch to French.",
-           "noted": "Thank you, noted.", "to_analyst": "Thank you. An analyst will look at this answer.", "sent_steps": "✅ Steps sent below",
-           "thanks_row": "✅ Thank you for your feedback", "waiting_hint": "(I am still waiting for the sender, or what the message asks, if you want me to look at it again.)",
-           "m_alerts": "📣 Latest alerts", "m_radar": "📊 This week", "m_privacy": "🔒 Privacy", "m_lang": "🌍 Français", "m_help": "❔ Help",
-           "unknown_cmd": "I do not know that command. /help shows what I can do."},
-    "fr": {"help": "<b>Ce que je sais faire</b>\n• Transférez-moi tout message qui vous paraît louche, envoyez un lien ou un numéro, des captures d'écran, ou écrivez ce qui s'est passé. Je vous dis ce que c'est, pourquoi, et quoi faire.\n"
-                   "• Sous une réponse, dites-moi ce que vous avez déjà fait (payé, donné un code) et je vous donne les étapes pour ce cas.\n"
-                   "• /alerts les dernières alertes publiques\n• /radar ce qui circule cette semaine\n• /privacy comment je traite vos données\n• /language changer de langue (français ou anglais)\n• /about ce qu'est CheckAm",
-           "about": "<b>CheckAm</b> protège les gens au Cameroun de la fraude avant qu'ils ne perdent de l'argent, quel que soit le canal : SMS, appels, WhatsApp, réseaux sociaux, e-mail ou en personne. Je compare ce que vous envoyez à de vrais signalements, aux alertes publiques et à de vrais messages d'opérateurs, "
-                    "et j'explique chaque réponse. Gratuit, sans inscription, en français et en anglais, et je comprends le pidgin.\nCode source ouvert : github.com/kadian-arch/checkam\nSite : checkam.me",
-           "privacy": "<b>Votre vie privée</b>\nJe ne connais ni ne garde jamais votre propre numéro. Les numéros des messages que vous envoyez sont remplacés par des codes avant toute sauvegarde. Si un message est jugé arnaque, le numéro qu'il demande d'appeler ou de payer est aussi conservé chiffré pour que les équipes anti-fraude puissent agir ; seul l'administrateur peut l'ouvrir, pour une raison écrite et enregistrée.  les codes et PIN que vous tapez sont supprimés, "
-                      "et les captures d'écran ne sont jamais conservées. Les vérifications anonymisées aident à repérer les arnaques qui circulent. Elles sont gardées dans une archive compressée jusqu'à {years} ans. Je ne publie ni ne vends aucun message. "
-                      "Pour faire supprimer une vérification, écrivez à groundtruth.cm@gmail.com avec son lien signé.",
-           "alerts_title": "📣 Dernières alertes publiques", "alerts_none": "Il n'y a pas d'alerte publique pour le moment.", "alerts_more": "Toutes les alertes et comment les vérifier :",
-           "radar_title": "📊 Cette semaine au Cameroun", "radar_line": "{c} messages vérifiés, {f} signalés.", "radar_none": "Pas assez de vérifications cette semaine pour montrer une tendance.",
-           "lang_now": "Langue : français. Je répondrai en français.", "lang_hint": "Utilisez /language pour passer à l'anglais.",
-           "noted": "Merci, c'est noté.", "to_analyst": "Merci. Un analyste va regarder cette réponse.", "sent_steps": "✅ Étapes envoyées ci-dessous",
-           "thanks_row": "✅ Merci pour votre retour", "waiting_hint": "(J'attends toujours l'expéditeur, ou ce que le message demande, si vous voulez que je le regarde à nouveau.)",
-           "m_alerts": "📣 Dernières alertes", "m_radar": "📊 Cette semaine", "m_privacy": "🔒 Vie privée", "m_lang": "🌍 English", "m_help": "❔ Aide",
-           "unknown_cmd": "Je ne connais pas cette commande. /help montre ce que je sais faire."},
-}
-for _lang_code, _extra in MORE.items():
-    TEXT[_lang_code].update(_extra)
+
+# ---------- the site's own words and facts, read where the site keeps them ----------
+@functools.lru_cache(maxsize=4)
+def site_strings(lang: str) -> dict:
+    """The website's text for one language (web/src/i18n), or {} when the files are not shipped with this copy."""
+    try:
+        return json.loads((config.ROOT / "web" / "src" / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+@functools.lru_cache(maxsize=1)
+def library() -> dict:
+    """The scam library the site shows at /library (web/src/content/library.json), or {}."""
+    try:
+        return json.loads((config.ROOT / "web" / "src" / "content" / "library.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def s(lang: str, key: str) -> str:
+    """One of the site's own strings, French typeset; the bot's tested copy when the site files are not there."""
+    v = site_strings(lang).get(key)
+    if not isinstance(v, str) or not v:
+        return TEXT[lang].get(key, "")
+    return typeset_fr(v) if lang == "fr" else v
+
+
+def _e(text: str, lang: str) -> str:
+    """Typeset first, escape after: an escaped "&lt;" must never get a space before its ";"."""
+    return html.escape(typeset_fr(text) if lang == "fr" else text, quote=False)
+
+
+def help_text(ui: str) -> str:
+    i = 2 if ui == "fr" else 1
+    return TEXT[ui]["help_intro"] + "\n\n" + "\n".join(f"/{c[0]} {c[i]}" for c in COMMANDS)
+
+
+def about_text(ui: str) -> str:
+    return TEXT[ui]["about"].format(home=PAGE["home"], version=PROFILE_VERSION)
+
+
+def profile(lang: str) -> dict:
+    """What api/scripts/telegram_profile.py sets on Telegram for one language: name, short and long description, menu."""
+    i = 2 if lang == "fr" else 1
+    p = PROFILE[lang]
+    return {"name": p["name"], "short": p["short"], "long": p["long"].format(version=PROFILE_VERSION),
+            "commands": [{"command": c[0], "description": c[i]} for c in COMMANDS]}
+
+
+def _wa_number(brand: str) -> str:
+    """The operator's WhatsApp line, from the validated operator lines in advice (never typed twice)."""
+    from . import advice
+    m = re.search(r"\d{3} \d{2} \d{2} \d{2}", advice.OPERATOR.get(brand, {}).get("en", ""))
+    return m.group(0) if m else ""
+
+
+def _paid_text(ui: str) -> str:
+    """The /paid page in a message: the official MTN, Orange, bank and ANTIC steps, in the site's own words."""
+    from . import advice
+    t, st = TEXT[ui], site_strings(ui)
+    e = lambda x: _e(x, ui)  # noqa: E731
+    if not st.get("paid_mtn_1"):
+        # the site's words are not shipped with this copy: the fixed official steps from advice, and the page
+        steps = advice.after_action("money", [], ui)
+        return "\n".join([f"<b>{e(s(ui, 'nav_paid'))}</b>"] + [f"✅ {e(x)}" for x in steps] + ["", _page_line(ui)])
+
+    def wa(line: str, brand: str) -> str:
+        """The site's line about the operator's WhatsApp, with the number from advice.OPERATOR."""
+        n = _wa_number(brand)
+        if not n or "WhatsApp" not in line:
+            return e(line)
+        if line.rstrip(".").endswith("WhatsApp"):
+            return e(f"{line.rstrip('.')} {n}.")
+        return e(f"{line.rstrip('.')} ({st.get('paid_wa', 'WhatsApp {n}').replace('{n}', n)}).")
+    out = [f"<b>{e(st['paid_title'])}</b>", e(st["paid_sub"]), "",
+           f"<b>{e(st['paid_s1'])}</b>",
+           f"<b>{e(st['paid_where_mtn'])}</b>", f"✅ {e(st['paid_mtn_1'])}", f"✅ {wa(st['paid_mtn_2'], 'mtn')}",
+           f"<b>{e(st['paid_where_orange'])}</b>", f"✅ {e(st['paid_orange_1'])}", f"✅ {wa(st['paid_orange_2'], 'orange')}",
+           f"<b>{e(st['paid_where_bank'])}</b>", f"✅ {e(st['paid_bank_1'])}",
+           f"{e(st['paid_say_title'])} {e(st['paid_say'])}", "",
+           f"<b>{e(st['paid_s6'])}</b>", f"✅ {e(st['paid_s6_2'])}", "",
+           f"<b>{e(st['paid_s4'])}</b>", f"⚠️ {e(st['paid_s4_1'])}", "",
+           e(t["paid_bot"]), _page_line(ui)]
+    return "\n".join(out)[:4000]
+
+
+def _page_line(lang: str) -> str:
+    """"All the steps: ..." and the /paid page, typeset as one sentence so French gets its space before the colon."""
+    return f"{_e(s(lang, 'paid_from_verdict') + ':', lang)} {PAGE['paid']}"
+
+
+def _pay_text(ui: str) -> str:
+    t, st = TEXT[ui], site_strings(ui)
+    e = lambda x: _e(x, ui)  # noqa: E731
+    out = [f"<b>{e(s(ui, 'nav_pay'))}</b>"]
+    if st.get("pay_sub"):
+        out.append(e(st["pay_sub"]))
+    out += ["", f"{e(t['pay_here'])} {PAGE['pay']}"]
+    questions = [st.get("pay_q", {}).get(k) for k in ("why_first", "wait", "official")]
+    if st.get("pay_ask_title") and all(questions):
+        out += ["", f"<b>{e(st['pay_ask_title'])}</b>"] + [f"❓ {e(q)}" for q in questions]
+    if st.get("pay_unsure"):
+        out += ["", f"<b>{e(st['pay_unsure'])}</b>"]
+    return "\n".join(out)
+
+
+def _call_text(ui: str) -> str:
+    t, st = TEXT[ui], site_strings(ui)
+    e = lambda x: _e(x, ui)  # noqa: E731
+    out = [f"<b>{e(s(ui, 'nav_call'))}</b>", e(t["call_here"]), "", f"⛔ {e(t['call_rule'])}"]
+    if st.get("paid_s4_2"):
+        out.append(f"⛔ {e(st['paid_s4_2'])}")
+    out += ["", f"{e(t['call_page'])} {PAGE['call']}"]
+    return "\n".join(out)
+
+
+def _library_text(ui: str) -> str:
+    t = TEXT[ui]
+    out = [f"<b>{_e(s(ui, 'nav_library'), ui)}</b>", _e(t["library_intro"], ui)]
+    schemes = sorted(library().get("schemes", []), key=lambda x: -(x.get("count") or 0))
+    for x in schemes[:8]:
+        name = (x.get(ui) or x.get("en") or {}).get("name")
+        if name:
+            out.append(f"• {_e(name, ui)} <i>({t['library_seen'].format(n=x.get('count', 0))})</i>")
+    out += ["", PAGE["library"]]
+    return "\n".join(out)
+
+
 
 
 def enabled() -> bool:
@@ -125,40 +362,66 @@ def _ui(chat_id: int, code: str) -> str:
 
 
 def menu(ui: str) -> list:
-    t = TEXT[ui]
-    return [[{"text": t["m_alerts"], "callback_data": "m:alerts"}, {"text": t["m_radar"], "callback_data": "m:radar"}],
-            [{"text": t["m_privacy"], "callback_data": "m:privacy"}, {"text": t["m_lang"], "callback_data": "m:lang"}]]
+    """Under /start, /help and /about: the same doors the website has, with the site's names for them."""
+    return [[{"text": "📣 " + s(ui, "nav_alerts"), "callback_data": "m:alerts"}, {"text": "📊 " + s(ui, "radar_title"), "callback_data": "m:radar"}],
+            [{"text": "💳 " + s(ui, "nav_pay"), "url": PAGE["pay"]}, {"text": "📞 " + s(ui, "nav_call"), "url": PAGE["call"]}],
+            [{"text": "🆘 " + s(ui, "nav_paid"), "callback_data": "m:paid"}, {"text": "📚 " + s(ui, "nav_library"), "url": PAGE["library"]}],
+            [{"text": "🔒 " + s(ui, "privacy_title"), "callback_data": "m:privacy"}, {"text": TEXT[ui]["m_lang"], "callback_data": "m:lang"}]]
 
 
 def _privacy_text(ui: str) -> str:
+    """The retention periods are read from the live settings, the same ones the site's privacy page shows."""
     from . import store
-    return TEXT[ui]["privacy"].format(years=round(store.settings()["archive_keep_days"] / 365))
+    cfg, t = store.settings(), TEXT[ui]
+    keep = round(cfg["check_keep_days"] / 30.4)
+    years = round(cfg["archive_keep_days"] / 365) if cfg["archive_keep_days"] else 0
+    kept = t["keep_archive"].format(keep=keep, years=years) if years else t["keep_plain"].format(keep=keep)
+    return t["privacy"].format(keep=kept, link=PAGE["privacy"])
 
 
 def _alerts_text(ui: str) -> str:
+    """The alerts the home page shows right now (same store call, same one-per-campaign rule)."""
     from . import store
     t = TEXT[ui]
-    items = store.alerts(3, display=True)
+    seen, items = set(), []
+    for a in store.alerts(50, display=True):
+        if a.get("campaign_id") and a["campaign_id"] in seen:
+            continue
+        seen.add(a.get("campaign_id"))
+        items.append(a)
     if not items:
-        return t["alerts_none"]
-    lines = [f"<b>{t['alerts_title']}</b>"]
-    for a in items:
+        return f"<b>{_e(s(ui, 'alerts_title'), ui)}</b>\n{_e(s(ui, 'alerts_empty'), ui)}\n\n{t['alerts_sub']}"
+    lines = [f"<b>{_e(s(ui, 'alerts_title'), ui)}</b>"]
+    for a in items[:3]:
         title = (a.get("title_fr") if ui == "fr" and a.get("title_fr") else a.get("title")) or ""
-        lines.append(f"• {html.escape(title, quote=False)} <i>({(a.get('created') or '')[:10]})</i>")
-    lines.append(f"{t['alerts_more']} {SITE}/alerts")
+        lines.append(f"• {_e(title, ui)} <i>({(a.get('created') or '')[:10]})</i>")
+    lines += [f"{t['alerts_more']} {PAGE['alerts']}", t["alerts_sub"]]
     return "\n".join(lines)
 
 
+def _scheme_name(scheme: str, ui: str) -> str:
+    """The site's name for a kind of scam (web/src/i18n schemes), else the backend's own label."""
+    from . import advice
+    name = (site_strings(ui).get("schemes") or {}).get(scheme)
+    if name:
+        return name
+    meta = advice.SCHEMES.get(scheme)
+    return meta[2 if ui == "fr" else 1] if meta else scheme.replace("_", " ")
+
+
 def _radar_text(ui: str) -> str:
-    from . import advice, store
+    """Going round this week: counted live from the store, as the home page does, never from a file."""
+    from . import store
     t = TEXT[ui]
-    r = store.radar(7)
-    if not r.get("checks"):
-        return f"<b>{t['radar_title']}</b>\n{t['radar_none']}"
-    lines = [f"<b>{t['radar_title']}</b>", t["radar_line"].format(c=r["checks"], f=r["flagged"])]
-    for row in r.get("top", [])[:4]:
-        meta = advice.SCHEMES.get(row["scheme"])
-        lines.append(f"• {html.escape(meta[2 if ui == 'fr' else 1] if meta else row['scheme'], quote=False)}: {row['n']}")
+    r = store.radar()
+    title = f"<b>📊 {_e(s(ui, 'radar_title'), ui)}</b>"
+    if not r.get("top"):
+        return f"{title}\n{t['radar_none']}"
+    sub = s(ui, "radar_sub").replace("{n}", str(r["flagged"])).replace("{days}", str(r["days"]))
+    lines = [title, _e(sub, ui)]
+    for row in r["top"]:
+        lines.append("• " + _e(f"{_scheme_name(row['scheme'], ui)}: {row['n']}", ui))
+    lines += ["", PAGE["home"]]
     return "\n".join(lines)
 
 
@@ -192,7 +455,7 @@ def _edit(chat_id: int, message_id: int | None, text: str, buttons: list | None 
 
 def render(card: dict, ui: str, seconds: float | None = None) -> str:
     lang = card.get("language") if card.get("language") in TEXT else ui
-    t, e = TEXT[lang], (lambda s: html.escape(s, quote=False))  # Telegram needs only & < > escaped
+    t, e = TEXT[lang], (lambda x: _e(x, lang))  # Telegram needs only & < > escaped; French is typeset first
     out = [f"<b>{LABEL[lang]['quiet'] if card.get('quiet') else LABEL[lang].get(card['verdict'], card['verdict'])}</b>  · {EVIDENCE[lang].get(card.get('evidence_level', 'limited'), '')}", f"<b>{e(card.get('headline', ''))}</b>"]
     if card.get("explain"):
         out.append(e(card["explain"]))
@@ -215,10 +478,12 @@ def render(card: dict, ui: str, seconds: float | None = None) -> str:
 def buttons(card: dict, ui: str) -> list:
     lang = card.get("language") if card.get("language") in TEXT else ui
     t = TEXT[lang]
-    verdict = LABEL[lang].get(card["verdict"], "").split(" ", 1)[-1]
-    # the signed answer travels with the warning, so whoever receives it can check it is real
-    link = (card.get("receipt") or {}).get("url") or SITE
-    share = f"https://t.me/share/url?url={quote(link)}&text={quote(t['share'].format(v=verdict))}"
+    verdict = site_strings(lang).get(f"verdict_{card['verdict']}") or LABEL[lang].get(card["verdict"], "").split(" ", 1)[-1]
+    # the signed answer travels with the warning, so whoever receives it can check it is real; the words are the site's
+    receipt = (card.get("receipt") or {}).get("url")
+    link = receipt or PAGE["home"]
+    words = s(lang, "share_receipt" if receipt else "share_text").replace("{verdict}", verdict)
+    share = f"https://t.me/share/url?url={quote(link)}&text={quote(words)}"
     rows = [[{"text": t["web"], "url": link}, {"text": t["warn"], "url": share}]]
     cid = card.get("check_id")
     if cid and re.fullmatch(r"C-[0-9a-f]{8,16}", cid):
@@ -308,7 +573,7 @@ def _check(chat_id: int, ui: str, text: str, photo_id: str | list[str], sender: 
         images = [p for p in (_photo(i) for i in ids[:agents.MAX_SHOTS] if i) if p]
         card = agents.run_check(text, images=images, sender=sender, echo=False, on_line=_progress(chat_id, mid, lang))
         if "verdict" not in card:
-            _edit(chat_id, mid, html.escape(card.get("error", TEXT[lang]["error"]), quote=False))
+            _edit(chat_id, mid, _e(card.get("error", TEXT[lang]["error"]), lang))
             return
         _edit(chat_id, mid, render(card, ui, time.monotonic() - started), buttons(card, ui))
         thread = [mid]
@@ -317,7 +582,7 @@ def _check(chat_id: int, ui: str, text: str, photo_id: str | list[str], sender: 
             lang_ = card.get("language") if card.get("language") in TEXT else ui
             t = TEXT[lang_]
             asked = ([claims.GENERAL["sender"][1 if lang_ == "fr" else 0]] if card.get("ask_sender") else []) + card.get("questions", [])
-            thread.append(_send(chat_id, "\n".join([t["ask"]] + [f"❓ {html.escape(q, quote=False)}" for q in asked[:3]] + ["", t["reply"]])))
+            thread.append(_send(chat_id, "\n".join([t["ask"]] + [f"❓ {_e(q, lang_)}" for q in asked[:3]] + ["", t["reply"]])))
         if text:
             _remember(chat_id, thread, text, sender)
     except Exception:
@@ -327,7 +592,7 @@ def _check(chat_id: int, ui: str, text: str, photo_id: str | list[str], sender: 
 def _chat(chat_id: int, ui: str, text: str, waiting: bool = False) -> None:
     _call("sendChatAction", chat_id=chat_id, action="typing")
     lang = "fr" if agents._guess_lang(text) == "fr" else ui
-    body = html.escape(assistant.reply(text, lang) or TEXT[lang]["start"], quote=False)
+    body = _e(assistant.reply(text, lang) or TEXT[lang]["start"], lang)
     _send(chat_id, body + (f"\n\n<i>{TEXT[lang]['waiting_hint']}</i>" if waiting else ""))
 
 
@@ -390,17 +655,12 @@ def _callback(cq: dict) -> None:
     kind, what, check_id = m.groups()
     if kind == "m":
         _call("answerCallbackQuery", callback_query_id=qid)
-        if what == "alerts":
-            _send(chat_id, _alerts_text(ui))
-        elif what == "radar":
-            _send(chat_id, _radar_text(ui))
-        elif what == "privacy":
-            _send(chat_id, _privacy_text(ui))
-        elif what == "help":
-            _send(chat_id, t["help"], menu(ui))
-        elif what == "lang":
+        if what == "lang":
             _prefs[chat_id] = "en" if ui == "fr" else "fr"
             _send(chat_id, TEXT[_prefs[chat_id]]["lang_now"], menu(_prefs[chat_id]))
+        elif what in INFO:
+            text, with_menu = INFO[what]
+            _send(chat_id, text(ui), menu(ui) if with_menu else None)
         return
     row = store.get_check(check_id) if check_id else None
     lang = row.get("language") if row and row.get("language") in TEXT else ui
@@ -409,7 +669,9 @@ def _callback(cq: dict) -> None:
         # the steps go out even when the saved check is gone: what to do after paying never depends on the record
         steps = advice.after_action(what, [(row or {}).get("operator") or ""], lang)
         _call("answerCallbackQuery", callback_query_id=qid, text=t["noted"])
-        _send(chat_id, f"<b>{html.escape(t['after_title'].format(did=t['did'].get(what, what)), quote=False)}</b>\n" + "\n".join(f"✅ {html.escape(x, quote=False)}" for x in steps))
+        # money and codes have a whole page of official steps on the site: the answer points to it
+        more = ["", _page_line(lang)] if what in ("money", "code") else []
+        _send(chat_id, f"<b>{_e(t['after_title'].format(did=t['did'].get(what, what)), lang)}</b>\n" + "\n".join([f"✅ {_e(x, lang)}" for x in steps] + more))
         _mark(cq, "a:", [{"text": t["sent_steps"], "callback_data": "m:noop"}])
     elif kind == "f" and what in ("right", "wrong"):
         if what == "wrong" and row:
@@ -427,13 +689,18 @@ def handle(update: dict) -> None:
         traceback.print_exc()  # a failure is logged, never raised: Telegram would only send the same update again
 
 
-ALERTME = {
-    "en": {"on": "Done. I will message you when CheckAm publishes a new public alert. I keep only this chat and your language, nothing else. /stopalerts turns it off.",
-           "off": "Done. I will not send you alerts any more, and I have deleted this chat from the list.", "none": "You were not on the alert list.",
-           "push": "📣 <b>New public alert</b>\n{title}\n\nRead it and see how to verify it: {site}/alerts\n\n/stopalerts to stop these messages."},
-    "fr": {"on": "C'est fait. Je vous écrirai quand CheckAm publie une nouvelle alerte publique. Je ne garde que cette conversation et votre langue. /stopalerts l'arrête.",
-           "off": "C'est fait. Je ne vous enverrai plus d'alertes et j'ai retiré cette conversation de la liste.", "none": "Vous n'étiez pas sur la liste des alertes.",
-           "push": "📣 <b>Nouvelle alerte publique</b>\n{title}\n\nLisez-la et voyez comment la vérifier : {site}/alerts\n\n/stopalerts pour arrêter ces messages."},
+# the commands (and menu buttons) that answer with a text: command -> (the text for a language, show the menu under it)
+INFO = {
+    "start": (lambda ui: TEXT[ui]["start"], True),
+    "help": (help_text, True),
+    "about": (about_text, True),
+    "privacy": (_privacy_text, False),
+    "alerts": (_alerts_text, False),
+    "radar": (_radar_text, False),
+    "pay": (_pay_text, False),
+    "call": (_call_text, False),
+    "paid": (_paid_text, False),
+    "library": (_library_text, False),
 }
 
 
@@ -441,10 +708,10 @@ def push_alert(title: str, title_fr: str = "") -> None:
     """Tell the people who asked for it. Runs in the background and never raises: a blocked chat is simply skipped."""
     def run():
         from . import store
-        for s in store.tg_subs():
-            fr = s["lang"] == "fr"
+        for sub in store.tg_subs():
+            lang = "fr" if sub["lang"] == "fr" else "en"
             try:
-                _send(s["chat_id"], ALERTME["fr" if fr else "en"]["push"].format(title=html.escape((title_fr if fr and title_fr else title)[:200]), site=SITE))
+                _send(sub["chat_id"], ALERTME[lang]["push"].format(title=_e((title_fr if lang == "fr" and title_fr else title)[:200], lang), link=PAGE["alerts"]))
             except Exception:
                 pass
             time.sleep(0.05)   # stay under Telegram's sending limit
@@ -458,16 +725,9 @@ def _command(chat_id: int, ui: str, text: str) -> bool:
         return False
     name = cmd.group(1).lower()
     t = TEXT[ui]
-    if name in ("start", "help"):
-        _send(chat_id, t["start"] if name == "start" else t["help"], menu(ui))
-    elif name == "about":
-        _send(chat_id, t["about"], menu(ui))
-    elif name == "privacy":
-        _send(chat_id, _privacy_text(ui))
-    elif name == "alerts":
-        _send(chat_id, _alerts_text(ui))
-    elif name == "radar":
-        _send(chat_id, _radar_text(ui))
+    if name in INFO:
+        text, with_menu = INFO[name]
+        _send(chat_id, text(ui), menu(ui) if with_menu else None)
     elif name == "alertme":
         from . import store
         store.tg_sub_set(chat_id, ui)

@@ -1,3 +1,4 @@
+import difflib
 import re
 import unicodedata
 
@@ -42,3 +43,20 @@ def cosine(a: list[float], b: list[float]) -> float:
 
 def words(text: str) -> set[str]:
     return {w for w in norm(text).split() if len(w) > 2}
+
+
+NEAR_COPY = 0.75
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"\[[A-Z_]+(?::[^\]]*)?\]|[^\w]+", " ", text or "").lower().strip()
+
+
+def is_near_copy(a: str, b: str, threshold: float = NEAR_COPY) -> bool:
+    """Two messages share most of their wording. autojunk must stay off: on texts over 200 characters difflib
+    otherwise drops every common character as junk and the ratio collapses, so long copies looked unrelated."""
+    x, y = _plain(a), _plain(b)
+    if not x or not y:
+        return False
+    m = difflib.SequenceMatcher(None, x, y, autojunk=False)
+    return m.quick_ratio() >= threshold and m.ratio() >= threshold

@@ -15,6 +15,9 @@ from pathlib import Path
 
 import duckdb
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from checkam.wording import typeset_fr  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "data" / "sample" / "messages.parquet"
 OUT = ROOT / "web" / "src" / "content" / "library.json"
@@ -297,6 +300,15 @@ def check_anonymised(obj) -> list:
     return found
 
 
+def _fr_typeset(o, french=False):
+    """Every French string gets the non-breaking space before : ; ? ! that the site's own text already has."""
+    if isinstance(o, dict):
+        return {k: _fr_typeset(v, french or k == "fr") for k, v in o.items()}
+    if isinstance(o, list):
+        return [_fr_typeset(v, french) for v in o]
+    return typeset_fr(o) if french and isinstance(o, str) else o
+
+
 def main():
     con = duckdb.connect()
     rows = [dict(zip(["id", "text", "scam_types", "language", "channel", "text_type", "origin"], r)) for r in con.execute(
@@ -340,6 +352,7 @@ def main():
         "note": "Each scam message is counted in one scheme only. Examples are real messages with numbers, names and links removed.",
         "schemes": schemes,
     }
+    out["schemes"] = [_fr_typeset(x) for x in schemes]
     leaks = check_anonymised(out)
     if leaks:
         print("ANONYMISATION CHECK FAILED:", file=sys.stderr)
