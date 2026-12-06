@@ -75,7 +75,7 @@
   },
   {
    "kind": "para",
-   "text": "Version 2.4   |   5 December 2026",
+   "text": "Version 2.5   |   6 December 2026",
    "fmt": {
     "spacing": {
      "after": "360"
@@ -519,6 +519,17 @@
      ],
      [
       "Repositioned as a fraud protection and intelligence platform for any channel and any kind of fraud; merchant and fintech risk interface; WhatsApp channel (built, not live); number and link reputation; screenshot tamper hints; offline quick check; planned on-device protection agent added to the roadmap with its privacy conditions."
+     ]
+    ],
+    [
+     [
+      "2.5"
+     ],
+     [
+      "6 December 2026"
+     ],
+     [
+      "A message with no sender that reads like an operator's own message is answered \"depends on the sender\" unless the text itself shows harm; an analyst's decision is kept for good and decides the next check of the same message; analyst decisions and given messages are kept 3 years with their own masked text, then archived, and export together for the dataset; signed reports can be downloaded again; evaluation tables show the current system with and without the sender."
      ]
     ]
    ]
@@ -1984,7 +1995,7 @@
       "FR-33"
      ],
      [
-      "An analyst shall be able to confirm or correct a check. Confirmed corrections shall be remembered and recalled as evidence on similar messages."
+      "An analyst shall be able to confirm or correct a check. The decision shall be kept for good and shall decide the next check of the same message, except that a \"genuine\" decision never overrules a request for a PIN, a code or a transfer to a person; a similar but different message shall get it only as a reason."
      ],
      [
       "manual"
@@ -3643,7 +3654,7 @@
    "style": "List Paragraph",
    "text": [
     {
-     "t": "Retention: checks are kept for 24 months, then moved to a compressed archive on the server's persistent disk for up to 6 years, because the masked checks are the project's long-term data asset. Backups copy the database, the archive, the campaign graph and the signing key to a second place. The public counter of checks and the figures behind \"Going round this week\" survive both. A person's data can be removed on request.",
+     "t": "Retention: checks are kept for 24 months, then moved to a compressed archive on the server's persistent disk for up to 6 years, because the masked checks are the project's long-term data asset. Messages people give for the dataset and analysts' decisions keep their own masked copy for 3 years, then move to the archive; they are never simply deleted. Backups copy the database, the archive, the campaign graph and the signing key to a second place. The public counter of checks and the figures behind \"Going round this week\" survive both. A person's data can be removed on request.",
      "b": true
     }
    ],
