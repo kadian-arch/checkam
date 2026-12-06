@@ -885,3 +885,10 @@ li.clickable:focus-within, .card.clickable:focus-within, .flag-card:focus-within
 }
 
 .nowrap { white-space: nowrap; }
+
+/* the language choice that opens under the microphone: full width, three equal buttons, never wider than its box */
+.speak-pick { display: grid; gap: 6px; margin-top: 8px; min-width: 0; }
+.speak-pick > span { font-size: 13px; color: var(--muted); }
+.speak-pick .seg { display: flex; width: 100%; }
+.speak-pick .seg button { flex: 1 1 0; min-width: 0; padding: 0 6px; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.call-mic .speak-pick { flex: 1 0 100%; margin-top: 0; }

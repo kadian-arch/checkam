@@ -24,7 +24,7 @@ def archive_files() -> list[dict]:
     d = archive_dir()
     if not d.exists():
         return []
-    return [{"name": f.name, "bytes": f.stat().st_size} for f in sorted(d.glob("checks-*.jsonl.gz"))]
+    return [{"name": f.name, "bytes": f.stat().st_size} for f in sorted([*d.glob("checks-*.jsonl.gz"), *d.glob("dataset-*.jsonl.gz")])]
 
 
 def _iso(days: int) -> str:
@@ -58,27 +58,51 @@ TRACE_KEEP_DAYS = 90
 RECORDS = (
     ("feedback", "created", 365, "status = 'done'", "iso"),        # handled notes; open notes stay until someone handles them
     ("notifications", "at", 180, "", "iso"),
-    ("contributions", "created", "live", "", "iso"),                # labels follow the checks they belong to
+    ("contributions", "created", 1095, "", "iso"),                  # given for the dataset: kept longer than checks, archived after
+    ("contribution_texts", "check_id", 0, "check_id NOT IN (SELECT check_id FROM contributions)", "id"),  # the text goes with its contribution
     ("report_events", "at", "live", "", "epoch"),                   # number reports for the reputation rule
     ("watch_history", "at", 1095, "", "iso"),
     ("reports_issued", "created", 1095, "", "iso"),
     ("report_files", "created", 1095, "", "iso"),                   # the kept PDF goes with its register entry
-    ("decisions", "at", 1095, "", "iso"),                            # analysts' decisions: masked text kept for the dataset release
+    ("decisions", "at", 1095, "", "iso"),                            # analysts' decisions: kept 3 years, archived after
     ("admin_audit", "at", 1095, "", "iso"),
     ("enrol_codes", "expires", 0, "", "iso"),                        # sign-in and reset codes go once they expire
     ("reset_codes", "expires", 0, "", "iso"),
 )
 
 
+# material people and analysts gave for the dataset is never simply deleted: when its keep period ends it is written to a
+# compressed archive first, which is kept until the administrator removes it
+ARCHIVE_FIRST = {"contributions": "SELECT k.*, t.masked_text, t.checkam_said, t.scheme, t.channel FROM contributions k "
+                                  "LEFT JOIN contribution_texts t ON t.check_id = k.check_id WHERE k.created < ?",
+                 "decisions": "SELECT * FROM decisions WHERE at < ?"}
+DATASET_ARCHIVE = "dataset-{table}-{year}.jsonl.gz"
+
+
+def _archive_first(table: str, cut: str) -> None:
+    rows = [dict(r) for r in store.conn().execute(ARCHIVE_FIRST[table], (cut,)).fetchall()]
+    if not rows:
+        return
+    archive_dir().mkdir(parents=True, exist_ok=True)
+    with gzip.open(archive_dir() / DATASET_ARCHIVE.format(table=table, year=datetime.now(timezone.utc).year), "ab") as f:
+        for r in rows:
+            f.write((json.dumps(r, ensure_ascii=False, default=str) + "\n").encode("utf-8"))
+
+
 def _expire_records(cfg: dict) -> dict:
     out = {}
     for table, col, days, extra, kind in RECORDS:
         d = cfg["check_keep_days"] if days == "live" else days
-        cut = (datetime.now(timezone.utc).timestamp() - d * 86400) if kind == "epoch" else _iso(d)
-        where = f"{col} < ?" + (f" AND {extra}" if extra else "")
+        if kind == "id":
+            where, args = extra, ()
+        else:
+            cut = (datetime.now(timezone.utc).timestamp() - d * 86400) if kind == "epoch" else _iso(d)
+            where, args = f"{col} < ?" + (f" AND {extra}" if extra else ""), (cut,)
         try:
+            if table in ARCHIVE_FIRST:
+                _archive_first(table, cut)
             with store._lock:
-                n = store.conn().execute(f"DELETE FROM {table} WHERE {where}", (cut,)).rowcount
+                n = store.conn().execute(f"DELETE FROM {table} WHERE {where}", args).rowcount
                 store.conn().commit()
         except Exception:
             n = 0  # the table does not exist yet in this database

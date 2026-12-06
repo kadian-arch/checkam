@@ -827,7 +827,7 @@ def dataset_export(email: str = Depends(need(Perm.CONTRIBUTIONS))):
     body = store.contributions_csv(rows, excel_safe=True)
     store.admin_log(email, "dataset_export", f"{len(rows)} rows")
     return Response(body.encode("utf-8"), media_type="text/csv; charset=utf-8",
-                    headers={"Content-Disposition": "attachment; filename=checkam-dataset-candidates.csv"})
+                    headers={"Content-Disposition": "attachment; filename=checkam-labelled-messages.csv"})
 
 
 @app.get("/analyst/contributions.csv")
@@ -1131,7 +1131,7 @@ def admin_update_analyst(body: UpdateAnalyst, who: str = Depends(admin)):
 
 @app.get("/admin/archive/{name}")
 def admin_archive(name: str, who: str = Depends(admin)):
-    if not re.fullmatch(r"checks-\d{4}-\d{2}\.jsonl\.gz", name):
+    if not re.fullmatch(r"checks-\d{4}-\d{2}\.jsonl\.gz|dataset-(contributions|decisions)-\d{4}\.jsonl\.gz", name):
         raise HTTPException(404, "No such archive")
     f = retention.archive_dir() / name
     if not f.is_file():

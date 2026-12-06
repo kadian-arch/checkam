@@ -43,3 +43,31 @@ def test_a_decision_outlives_the_check_it_was_made_on():
 
 def test_the_desk_route_needs_a_signed_in_analyst():
     assert client.get("/analyst/dataset.csv").status_code in (401, 403)
+
+
+def test_a_contribution_outlives_its_check_and_is_archived_not_deleted(tmp_path, monkeypatch):
+    import gzip
+    import json
+    from checkam import config, retention
+    _check("C-ds000004", "dataset wording four for the export test")
+    store.add_contribution("C-ds000004", "scam")
+    with store._lock:
+        store.conn().execute("DELETE FROM checks WHERE id = 'C-ds000004'")
+        store.conn().commit()
+    assert any(r["text"] == "dataset wording four for the export test" for r in store.dataset_records())
+    monkeypatch.setattr(config, "ARCHIVE_DIR", tmp_path)
+    with store._lock:
+        store.conn().execute("UPDATE contributions SET created = '2020-01-01T00:00:00+00:00' WHERE check_id = 'C-ds000004'")
+        store.conn().commit()
+    retention._expire_records(store.settings())
+    assert not any("C-ds000004" in r["notes"] for r in store.dataset_records())
+    archived = [json.loads(line) for f in tmp_path.glob("dataset-contributions-*.jsonl.gz") for line in gzip.open(f, "rt", encoding="utf-8")]
+    assert any(r["check_id"] == "C-ds000004" and r["masked_text"] == "dataset wording four for the export test" for r in archived)
+
+
+def test_a_person_who_deletes_their_check_takes_the_contribution_with_it():
+    _check("C-ds000005", "dataset wording five for the export test")
+    store.add_contribution("C-ds000005", "genuine")
+    store.record_decision("C-ds000005", "looks_genuine", "desk@checkam.me")
+    store.delete_check("C-ds000005")
+    assert not any("C-ds000005" in r["notes"] for r in store.dataset_records())

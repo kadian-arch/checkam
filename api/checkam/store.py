@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS enrol_codes (email TEXT PRIMARY KEY, code_hash TEXT, 
 CREATE TABLE IF NOT EXISTS reset_codes (email TEXT PRIMARY KEY, code_hash TEXT, expires TEXT);
 CREATE TABLE IF NOT EXISTS vault (token TEXT PRIMARY KEY, kind TEXT, sealed TEXT, created TEXT);
 CREATE TABLE IF NOT EXISTS contributions (check_id TEXT PRIMARY KEY, created TEXT, label TEXT, language TEXT);
+CREATE TABLE IF NOT EXISTS contribution_texts (check_id TEXT PRIMARY KEY, masked_text TEXT, checkam_said TEXT, scheme TEXT, channel TEXT);
 CREATE TABLE IF NOT EXISTS report_files (id TEXT PRIMARY KEY, created TEXT, pdf TEXT);
 CREATE TABLE IF NOT EXISTS decisions (check_id TEXT PRIMARY KEY, at TEXT, verdict TEXT, masked_text TEXT, language TEXT, checkam_said TEXT, scheme TEXT, analyst TEXT);
 """
@@ -494,13 +495,25 @@ def add_contribution(check_id: str, label: str) -> bool:
     with _lock:
         conn().execute("INSERT OR REPLACE INTO contributions VALUES (?,?,?,?)", (check_id, now(), label, c["language"]))
         conn().commit()
+    _keep_contribution_texts()
     return True
+
+
+def _keep_contribution_texts() -> None:
+    """A contribution keeps its own copy of the masked text, so it outlives the check it came from (the person agreed to
+    dataset use; the check itself follows the shorter keep period). Also fills in contributions made before 6 Dec 2026."""
+    with _lock:
+        conn().execute("INSERT INTO contribution_texts (check_id, masked_text, checkam_said, scheme, channel) "
+                       "SELECT c.id, c.masked_text, c.verdict, c.scheme, c.channel FROM checks c JOIN contributions k ON k.check_id = c.id "
+                       "WHERE c.id NOT IN (SELECT check_id FROM contribution_texts)")
+        conn().commit()
 
 
 def contributions(limit: int = 1000) -> list[dict]:
     """What people agreed to give, with the masked text and the answer CheckAm gave, for the evaluation and the open dataset."""
-    rows = conn().execute("SELECT k.check_id, k.created, k.label, c.language, c.verdict, c.scheme, c.channel, c.masked_text FROM contributions k "
-                          "LEFT JOIN checks c ON c.id = k.check_id ORDER BY k.created DESC LIMIT ?", (limit,)).fetchall()
+    _keep_contribution_texts()
+    rows = conn().execute("SELECT k.check_id, k.created, k.label, k.language, t.checkam_said AS verdict, t.scheme, t.channel, t.masked_text FROM contributions k "
+                          "LEFT JOIN contribution_texts t ON t.check_id = k.check_id ORDER BY k.created DESC LIMIT ?", (limit,)).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -512,8 +525,9 @@ _DATASET_LABEL = {"scam": "scam", "genuine": "genuine", "not_sure": "unsure"}
 def contribution_records() -> list[dict]:
     """Contributed checks as rows for the dataset curation step. The text is the stored masked text and nothing else. The person's
     own label is the label; CheckAm's answer and the check number go in notes, which the curation step does not publish."""
-    rows = conn().execute("SELECT k.check_id, k.created, k.label, c.language, c.verdict, c.scheme, c.channel, c.masked_text FROM contributions k "
-                          "JOIN checks c ON c.id = k.check_id ORDER BY k.created").fetchall()
+    _keep_contribution_texts()
+    rows = conn().execute("SELECT k.check_id, k.created, k.label, k.language, t.checkam_said AS verdict, t.scheme, t.channel, t.masked_text FROM contributions k "
+                          "JOIN contribution_texts t ON t.check_id = k.check_id ORDER BY k.created").fetchall()
     out = []
     for r in rows:
         if not r["masked_text"]:
@@ -711,6 +725,9 @@ def delete_check(check_id: str) -> dict:
             "checks": conn().execute("DELETE FROM checks WHERE id = ?", (check_id,)).rowcount,
             "receipts": conn().execute("DELETE FROM receipts WHERE id = ?", (check_id,)).rowcount,
             "flags": conn().execute("DELETE FROM flags WHERE check_id = ?", (check_id,)).rowcount,
+            "contributions": conn().execute("DELETE FROM contributions WHERE check_id = ?", (check_id,)).rowcount,
+            "contribution_texts": conn().execute("DELETE FROM contribution_texts WHERE check_id = ?", (check_id,)).rowcount,
+            "decisions": conn().execute("DELETE FROM decisions WHERE check_id = ?", (check_id,)).rowcount,
         }
         conn().commit()
     cache_clear()

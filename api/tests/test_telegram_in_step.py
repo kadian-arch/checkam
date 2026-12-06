@@ -153,7 +153,7 @@ def test_no_dashes_and_french_is_typeset():
 
 def test_profile_version_is_shown_where_the_owner_can_see_it(capsys):
     v = telegram.PROFILE_VERSION
-    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}\.\d+", v)
+    assert re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", v)  # semver MAJOR.MINOR.PATCH
     for lang in LANGS:
         assert v in telegram.profile(lang)["long"] and v in telegram.about_text(lang)
     assert profile_script().main(["--dry-run"]) == 0

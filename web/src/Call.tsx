@@ -1,3 +1,4 @@
+import { SpeakPick } from "./SpeakPick";
 import { useEffect, useRef, useState } from "react";
 import type { Dict, Lang } from "./i18n";
 import type { Context } from "./api";
@@ -24,7 +25,7 @@ export default function Call({ t, lang }: { t: Dict; lang: Lang }) {
   const [dictated, setDictated] = useState(false);
   const [full, setFull] = useState(false);
   const { busy, stage, card, setCard, err, run } = useCheckRun(t);
-  const { dictate, listening, voiceMsg, speech, setSpeech, voiceHelp, setVoiceHelp } =
+  const { dictate, mic, choosing, listening, voiceMsg, speech, voiceHelp, setVoiceHelp } =
     useDictation(t, lang, (said) => { setDictated(true); setText((was) => (was ? was + " " : "") + said); });
   const answer = useRef<HTMLHeadingElement>(null);
   const formTop = useRef<HTMLHeadingElement>(null);
@@ -101,15 +102,11 @@ export default function Call({ t, lang }: { t: Dict; lang: Lang }) {
         {canDictate && (
           <div className="call-mic">
             <p className="call-mic-note">{t.call_mic_note}</p>
-            <button type="button" className={listening ? "tool mic on" : "tool mic"} disabled={busy} aria-pressed={listening} aria-label={listening ? t.voice_stop : t.call_speak} onClick={() => { void dictate(); }}>
+            <button type="button" className={listening ? "tool mic on" : "tool mic"} disabled={busy} aria-pressed={listening} aria-expanded={choosing} aria-label={listening ? t.voice_stop : t.call_speak} onClick={mic}>
               <svg viewBox="0 0 24 24" aria-hidden><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3" /></svg>
               <span>{listening ? t.voice_stop : t.call_speak}</span>
             </button>
-            <div className="seg" role="group" aria-label={t.voice_language}>
-              {([["en", "EN"], ["fr", "FR"], ["pcm", t.voice_pidgin]] as [Speech, string][]).map(([l, name]) => (
-                <button key={l} type="button" aria-pressed={speech === l} className={speech === l ? "on" : ""} disabled={busy || listening} onClick={() => setSpeech(l)}>{name}</button>
-              ))}
-            </div>
+            {choosing && <SpeakPick t={t} speech={speech} disabled={busy} pick={(l) => { void dictate(l); }} />}
           </div>
         )}
         {voiceHelp && <VoiceHelp t={t} help={voiceHelp} retry={() => { setVoiceHelp(null); void dictate(); }} close={() => setVoiceHelp(null)} />}

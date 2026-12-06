@@ -27,9 +27,11 @@ API = f"https://api.telegram.org/bot{TOKEN}"
 _client = httpx.Client(timeout=30)
 SITE = config.env("CHECKAM_PUBLIC_URL", "https://checkam.me").rstrip("/")
 
-# Raise this whenever PROFILE or COMMANDS change, then run api/scripts/telegram_profile.py. It shows in /about and at the
-# end of the bot's description on Telegram, so anyone can see which version is set there.
-PROFILE_VERSION = "2026-12-06.1"
+# Semantic Versioning (semver.org) for what the bot shows and offers. Telegram keeps no version for a bot, so this one is
+# ours: MAJOR when a command is removed or renamed, MINOR when a command or section is added, PATCH for wording only. Raise it
+# whenever PROFILE, TEXT or COMMANDS change, then run api/scripts/telegram_profile.py. It shows in /about and at the end of
+# the bot's description, so anyone can see which version is live.
+PROFILE_VERSION = "1.0.0"
 
 # the site's pages the bot sends people to; every path must be one of app.PUBLIC_PAGES (the test checks it)
 PAGE = {"home": SITE, "pay": f"{SITE}/pay", "call": f"{SITE}/call", "paid": f"{SITE}/paid", "library": f"{SITE}/library",

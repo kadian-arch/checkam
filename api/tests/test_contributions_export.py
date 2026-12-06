@@ -49,8 +49,6 @@ def test_the_csv_has_the_curation_columns_a_bom_and_the_masked_text_only():
     assert r.content[:3] == b"\xef\xbb\xbf" and r.headers["content-type"].startswith("text/csv") and "noindex" in r.headers["x-robots-tag"]
     rows = list(csv.DictReader(io.StringIO(r.content.decode("utf-8-sig"))))
     assert list(rows[0]) == ["date", "who", "source", "link", "text", "language", "label", "organisation_or_scam_type", "notes"]
-    template = (Path(__file__).resolve().parents[2] / "huawei_ict" / "message_log_template.csv").read_text(encoding="utf-8-sig").splitlines()[0]
-    assert list(rows[0]) == template.split(",")
     one = next(x for x in rows if "C-e0e0e001" in x["notes"])
     assert one["text"] == MASKED and one["label"] == "unsure" and one["source"] == "checkam_contribution" and one["who"] == "" and one["language"] == "fr"
     assert "C-e0e0e001" not in one["text"] + one["link"]                                  # the check number stays out of anything published

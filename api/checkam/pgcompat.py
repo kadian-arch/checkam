@@ -32,6 +32,7 @@ TABLES: dict[str, tuple[list[str], list[str]]] = {
     "enrol_codes": (["email", "code_hash", "expires"], ["email"]),
     "vault": (["token", "kind", "sealed", "created"], ["token"]),
     "contributions": (["check_id", "created", "label", "language"], ["check_id"]),
+    "contribution_texts": (["check_id", "masked_text", "checkam_said", "scheme", "channel"], ["check_id"]),
     "report_files": (["id", "created", "pdf"], ["id"]),
     "decisions": (["check_id", "at", "verdict", "masked_text", "language", "checkam_said", "scheme", "analyst"], ["check_id"]),
 }
@@ -72,6 +73,7 @@ CREATE TABLE IF NOT EXISTS reports_issued (id TEXT PRIMARY KEY, created TEXT, ki
 CREATE TABLE IF NOT EXISTS enrol_codes (email TEXT PRIMARY KEY, code_hash TEXT, expires TEXT);
 CREATE TABLE IF NOT EXISTS vault (token TEXT PRIMARY KEY, kind TEXT, sealed TEXT, created TEXT);
 CREATE TABLE IF NOT EXISTS contributions (check_id TEXT PRIMARY KEY, created TEXT, label TEXT, language TEXT);
+CREATE TABLE IF NOT EXISTS contribution_texts (check_id TEXT PRIMARY KEY, masked_text TEXT, checkam_said TEXT, scheme TEXT, channel TEXT);
 CREATE TABLE IF NOT EXISTS report_files (id TEXT PRIMARY KEY, created TEXT, pdf TEXT);
 CREATE TABLE IF NOT EXISTS decisions (check_id TEXT PRIMARY KEY, at TEXT, verdict TEXT, masked_text TEXT, language TEXT, checkam_said TEXT, scheme TEXT, analyst TEXT);
 CREATE TABLE IF NOT EXISTS report_events (id BIGSERIAL PRIMARY KEY, kind TEXT, subject TEXT, fp TEXT, at DOUBLE PRECISION, analyst TEXT DEFAULT '');

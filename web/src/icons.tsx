@@ -1,4 +1,4 @@
-// small line icons for buttons: each one shows what the button does. They take the text colour, so they work in dark, light and Lite.
+// small line icons for buttons: each one shows what the button does. They take the text colour, so they work in dark, light and Data saver.
 const PATHS = {
   share: "M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7 M12 3v12 M7 8l5-5 5 5",
   seal: "M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z M9 12l2 2 4-4",

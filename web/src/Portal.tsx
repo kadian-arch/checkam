@@ -624,7 +624,7 @@ function Contributions({ token, guard, say }: { token: string; guard: G; say: (m
   useEffect(() => { guard(api.contributions(token)).then((r) => setRows(r.contributions)).catch(() => setRows([])); }, [token]);
   const download = (all = false) => {
     setBusy(true);
-    guard(api.contributionsCsv(token, all)).then((b) => saveBlob(b, `checkam-${all ? "dataset-candidates" : "contributions"}-${new Date().toISOString().slice(0, 10)}.csv`))
+    guard(api.contributionsCsv(token, all)).then((b) => saveBlob(b, `checkam-${all ? "labelled-messages" : "contributions"}-${new Date().toISOString().slice(0, 10)}.csv`))
       .catch((e) => say(e.message || "Could not download.")).finally(() => setBusy(false));
   };
   if (!rows) return <p className="muted">Loading…</p>;
@@ -633,7 +633,7 @@ function Contributions({ token, guard, say }: { token: string; guard: G; say: (m
   const byLang = count("language");
   return (
     <>
-      <header className="pane-head"><h1>Contributions</h1><p className="muted">Messages people agreed to give to improve CheckAm, with what they said each one was. The text is the masked copy CheckAm stored. A contribution is deleted with its check at the end of the keep period, so download them before then.</p></header>
+      <header className="pane-head"><h1>Contributions</h1><p className="muted">Messages people agreed to give to improve CheckAm, with what they said each one was. The text is the masked copy CheckAm stored. A contribution keeps its own copy of that text for 3 years, longer than the check itself, and is then moved to the archive, never simply deleted.</p></header>
       <div className="kpis">
         <Kpi label="Contributions" value={rows.length} />
         {Object.keys(CLABEL).map((k) => <Kpi key={k} label={`Said ${CLABEL[k].toLowerCase()}`} value={byLabel[k] ?? 0} />)}
@@ -643,9 +643,9 @@ function Contributions({ token, guard, say }: { token: string; guard: G; say: (m
           <div className="row">
             <p className="muted small">By language: {Object.entries(byLang).map(([k, n]) => `${LANG_NAME[k] ?? k} ${n}`).join(", ") || "none yet"}</p>
             <button className="ghost inline" disabled={busy || !rows.length} onClick={() => download(false)}>Contributions only</button>
-            <button className="primary inline" disabled={busy} onClick={() => download(true)}>{busy ? "Preparing…" : "Download for the next dataset"}</button>
+            <button className="primary inline" disabled={busy} onClick={() => download(true)}>{busy ? "Preparing…" : "Download all labelled messages"}</button>
           </div>
-          <p className="muted small">"Download for the next dataset" adds every check an analyst confirmed or corrected, one row per message. Where an analyst and the person disagree, the analyst's word is the label and both are noted. The file has the columns the dataset curation script reads; run it through that script before anything is published.</p>
+          <p className="muted small">"Download all labelled messages" also includes every check an analyst confirmed or corrected, one row per message. Where an analyst and the person disagree, the analyst's word is the label and both are noted. The file has the columns the dataset curation script reads; run it through that script before anything is published.</p>
           {rows.length ? <div className="tbl-wrap"><table className="tbl">
             <thead><tr><th>Date</th><th>Person said</th><th>CheckAm said</th><th>Language</th><th>Message (masked)</th></tr></thead>
             <tbody>{rows.map((r) => <tr key={r.check_id}>

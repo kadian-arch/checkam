@@ -1,3 +1,4 @@
+import { SpeakPick } from "./SpeakPick";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { loadOfflineModel, looksRisky } from "./offline";
 import { api, streamCheck, MAX_SHOTS, type Card, type Context, type TraceLine, type PublicStats } from "./api";
@@ -192,7 +193,7 @@ function Hero({ t, lang, shared }: { t: Dict; lang: Lang; shared: string }) {
   const [note, setNote] = useState("");
   const [hint, setHint] = useState<"risky" | "clear" | null>(null);  // the phone-only hint, shown when the server cannot be reached
   const [ctx, setCtx] = useState<Context>({});
-  const { dictate, listening, voiceMsg, setVoiceMsg, speech, setSpeech, voiceHelp, setVoiceHelp } =
+  const { dictate, mic, choosing, listening, voiceMsg, setVoiceMsg, speech, voiceHelp, setVoiceHelp } =
     useDictation(t, lang, (said) => { setCtx((c) => ({ ...c, dictated: true })); setText((was) => (was ? was + " " : "") + said); });
   // the phone-only hint model is optional: it is fetched once the page is idle (never in Lite), and the service worker keeps it for a time with no signal
   useEffect(() => {
@@ -288,18 +289,13 @@ ${t.followup_prefix} ${a})`; setText(more); setCard(null); go(sender, more); }} 
               {canPaste && <button type="button" className="tool paste" disabled={busy} aria-label={t.paste_btn}
                 onClick={() => { navigator.clipboard.readText().then((s) => s.trim() && setText(s.slice(0, 4000))).catch(() => setVoiceMsg(t.paste_blocked)); }}>
                 <svg viewBox="0 0 24 24" aria-hidden><path d="M9 4h6v3H9z M7 5H5v15h14V5h-2" /></svg><span>{t.paste_btn}</span></button>}
-              {canDictate && <button type="button" className={listening ? "tool mic on" : "tool mic"} disabled={busy} aria-pressed={listening}
-                onClick={() => { void dictate(); }}>
+              {canDictate && <button type="button" className={listening ? "tool mic on" : "tool mic"} disabled={busy} aria-pressed={listening} aria-expanded={choosing}
+                onClick={mic}>
                 <svg viewBox="0 0 24 24" aria-hidden><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3" /></svg>
                 <span>{listening ? t.voice_stop : t.voice_start}</span></button>}
-              {canDictate && <div className="seg" role="group" aria-label={t.voice_language}>
-                {([["en", "EN"], ["fr", "FR"], ["pcm", t.voice_pidgin]] as [Speech, string][]).map(([l, label]) => (
-                  <button key={l} type="button" aria-pressed={speech === l} className={speech === l ? "on" : ""} disabled={busy || listening}
-                    onClick={() => setSpeech(l)}>{label}</button>
-                ))}
-              </div>}
             </div>
           )}
+          {canDictate && choosing && <SpeakPick t={t} speech={speech} disabled={busy} pick={(l) => { void dictate(l); }} />}
           {voiceHelp && <VoiceHelp t={t} help={voiceHelp} retry={() => { setVoiceHelp(null); void dictate(); }} close={() => setVoiceHelp(null)} />}
           {(voiceMsg || !canDictate) && <p className="voice-msg" role="status" aria-live="polite">{voiceMsg || t.voice_hint}</p>}
           <div className="row">
