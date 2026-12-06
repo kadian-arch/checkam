@@ -177,8 +177,8 @@ Report a vulnerability privately: [SECURITY.md](SECURITY.md).
 Team CheckAm, University of Buea, Cameroon.
 
 - **Kum Donalsien Akwo**, Project Lead
-- **Ticha Chelsey Neh Teneng**, Field Lead
-- **Wasi Emmanuela Kah**, Community Lead
+- **Ticha Chelsey Neh Teneng**, Quality and Localisation Lead
+- **Wasi Emmanuela Kah**, Trust and Safety Lead
 
 ## History
 CheckAm began as an entry to the Open Agent Hackathon 2026 (Track 02, Team Ground Truth), where it was submitted on 27 October 2026. It has been developed as a product since. The Stop Arnaque 237 dataset and its collection pipeline (github.com/kadian-arch/stop-arnaque-237) predate it.
