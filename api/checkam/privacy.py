@@ -136,6 +136,9 @@ def strip_invisible(text: str) -> tuple[str, int]:
 
 
 EMAIL = re.compile(r"(?i)[a-z0-9][\w.+-]*@((?:[a-z0-9-]+\.)+[a-z]{2,})")
+# the last line of a one-time code SMS ("@login.example.com #123456", the Web OTP format) names the site allowed to
+# read the code by itself; it is not a link anyone is asked to open
+WEB_OTP = re.compile(r"(?im)(?:^|\s)@?((?:[a-z0-9-]+(?:\.|\[\.\]))+[a-z]{2,})\s+#\S+\s*$")
 
 
 def extract(text: str) -> dict:
@@ -158,7 +161,7 @@ def extract(text: str) -> dict:
         if m.group(1).lower() not in emails:
             emails.append(m.group(1).lower())
     links = []
-    for m in URL.findall(EMAIL.sub(" ", clean)):
+    for m in URL.findall(WEB_OTP.sub(" ", EMAIL.sub(" ", clean))):
         host = re.sub(r"(?i)^https?://", "", m).replace("[.]", ".").split("/")[0].lower().removeprefix("www.").rstrip(".,;:!?)")
         if host and host not in links:
             links.append(host)

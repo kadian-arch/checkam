@@ -130,6 +130,32 @@ QUOTED_FIELD = re.compile(r"(?i)(message (?:from|de|du) [^:.\n]{0,40}:|message d
 DEBIT = re.compile(r"(?i)\b(transaction of [\d .,]+ ?(?:xaf|fcfa|f) by|you have (?:paid|sent|transferred)|vous avez (?:pay[ée]|envoy[ée]|transf[ée]r[ée])|"
                    r"payment of [\d .,]+|paiement de [\d .,]+|debited|d[ée]bit[ée]|withdrawal of|retrait de [\d .,]+)")
 CREDIT = re.compile(r"(?i)\b(you have (?:just )?received|vous avez re[çc]u|vous venez de recevoir|received [\d .,]+ ?(?:xaf|fcfa|f)\b|cr[ée]dit[ée]|credited|de la part de)")
+
+# the other side of a transaction, in brackets after its name ("from Paul (677...)", "initiated by X (676...)"): a
+# receipt names who paid or was paid, it does not give a number to call
+COUNTERPARTY = re.compile(r"\(\s*(?:\[PHONE:[^\]]+\]|\+?(?:237)?\s?6(?:\s?\d){8})(?:\s*\[NAME\]|\s+[A-Z][\w'.-]*(?:\s+[A-Z][\w'.-]*){0,3})?\s*\)")
+RECEIPT_SHAPE = re.compile(r"(?i)\b(new balance|nouveau solde|solde|balance|transaction ?id|financial transaction|txn|fee paid|frais)\b")
+RECEIPT_ACTION = re.compile(r"(?i)\b(initiated by|withdrawn|retir[ée]|via agent)\b")
+
+
+def counterparty_out(text: str) -> str:
+    """The message without the counterparty of a receipt, so a payer's number is not read as a contact to call."""
+    if not (RECEIPT_SHAPE.search(text) and (CREDIT.search(text) or DEBIT.search(text) or RECEIPT_ACTION.search(text))):
+        return text
+    return COUNTERPARTY.sub(" ", text)
+
+
+# an operator asking you to type your own number into a form: it already knows the number it writes to, so the
+# form is collecting numbers for someone else (to take over the line or fill a spam list)
+OWN_NUMBER = re.compile(r"(?i)\b(confirm\w*|enter|type|give|provide|entrez|confirmez|confirmer|saisi\w*|tapez|indiquez|renseignez|donnez)\b\W+(?:\w+\W+){0,2}"
+                        r"(your|votre|ton)\W+(?:\w+\W+){0,1}(number|num[ée]ro)\b")
+FORM_WORDS = re.compile(r"(?i)ci-dessous|below|cliquez|click|v[ée]rifier|verify|formulaire|form\b")
+
+
+def own_number_form(text: str) -> bool:
+    return bool(OWN_NUMBER.search(text) and FORM_WORDS.search(text))
+
+
 # a demand the model reports only counts when the message has words for it
 FOOTPRINT = {
     "click_link": r"(?i)\b(click|tap|open|visit|go to|download|log ?in|sign ?in|connect|register|follow|access|cliqu\w*|ouvr\w*|visit\w*|allez|t[ée]l[ée]charg\w*|connect\w*|inscri\w*|suiv\w*|appuy\w*|acc[ée]d\w*)\b",
@@ -464,12 +490,14 @@ def intake(text: str, trace: Trace, image: tuple[str, str] | None = None, sender
         asks.append("pin")
     if PUK.search(facts["text"]) and re.search(r"(?i)\b(send|reply|r[ée]pond\w*|envoy\w*|donn\w*|communiq\w*|give|share|avec|with)\b", facts["text"]) and "pin" not in asks:
         asks.append("pin")
+    brands = [k for k, rx in BRANDS.items() if re.search(rx, facts["text"])]
+    if brands and own_number_form(facts["text"]) and "personal_info" not in asks:
+        asks.append("personal_info")
     ignored: list[str] = []
     seen = QUOTED_FIELD.sub(" ", facts["text"]) if payer_note_is_label(facts["text"], kind) else facts["text"]
     staked = (stake_and_return(facts["text"]) or (platform_scheme(facts["text"]) and kind not in ("official", "registered"))) and not OFFICIAL_ROUTE.search(facts["text"])
     if staked and "send_money" not in asks:
         asks.append("send_money")
-    brands = [k for k, rx in BRANDS.items() if re.search(rx, facts["text"])]
     if facts["links"] and linkcheck.enabled():
         linkcheck.prefetch(facts["links"])  # the registry answers while the other agents work
     # Scout (what is asked, is the message steering the AI that reads it) and Nemotron extraction
@@ -514,7 +542,7 @@ def intake(text: str, trace: Trace, image: tuple[str, str] | None = None, sender
            "stake_return": staked, "impossible_date": impossible_date(facts["text"]),
            "sender_kind": kind, "ignored_asks": ignored, "retold": retold,
            # numbers written in the message itself, not the sender's own number shown above it
-           "body_numbers": len(privacy.extract(text or "")["numbers"]) if sender else len(facts["numbers"]),
+           "body_numbers": len(privacy.extract(counterparty_out(privacy.normalize_spoken(text or "")))["numbers"]),
            "payer_note": (QUOTED_FIELD.search(facts["text"]).group(0)[:140] if payer_note_is_label(facts["text"], kind) and QUOTED_FIELD.search(facts["text"]) else None),
            "payer_note_kind": "official" if kind == "official" else "debit"}
     # "X is hiring" promises nothing by itself: a job notice counts as a lure only when it carries what real
@@ -791,6 +819,9 @@ def _tool_link_history(case: Case, trace: Trace) -> list[Finding]:
 
 # shorteners appear in real messages and in scams alike: being seen in a real one proves nothing
 SHORTENERS = {"bit.ly", "urlr.me", "tinyurl.com", "t.co", "cutt.ly", "shorturl.at", "is.gd", "rb.gy", "tiny.cc", "ow.ly", "goo.gl", "s.id", "rebrand.ly", "t.ly", "shorturl.com"}
+# a link that opens a chat: whose chat it is depends on the account behind it, which only the sender can tell.
+# It is not a site pretending to be the operator's, so it is never "the wrong site" by itself
+CHAT_LINKS = {"wa.me", "t.me", "m.me", "chat.whatsapp.com", "api.whatsapp.com"}
 
 
 def _in_real_messages(case: Case, host: str, trace: Trace) -> int:
@@ -834,6 +865,10 @@ def _vet_site(case: Case, host: str, age: int | None, established: bool) -> list
         out.append(Finding(_fid(), "link_check", L(case, f"The link {host} is shortened, so it hides where it goes. That does not prove it is theirs, and it does not prove it is not",
                              f"Le lien {host} est raccourci, il cache sa destination. Cela ne prouve ni qu'il est à eux, ni qu'il ne l'est pas"),
                            "context", "weak", [{"table": "message", "id": host, "detail": "shortened link"}]))
+    elif claim and host in CHAT_LINKS and f.get("sender_kind") != "personal":
+        out.append(Finding(_fid(), "link_check", L(case, f"The link opens a chat ({host}). Operators run chats there too, so whose chat it is depends on who sent the message",
+                             f"Le lien ouvre une discussion ({host}). Les opérateurs en ont aussi, donc à qui elle appartient dépend de qui a envoyé le message"),
+                           "context", "weak", [{"table": "message", "id": host, "detail": "chat link"}]))
     elif claim and not linkcheck.belongs(host, claim[1]):
         if pushed:
             f.setdefault("wrong_site", []).append(host)
@@ -1034,6 +1069,10 @@ def _worked_examples(case: Case, trace: Trace, k: int = 3) -> str:
     return "\n".join(lines) or "(none close enough)"
 
 
+CITES_RECORDS = re.compile(r"(?i)enqu[êe]teurs?|investigat\w*|selon (?:les|nos) (?:[ée]l[ée]ments|donn[ée]es|archives|signalements)|according to (?:the |our )?(?:records|evidence|data|reports)|"
+                           r"(?:known|reported|connue?|signal[ée]e?) (?:scam|arnaque|number|num[ée]ro)|arnaque (?:connue|signal[ée]e)|ressemble [àa] une arnaque connue")
+
+
 def _tool_model_judgement(case: Case, trace: Trace) -> list[Finding]:
     """Nemotron reads the whole message as an experienced Cameroonian fraud analyst would. It catches
     stories no table holds (romance, investment, a victim retelling a call); the Critic can overrule it."""
@@ -1062,6 +1101,12 @@ def _tool_model_judgement(case: Case, trace: Trace) -> list[Finding]:
     except (TypeError, ValueError):
         conf = 0.0
     signals = [s for s in out.get("signals", []) if isinstance(s, str)][:4]
+    # the model may only quote the text: a reason that cites our records or the investigators stands only when a
+    # record really spoke against this message. Otherwise it is invented, and an invented reason is dropped
+    recorded = any(fd.status == "accepted" and fd.direction == "scam" and fd.weight in ("medium", "strong")
+                   and fd.tool in ("number_history", "link_history", "campaign", "similar_scams") for fd in case.findings)
+    if not recorded:
+        signals = [s for s in signals if not CITES_RECORDS.search(s)]
     if conf < 0.6 or not signals:
         return []
     weight = "strong" if conf >= 0.85 and len(signals) >= 2 else "medium"
@@ -1694,6 +1739,12 @@ class SenderHinge:
     def operator(self) -> str | None:
         return next((b for b in self.f.get("brands", []) if b in self.OPERATORS), None)
 
+    def operator_voice(self) -> bool:
+        """It speaks as an operator and sends you nowhere but the operator's own routes: the format scammers copy word for word."""
+        f = self.f
+        return bool((self.operator() or f.get("official_links") or OFFICIAL_ROUTE.search(f["text"]))
+                    and all(h in SHORTENERS or h in CHAT_LINKS for h in f["links"]) and not private_contact(f))
+
     def holds(self) -> bool:
         f = self.f
         if (f.get("sender") or "").strip() or f.get("relation") == "known":
@@ -1717,7 +1768,7 @@ class SenderHinge:
         if [c for c in claims.found(f["text"]) if c not in ("money_received", "opportunity")]:
             return False
         # a link that hides where it goes is settled by the sender too; a page on an unknown site is not
-        if any(h not in SHORTENERS and h not in f.get("old_sites", []) for h in f["links"]):
+        if any(h not in SHORTENERS and h not in CHAT_LINKS and h not in f.get("old_sites", []) for h in f["links"]):
             return False
         # what our records or a strong check found stands whoever sent it
         return not any(fd.status == "accepted" and fd.direction == "scam" and fd.weight == "strong" and fd.tool != "model_judgement"
@@ -1766,7 +1817,13 @@ def hard_evidence(case: Case) -> bool:
     'scam'. The kind of message, a private number to contact, a free mailbox and the AI model's opinion are soft:
     they earn a warning. A strong finding counts, except the model's own."""
     f = case.facts
-    if any(fd.status == "accepted" and fd.direction == "scam" and fd.weight == "strong" and fd.tool != "model_judgement" for fd in case.findings):
+    # with no sender given, the evidence that only a sender settles cannot accuse: the copies scammers make of an
+    # operator's notice use the operator's own words, so resembling a reported copy says nothing about this one, and
+    # a promise is the operator's own promotion or a fake of it. They still earn a warning, and the question "who sent it?"
+    unsent = not (f.get("sender") or "").strip() and f.get("relation") != "known"
+    operator_voice = unsent and SenderHinge(case).operator_voice()
+    if any(fd.status == "accepted" and fd.direction == "scam" and fd.weight == "strong" and fd.tool != "model_judgement"
+           and not (operator_voice and fd.tool == "similar_scams") for fd in case.findings):
         return True
     if f.get("scam_story") or (f.get("windfall") and private_contact(f)):
         return True  # a story only scams tell, or a prize that sends you to a private number even under an operator's name
@@ -1774,8 +1831,11 @@ def hard_evidence(case: Case) -> bool:
         return True  # someone who says they are a person you know, on a number you do not, asking for money: the family-and-friends scam
     if "pin" in f["asks"] or f.get("stake_return") or f.get("impossible_date") or f.get("injection") or USSD_TO_PERSON.search(f["text"]):
         return True
-    if f.get("windfall") and f.get("sender_kind") not in ("official", "registered"):
-        return True  # a prize, gift or grant promised to a stranger by a sender anyone can type: the template of every prize scam
+    if f.get("windfall") and f.get("sender_kind") not in ("official", "registered") \
+            and not (unsent and all(h in SHORTENERS or h in CHAT_LINKS for h in f["links"])):
+        # a prize, gift or grant promised to a stranger by a sender anyone can type: the template of every prize scam.
+        # Without a sender and with nowhere of its own to send you, the same words are also how real promotions read
+        return True
     asks = risky_asks(f)
     return bool(("send_money" in asks and firm_money_demand(f)) or "pin" in asks)  # an explicit demand to hand over money or a code
 

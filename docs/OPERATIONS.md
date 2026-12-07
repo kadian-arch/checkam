@@ -105,6 +105,7 @@ CheckAm answers on WhatsApp through Meta's WhatsApp Cloud API: a person forwards
 | `WHATSAPP_VERIFY_TOKEN` | Any long random text you choose. You type the same text in Meta when you register the webhook |
 | `WHATSAPP_APP_SECRET` | The app secret of the Meta app (App settings, Basic). Every delivery is checked with it: `X-Hub-Signature-256` is the HMAC-SHA256 of the body, and a delivery that does not match is refused with 403 |
 | `WHATSAPP_TOKEN` | A permanent access token of a system user that has the WhatsApp Business account. It sends replies and downloads screenshots |
+| `WHATSAPP_GRAPH_VERSION` | Optional, default `v25.0` (supported until July 2028). Meta removes each Graph API version about two years after release; raise this before the one in use expires |
 
 The reply goes to the phone number id that received the message, taken from the delivery itself, so no phone number id setting is needed.
 

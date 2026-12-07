@@ -20,7 +20,9 @@ import httpx
 
 from . import agents, assistant, claims, config, kv, security, telegram
 
-GRAPH = "https://graph.facebook.com/v21.0"
+# Meta removes each Graph API version about two years after release (v21.0 goes on 21 January 2027); v25.0 is
+# supported until July 2028. WHATSAPP_GRAPH_VERSION moves it without a code change
+GRAPH = "https://graph.facebook.com/" + (config.env("WHATSAPP_GRAPH_VERSION") or "v25.0")
 MAX_IMAGE = 6_000_000
 THREAD_SECONDS = 24 * 3600
 SEEN_SECONDS = 24 * 3600
