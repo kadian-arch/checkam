@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-06",
+ "generated": "2026-12-07",
  "source": "Stop Arnaque 237 labelled messages (data/sample/messages.parquet)",
  "labelled_messages": 267,
  "scam_messages": 87,
@@ -9,6 +9,20 @@
   {
    "key": "momo_reversal",
    "count": 14,
+   "channels": [
+    {
+     "channel": "phone_call",
+     "count": 6
+    },
+    {
+     "channel": "sms",
+     "count": 6
+    },
+    {
+     "channel": "whatsapp",
+     "count": 2
+    }
+   ],
    "en": {
     "name": "Fake Mobile Money credit, \"sent by mistake\"",
     "starts": "An SMS that looks like a Mobile Money credit arrives. Then a call or message: \"I sent money to your number by mistake, please send it back.\" Sometimes a crying voice talks about a sick child.",
@@ -65,6 +79,20 @@
   {
    "key": "code_theft",
    "count": 7,
+   "channels": [
+    {
+     "channel": "phone_call",
+     "count": 3
+    },
+    {
+     "channel": "whatsapp",
+     "count": 3
+    },
+    {
+     "channel": "sms",
+     "count": 1
+    }
+   ],
    "en": {
     "name": "Account takeover and code theft",
     "starts": "Someone says they are an agent, from MTN or Orange support, or that your account will be blocked. They ask for a code sent to your phone, your PIN, or to \"confirm here\".",
@@ -123,6 +151,24 @@
   {
    "key": "fake_prize",
    "count": 20,
+   "channels": [
+    {
+     "channel": "social_media",
+     "count": 15
+    },
+    {
+     "channel": "sms",
+     "count": 3
+    },
+    {
+     "channel": "website_app",
+     "count": 1
+    },
+    {
+     "channel": "whatsapp",
+     "count": 1
+    }
+   ],
    "en": {
     "name": "Fake prize, promo or free data",
     "starts": "\"Congratulations!\" A brand (MTN, Orange Money, a supermarket, a drinks company) is said to celebrate an anniversary or a holiday. Fill a survey, confirm your number or call a number to collect a prize, cash or free data.",
@@ -188,6 +234,12 @@
   {
    "key": "fake_job",
    "count": 22,
+   "channels": [
+    {
+     "channel": "social_media",
+     "count": 22
+    }
+   ],
    "en": {
     "name": "Fake job or paid internship",
     "starts": "A post says a known company (a port, an airport, a supermarket, a brewery, an oil company, a UN agency) is recruiting hundreds of young people. Send your file by WhatsApp, or pay a small registration fee.",
@@ -253,6 +305,12 @@
   {
    "key": "gov_handout",
    "count": 11,
+   "channels": [
+    {
+     "channel": "social_media",
+     "count": 11
+    }
+   ],
    "en": {
     "name": "Fake government recruitment, grant or handout",
     "starts": "A post says the Head of State or a ministry (Public Service, Labour, SMEs) is recruiting thousands of young people, opening a concours, or giving a grant, free data or money to every citizen. Click to check your name or to apply.",
@@ -309,6 +367,16 @@
   {
    "key": "investment",
    "count": 3,
+   "channels": [
+    {
+     "channel": "whatsapp",
+     "count": 2
+    },
+    {
+     "channel": "social_media",
+     "count": 1
+    }
+   ],
    "en": {
     "name": "Investment, money doubling and crypto",
     "starts": "\"Send 30,000 and get 60,000 before noon.\" Or a Telegram or WhatsApp group sells \"products\" or mining machines with a fixed daily income and referral bonuses.",
@@ -365,6 +433,20 @@
   {
    "key": "pay_first",
    "count": 3,
+   "channels": [
+    {
+     "channel": "phone_call",
+     "count": 1
+    },
+    {
+     "channel": "website_app",
+     "count": 1
+    },
+    {
+     "channel": "whatsapp",
+     "count": 1
+    }
+   ],
    "en": {
     "name": "Pay a fee first: loans, goods and funds",
     "starts": "You are promised a loan, a gift of goods or a large transfer from a \"foundation\". First you must pay a small amount: an application fee, transport, or a release fee.",
@@ -421,6 +503,16 @@
   {
    "key": "fake_seller",
    "count": 3,
+   "channels": [
+    {
+     "channel": "social_media",
+     "count": 2
+    },
+    {
+     "channel": "whatsapp",
+     "count": 1
+    }
+   ],
    "en": {
     "name": "Fake seller online",
     "starts": "A seller on Facebook Marketplace or a WhatsApp group offers phones, power banks, clothes or even a WhatsApp channel. They ask you to pay first, sometimes with a video call \"with the driver\".",
@@ -478,6 +570,16 @@
   {
    "key": "friend_request",
    "count": 2,
+   "channels": [
+    {
+     "channel": "sms",
+     "count": 1
+    },
+    {
+     "channel": "whatsapp",
+     "count": 1
+    }
+   ],
    "en": {
     "name": "A friend or contact asks for money",
     "starts": "\"Dear friend, please send me 30,000 urgently.\" Or a contact abroad asks you to pay a local tailor or seller now, promising to pay you back tomorrow.",
@@ -525,6 +627,12 @@
   {
    "key": "romance",
    "count": 1,
+   "channels": [
+    {
+     "channel": "whatsapp",
+     "count": 1
+    }
+   ],
    "en": {
     "name": "Romance and dating groups",
     "starts": "A WhatsApp group promises to find you a partner. The admin asks for your photo, name, age, town and job, and asks you to add members or pay to be \"linked up\".",
@@ -572,6 +680,12 @@
   {
    "key": "threat",
    "count": 1,
+   "channels": [
+    {
+     "channel": "phone_call",
+     "count": 1
+    }
+   ],
    "en": {
     "name": "Threats and extortion",
     "starts": "A caller says they are fighters, police or another group with power. Someone \"gave them your name\". Pay for \"support\" or they will come for you or your family.",

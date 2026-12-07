@@ -340,7 +340,10 @@ def main():
                 if want != lang and want not in ex["translation"]:
                     raise SystemExit(f"example {eid} ({lang}) needs a {want} translation")
             examples.append(ex)
+        # where the messages in this scheme reached people, from the channel field of every placed message
+        channels = Counter(by_id[i]["channel"] or "unknown" for i, k in placed.items() if k == key)
         schemes.append({"key": key, "count": counts.get(key, 0),
+                        "channels": [{"channel": c, "count": n} for c, n in sorted(channels.items(), key=lambda x: (-x[1], x[0]))],
                         "en": S[key]["en"], "fr": S[key]["fr"], "examples": examples})
 
     out = {
