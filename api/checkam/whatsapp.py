@@ -252,6 +252,8 @@ def _handle(payload: dict) -> None:
             if change.get("field") != "messages":
                 continue
             pid = (value.get("metadata") or {}).get("phone_number_id", "")
+            # one line per delivery, so the logs show whether Meta reaches us; never a number or a word of the message
+            print(f"whatsapp delivery: {len(value.get('messages') or [])} message(s), {len(value.get('statuses') or [])} status(es)", file=sys.stderr, flush=True)
             for msg in value.get("messages") or []:  # "statuses" (sent, delivered, read) carry no message and are ignored
                 if pid and msg.get("from") and msg.get("id") and first_time(msg["id"]):
                     _on_message(pid, msg)
