@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-07",
+ "generated": "2026-12-08",
  "source": "Stop Arnaque 237 labelled messages (data/sample/messages.parquet)",
  "labelled_messages": 267,
  "scam_messages": 87,
@@ -21,6 +21,17 @@
     {
      "channel": "whatsapp",
      "count": 2
+    }
+   ],
+   "asks_from": 8,
+   "asks": [
+    {
+     "ask": "send_money",
+     "count": 8
+    },
+    {
+     "ask": "give_pin_code",
+     "count": 1
     }
    ],
    "en": {
@@ -90,6 +101,25 @@
     },
     {
      "channel": "sms",
+     "count": 1
+    }
+   ],
+   "asks_from": 3,
+   "asks": [
+    {
+     "ask": "dial_code",
+     "count": 2
+    },
+    {
+     "ask": "give_pin_code",
+     "count": 1
+    },
+    {
+     "ask": "open_link",
+     "count": 1
+    },
+    {
+     "ask": "send_money",
      "count": 1
     }
    ],
@@ -169,6 +199,29 @@
      "count": 1
     }
    ],
+   "asks_from": 19,
+   "asks": [
+    {
+     "ask": "open_link",
+     "count": 15
+    },
+    {
+     "ask": "give_id_personal_info",
+     "count": 3
+    },
+    {
+     "ask": "send_money",
+     "count": 2
+    },
+    {
+     "ask": "dial_code",
+     "count": 1
+    },
+    {
+     "ask": "send_airtime",
+     "count": 1
+    }
+   ],
    "en": {
     "name": "Fake prize, promo or free data",
     "starts": "\"Congratulations!\" A brand (MTN, Orange Money, a supermarket, a drinks company) is said to celebrate an anniversary or a holiday. Fill a survey, confirm your number or call a number to collect a prize, cash or free data.",
@@ -238,6 +291,21 @@
     {
      "channel": "social_media",
      "count": 22
+    }
+   ],
+   "asks_from": 22,
+   "asks": [
+    {
+     "ask": "give_id_personal_info",
+     "count": 20
+    },
+    {
+     "ask": "open_link",
+     "count": 1
+    },
+    {
+     "ask": "pay_fee",
+     "count": 1
     }
    ],
    "en": {
@@ -311,6 +379,21 @@
      "count": 11
     }
    ],
+   "asks_from": 10,
+   "asks": [
+    {
+     "ask": "give_id_personal_info",
+     "count": 8
+    },
+    {
+     "ask": "open_link",
+     "count": 4
+    },
+    {
+     "ask": "send_money",
+     "count": 1
+    }
+   ],
    "en": {
     "name": "Fake government recruitment, grant or handout",
     "starts": "A post says the Head of State or a ministry (Public Service, Labour, SMEs) is recruiting thousands of young people, opening a concours, or giving a grant, free data or money to every citizen. Click to check your name or to apply.",
@@ -377,6 +460,8 @@
      "count": 1
     }
    ],
+   "asks_from": 0,
+   "asks": [],
    "en": {
     "name": "Investment, money doubling and crypto",
     "starts": "\"Send 30,000 and get 60,000 before noon.\" Or a Telegram or WhatsApp group sells \"products\" or mining machines with a fixed daily income and referral bonuses.",
@@ -447,6 +532,17 @@
      "count": 1
     }
    ],
+   "asks_from": 2,
+   "asks": [
+    {
+     "ask": "install_app",
+     "count": 1
+    },
+    {
+     "ask": "send_money",
+     "count": 1
+    }
+   ],
    "en": {
     "name": "Pay a fee first: loans, goods and funds",
     "starts": "You are promised a loan, a gift of goods or a large transfer from a \"foundation\". First you must pay a small amount: an application fee, transport, or a release fee.",
@@ -513,6 +609,8 @@
      "count": 1
     }
    ],
+   "asks_from": 0,
+   "asks": [],
    "en": {
     "name": "Fake seller online",
     "starts": "A seller on Facebook Marketplace or a WhatsApp group offers phones, power banks, clothes or even a WhatsApp channel. They ask you to pay first, sometimes with a video call \"with the driver\".",
@@ -580,6 +678,13 @@
      "count": 1
     }
    ],
+   "asks_from": 1,
+   "asks": [
+    {
+     "ask": "send_money",
+     "count": 1
+    }
+   ],
    "en": {
     "name": "A friend or contact asks for money",
     "starts": "\"Dear friend, please send me 30,000 urgently.\" Or a contact abroad asks you to pay a local tailor or seller now, promising to pay you back tomorrow.",
@@ -633,6 +738,8 @@
      "count": 1
     }
    ],
+   "asks_from": 0,
+   "asks": [],
    "en": {
     "name": "Romance and dating groups",
     "starts": "A WhatsApp group promises to find you a partner. The admin asks for your photo, name, age, town and job, and asks you to add members or pay to be \"linked up\".",
@@ -683,6 +790,13 @@
    "channels": [
     {
      "channel": "phone_call",
+     "count": 1
+    }
+   ],
+   "asks_from": 1,
+   "asks": [
+    {
+     "ask": "send_money",
      "count": 1
     }
    ],

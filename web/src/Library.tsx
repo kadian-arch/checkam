@@ -7,7 +7,8 @@ import { LANGS, fill, plural, type Dict, type Lang } from "./i18n";
 type Text = { name: string; starts: string; why: string; flags: string[]; todo: string[] };
 type Example = { lang: string; channel: string; kind: string; text: string; translation: Partial<Record<Lang, string>> };
 type Channel = { channel: string; count: number };
-type Scheme = { key: string; count: number; channels?: Channel[]; en: Text; fr: Text; examples: Example[] };
+type Ask = { ask: string; count: number };
+type Scheme = { key: string; count: number; channels?: Channel[]; asks?: Ask[]; asks_from?: number; en: Text; fr: Text; examples: Example[] };
 const LIB = data as { generated: string; labelled_messages: number; scam_messages: number; schemes: Scheme[] };
 
 // channel chips follow the order of how often each channel appears across the whole library
@@ -20,6 +21,7 @@ const CHANNELS = (() => {
 const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const word = (t: Dict, key: string) => (t as unknown as Record<string, string>)[key];
 const channelName = (t: Dict, c: string) => word(t, `lib_ch_${c}`) ?? c;
+const askName = (t: Dict, a: string) => word(t, `lib_ask_${a}`) ?? a;
 const langName = (t: Dict, l: string) => word(t, `lib_lang_${l}`) ?? l;
 
 function day(iso: string, lang: Lang) {
@@ -167,6 +169,8 @@ function Sheet({ s, lang, onClose }: { s: Scheme; lang: Lang; onClose: () => voi
   };
 
   const channels = s.channels ?? [];
+  const asks = s.asks ?? [];
+  const asksFrom = s.asks_from ?? 0;
   return (
     <div className="cx-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="cx-sheet" role="dialog" aria-modal="true" aria-labelledby={`${id}-t`} ref={box} tabIndex={-1} onKeyDown={onKey}>
@@ -199,6 +203,22 @@ function Sheet({ s, lang, onClose }: { s: Scheme; lang: Lang; onClose: () => voi
                 ))}
               </ul>
               <p className="cx-note">{plural(t, "lib_arrives_note", s.count)}</p>
+            </section>
+          )}
+
+          {asks.length > 0 && asksFrom > 0 && (
+            <section>
+              <h3>{t.lib_asks}</h3>
+              <ul className="cx-ch">
+                {asks.map((a) => (
+                  <li key={a.ask}>
+                    <span>{askName(t, a.ask)}</span>
+                    <span className="cx-bar" aria-hidden="true"><i style={{ width: `${Math.round((a.count / asksFrom) * 100)}%` }} /></span>
+                    <b>{a.count}</b>
+                  </li>
+                ))}
+              </ul>
+              <p className="cx-note">{plural(t, "lib_asks_note", asksFrom)}</p>
             </section>
           )}
 
