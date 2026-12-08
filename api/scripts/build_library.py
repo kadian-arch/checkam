@@ -2,7 +2,9 @@
 
 Every scam message is put in one scheme, the explanations below are written by hand per scheme, and the
 examples are real messages from the data with every number, name and link taken out. The script stops with
-an error if a long digit run or a +237 number is still in the output.
+an error if a long digit run or a +237 number is still in the output. The channel and "what they ask for" bars
+are counted from the data: the channel field of each placed message, and the asks recorded for it in
+reports.caller_asked or public_alerts.requested_actions.
 
   python api/scripts/build_library.py
 """
@@ -20,7 +22,15 @@ from checkam.wording import typeset_fr  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "data" / "sample" / "messages.parquet"
+REPORTS = ROOT / "data" / "sample" / "reports.parquet"
+ALERTS = ROOT / "data" / "sample" / "public_alerts.parquet"
 OUT = ROOT / "web" / "src" / "content" / "library.json"
+I18N = ROOT / "web" / "src" / "i18n"
+
+# what the scammer asked for: reports.caller_asked (R- ids) and public_alerts.requested_actions (A- ids),
+# both coded with the dataset's REQUESTED_ACTIONS list; "nothing_yet" is not an ask, so it is left out
+NOT_AN_ASK = {"nothing_yet"}
+TOP_ASKS = 5
 
 ORDER = ["momo_reversal", "code_theft", "fake_prize", "fake_job", "gov_handout", "investment",
          "pay_first", "fake_seller", "friend_request", "romance", "threat"]
@@ -309,8 +319,30 @@ def _fr_typeset(o, french=False):
     return typeset_fr(o) if french and isinstance(o, str) else o
 
 
+def load_asks(con) -> dict:
+    """Record id -> the codes of what the person was asked to do, one per code, from the two detail tables.
+    A report with multi_scam set lists several scams the person has met, so its asks belong to no single scheme."""
+    asks = {}
+    for path, col, keep in ((REPORTS, "caller_asked", "NOT coalesce(multi_scam, false)"), (ALERTS, "requested_actions", "true")):
+        for rid, codes in con.execute(f"SELECT id, {col} FROM read_parquet(?) WHERE {keep}", [str(path)]).fetchall():
+            kept = sorted({c for c in codes or [] if c and c not in NOT_AN_ASK})
+            if kept:
+                asks[rid] = kept
+    return asks
+
+
+def check_ask_labels(codes) -> list:
+    """Every ask code shown on the page needs a label in both languages, or the page would print the raw code."""
+    missing = []
+    for lang in ("en", "fr"):
+        words = json.loads((I18N / f"{lang}.json").read_text(encoding="utf-8"))
+        missing += [f"{lang}.json: lib_ask_{c}" for c in sorted(codes) if f"lib_ask_{c}" not in words]
+    return missing
+
+
 def main():
     con = duckdb.connect()
+    asks_of = load_asks(con)
     rows = [dict(zip(["id", "text", "scam_types", "language", "channel", "text_type", "origin"], r)) for r in con.execute(
         "SELECT id, text, scam_types, language, channel, text_type, origin FROM read_parquet(?) WHERE label = 'scam' ORDER BY id",
         [str(SRC)]).fetchall()]
@@ -342,9 +374,18 @@ def main():
             examples.append(ex)
         # where the messages in this scheme reached people, from the channel field of every placed message
         channels = Counter(by_id[i]["channel"] or "unknown" for i, k in placed.items() if k == key)
+        # what they asked for, from the same placed messages: only those whose record says what was asked
+        with_asks = [i for i, k in placed.items() if k == key and i in asks_of]
+        asks = Counter(c for i in with_asks for c in asks_of[i])
         schemes.append({"key": key, "count": counts.get(key, 0),
                         "channels": [{"channel": c, "count": n} for c, n in sorted(channels.items(), key=lambda x: (-x[1], x[0]))],
+                        "asks_from": len(with_asks),
+                        "asks": [{"ask": c, "count": n} for c, n in sorted(asks.items(), key=lambda x: (-x[1], x[0]))[:TOP_ASKS]],
                         "en": S[key]["en"], "fr": S[key]["fr"], "examples": examples})
+
+    unlabelled = check_ask_labels({a["ask"] for s in schemes for a in s["asks"]})
+    if unlabelled:
+        raise SystemExit("ask codes with no label: " + ", ".join(unlabelled))
 
     out = {
         "generated": datetime.date.today().isoformat(),
@@ -367,7 +408,8 @@ def main():
     n_ex = sum(len(s["examples"]) for s in schemes)
     print(f"{len(rows)} scam messages of {total_labelled} labelled -> {len(schemes)} schemes, {n_ex} examples")
     for s in schemes:
-        print(f"  {s['count']:3d}  {s['key']:15s} {s['en']['name']}")
+        asked = ", ".join(f"{a['ask']} {a['count']}" for a in s["asks"]) or "none recorded"
+        print(f"  {s['count']:3d}  {s['key']:15s} {s['en']['name']}  [asks from {s['asks_from']}: {asked}]")
     print("anonymisation check: passed (no 8+ digit run, no +237, no mobile number, no raw token, no link)")
     print(f"wrote {OUT.relative_to(ROOT)}")
 
