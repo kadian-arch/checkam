@@ -646,7 +646,8 @@ EMBED_FILE = config.DB_PATH.parent / "embeddings.json"
 def _scam_messages(trace: Trace) -> list[dict]:
     """Known scam wording. A check never waits for the meaning vectors: until they are ready it compares
     wording only, and the vectors are built once, in the background, and kept on disk across restarts."""
-    rows = data().sql(f"SELECT id, text, scam_types, channel, language FROM {DB}.messages WHERE label = 'scam'", trace,
+    # a receipt for money already sent is the operator's own wording, not the scammer's: resembling it proves nothing
+    rows = data().sql(f"SELECT id, text, scam_types, channel, language FROM {DB}.messages WHERE label = 'scam' AND text_type <> 'receipt'", trace,
                       why="known scam wording")
     if "scam_vecs" not in _cache and nvidia.enabled() and not _warming.locked():
         threading.Thread(target=warm_embeddings, args=(rows,), daemon=True).start()

@@ -6,7 +6,7 @@ import queue
 import threading
 
 from fastapi.exceptions import RequestValidationError
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -1184,7 +1184,7 @@ def whatsapp_verify(request: Request):
 
 
 @app.post("/whatsapp/webhook")
-async def whatsapp_webhook(request: Request, x_hub_signature_256: str = Header(default="")):
+async def whatsapp_webhook(request: Request, background: BackgroundTasks, x_hub_signature_256: str = Header(default="")):
     raw = await request.body()
     if not whatsapp.enabled():
         raise HTTPException(404)
@@ -1194,7 +1194,9 @@ async def whatsapp_webhook(request: Request, x_hub_signature_256: str = Header(d
         payload = json.loads(raw)
     except ValueError:
         raise HTTPException(400, "Not JSON")
-    whatsapp.handle(payload if isinstance(payload, dict) else {})
+    # Meta wants the 200 at once and sends the delivery again if it waits; a check takes seconds and, run here, would
+    # also hold the whole server while it reads. It runs after the answer, in the worker threads
+    background.add_task(whatsapp.handle, payload if isinstance(payload, dict) else {})
     return {"ok": True}
 
 
