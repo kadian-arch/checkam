@@ -52,7 +52,7 @@
   "how_we_checked": "Pour les experts : chaque étape du travail de CheckAm",
   "evidence": "preuves",
   "check_another": "Vérifier autre chose",
-  "share": "Prévenir quelqu'un",
+  "share": "Partager la réponse",
   "share_text": "J'ai vérifié ce message sur CheckAm : {verdict}. Avant d'envoyer de l'argent, vérifiez :",
   "how_sub": "Simple, et vous voyez toujours pourquoi.",
   "agent_intake": "Lit votre message ou votre capture, repère les numéros, les liens et ce qu'on vous demande. Détecte les pièges destinés à tromper l'IA.",
@@ -564,5 +564,11 @@
   "lib_close": "Fermer",
   "lib_empty": "Aucun scénario ne correspond. Essayez un autre mot, ou vérifiez directement votre message.",
   "lib_privacy": "Les numéros, noms et liens ont été retirés des exemples. Un numéro apparaît comme 6XX XXX XXX.",
-  "lib_small": "Certains groupes n'ont qu'un ou deux messages. Ce sont de vrais cas, mais nos données sont peu nombreuses."
+  "lib_small": "Certains groupes n'ont qu'un ou deux messages. Ce sont de vrais cas, mais nos données sont peu nombreuses.",
+  "qr_found": "L'image contient un code QR. Son lien est maintenant dans la zone de texte et sera vérifié. Ne l'ouvrez pas encore.",
+  "warn_someone": "Prévenir un proche",
+  "warn_text": "Faites attention si vous recevez quelque chose de ce genre.",
+  "call_meter_none": "Touchez ce que l'appelant demande. Le niveau monte à chaque demande.",
+  "call_meter_careful": "Attention. Ne le faites pas pendant l'appel. Vérifiez d'abord.",
+  "call_meter_stop": "Danger. Raccrochez, puis appelez vous-même l'entreprise ou la personne sur un numéro que vous connaissez déjà."
 }

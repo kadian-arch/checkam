@@ -138,12 +138,15 @@ def strip_invisible(text: str) -> tuple[str, int]:
 EMAIL = re.compile(r"(?i)[a-z0-9][\w.+-]*@((?:[a-z0-9-]+\.)+[a-z]{2,})")
 # the last line of a one-time code SMS ("@login.example.com #123456", the Web OTP format) names the site allowed to
 # read the code by itself; it is not a link anyone is asked to open
+# "gagne 750F-2000F.Top 17/semaine": an amount, a full stop and the next sentence with no space between them, not a site
+AMOUNT_THEN_SENTENCE = re.compile(r"(?:\d[\d,]*(?:[Ff]|[Ff]?[Cc][Ff][Aa]|[Xx][Aa][Ff]|[Uu]|[Kk]|[GgMm][Bb])-?)+\.[A-Z][a-z]+")
 WEB_OTP = re.compile(r"(?im)(?:^|\s)@?((?:[a-z0-9-]+(?:\.|\[\.\]))+[a-z]{2,})\s+#\S+\s*$")
 
 
 def extract(text: str) -> dict:
     """Numbers (as dataset codes), links and evasion signals found in a message."""
     clean, hidden = strip_invisible(text)
+    clean = clean.replace("\u2019", "'").replace("\u02bc", "'")  # phones type a curly apostrophe; every French rule is written with a straight one
     numbers, official = [], []
     for m in CM_PHONE.finditer(clean):
         d = normalize_cm(m.group(0))
@@ -162,6 +165,8 @@ def extract(text: str) -> dict:
             emails.append(m.group(1).lower())
     links = []
     for m in URL.findall(WEB_OTP.sub(" ", EMAIL.sub(" ", clean))):
+        if AMOUNT_THEN_SENTENCE.fullmatch(m):
+            continue
         host = re.sub(r"(?i)^https?://", "", m).replace("[.]", ".").split("/")[0].lower().removeprefix("www.").rstrip(".,;:!?)")
         if host and host not in links:
             links.append(host)

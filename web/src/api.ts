@@ -43,7 +43,7 @@ export const MAX_SHOTS = 6;
 
 export type Context = { channel?: string; relation?: string; wants?: string[]; dictated?: boolean };
 
-export async function streamCheck(input: { text: string; sender: string; language: string; files?: File[]; context?: Context },
+export async function streamCheck(input: { text: string; sender: string; language: string; files?: File[]; context?: Context; follows?: string },
                                   onStep: (l: TraceLine) => void): Promise<Card> {
   let init: RequestInit;
   let path = "/check/stream";
@@ -54,10 +54,11 @@ export async function streamCheck(input: { text: string; sender: string; languag
     f.append("sender", input.sender);
     f.append("language", input.language);
     if (input.context) f.append("context", JSON.stringify(input.context));
+    if (input.follows) f.append("follows", input.follows);
     init = { method: "POST", body: f };
     path = "/check/image/stream";
   } else {
-    init = { method: "POST", body: JSON.stringify({ text: input.text, sender: input.sender, language: input.language, context: input.context ?? {} }), headers: { "Content-Type": "application/json" } };
+    init = { method: "POST", body: JSON.stringify({ text: input.text, sender: input.sender, language: input.language, context: input.context ?? {}, follows: input.follows ?? "" }), headers: { "Content-Type": "application/json" } };
   }
   const r = await fetch(path, init);
   if (!r.ok || !r.body) throw new Error((await r.json().catch(() => ({}))).detail ?? r.statusText);
@@ -160,6 +161,7 @@ export const api = {
   adminRestore: (t: string, id: string) => call<any>(`/admin/alerts/${id}/restore`, { method: "POST" }, t),
   adminDeleteCheck: (t: string, check_id: string) => call<any>("/admin/checks/delete", { method: "POST", body: JSON.stringify({ check_id }) }, t),
   stats: (t: string, operator = "") => call<any>(`/analyst/stats${operator ? `?operator=${operator}` : ""}`, {}, t),
+  sameStory: (t: string) => call<{ available: boolean; groups: any[] }>("/analyst/same-story", {}, t),
   campaigns: (t: string) => call<{ campaigns: any[]; checks: any }>("/analyst/campaigns", {}, t),
   dossier: (t: string, id: string) => call<any>(`/analyst/campaigns/${id}`, {}, t),
   checks: (t: string) => call<{ checks: any[]; stats: any }>("/analyst/checks", {}, t),
@@ -173,6 +175,8 @@ export const api = {
   flags: (t: string) => call<{ flags: any[] }>("/analyst/flags", {}, t),
   review: (t: string, id: string, action: "confirm" | "dismiss", verdict: string, note: string) =>
     call<any>(`/analyst/flags/${id}`, { method: "POST", body: JSON.stringify({ action, verdict, note }) }, t),
+  draftNote: (t: string, checkId: string, verdict: string) =>
+    call<{ note: string; by: "model" | "rules" }>(`/analyst/checks/${checkId}/draft-note`, { method: "POST", body: JSON.stringify({ verdict }) }, t),
   correct: (t: string, checkId: string, verdict: string, note: string) =>
     call<any>(`/analyst/checks/${checkId}/correct`, { method: "POST", body: JSON.stringify({ action: "confirm", verdict, note }) }, t),
   memory: (t: string) => call<{ health: any; memories: any[] }>("/analyst/memory", {}, t),

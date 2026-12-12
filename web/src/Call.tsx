@@ -8,6 +8,7 @@ import { canDictate, useDictation } from "./dictation";
 import VoiceHelp from "./VoiceHelp";
 import VerdictReport from "./VerdictReport";
 import { callQuestion } from "./payQuestions";
+import { callRisk } from "./callRisk";
 
 // "I am on a call": a suspicious call is happening now. Nothing here records or listens to the call; the person taps what
 // the caller is asking for, or types it, or says it into the microphone if the phone allows it during a call. The answer comes first in three words, then one line why
@@ -32,6 +33,7 @@ export default function Call({ t, lang }: { t: Dict; lang: Lang }) {
   useEffect(() => { if (card && !full) answer.current?.focus(); }, [card, full]);
   const label = (a: Ask) => t[`call_ask_${a}` as keyof Dict] as string;
   const ready = !!(text.trim() || asks.length);
+  const risk = callRisk(asks);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -93,6 +95,10 @@ export default function Call({ t, lang }: { t: Dict; lang: Lang }) {
               <button key={a} type="button" aria-pressed={asks.includes(a)} className={asks.includes(a) ? "chip on" : "chip"} disabled={busy}
                 onClick={() => setAsks((had) => (had.includes(a) ? had.filter((x) => x !== a) : [...had, a]))}>{label(a)}</button>
             ))}
+          </div>
+          <div className={`call-meter ${risk}`} role="status">
+            <span className="call-meter-bar" aria-hidden><i /><i /><i /></span>
+            <p>{t[`call_meter_${risk}` as keyof Dict] as string}</p>
           </div>
         </fieldset>
         <label className="field">

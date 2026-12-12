@@ -52,7 +52,7 @@
   "how_we_checked": "For experts: every step the agents took",
   "evidence": "evidence",
   "check_another": "Check something else",
-  "share": "Warn someone",
+  "share": "Share this answer",
   "share_text": "I checked this message on CheckAm: {verdict}. Before you send, check it:",
   "how_sub": "Simple, and you can always see why.",
   "agent_intake": "Reads your message or screenshot, finds numbers, links and what it asks of you. Spots tricks aimed at fooling AI.",
@@ -564,5 +564,11 @@
   "lib_close": "Close",
   "lib_empty": "No script matches. Try another word, or check your message directly.",
   "lib_privacy": "Numbers, names and links were removed from the examples. A number shows as 6XX XXX XXX.",
-  "lib_small": "Some groups hold only one or two messages. They are real cases, but our data is small."
+  "lib_small": "Some groups hold only one or two messages. They are real cases, but our data is small.",
+  "qr_found": "The picture has a QR code. Its link is now in the box and will be checked. Do not open it yet.",
+  "warn_someone": "Warn someone you trust",
+  "warn_text": "Be careful if you receive something like this.",
+  "call_meter_none": "Tap what the caller asks for. The meter rises with each request.",
+  "call_meter_careful": "Careful. Do not do it during the call. Check first.",
+  "call_meter_stop": "Danger. Hang up, then call the company or person yourself on a number you already know."
 }

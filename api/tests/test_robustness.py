@@ -3,9 +3,8 @@ emoji, WhatsApp bold, extra spacing or a greeting must get the same kind of answ
 zero-width characters in its words must still be caught. New scams are mostly variants of old ones, so
 a check that survives rewrites is worth more than one more rule. Emoji numbering read as hidden characters
 (found by tracing a WhatsApp job ad) is the kind of fault this is meant to catch next time."""
-import json
 import re
-from pathlib import Path
+from functools import lru_cache
 
 import pytest
 
@@ -29,11 +28,17 @@ def run(text, sender=""):
     return agents.run_check(text, sender=sender, persist=False, echo=False).get("verdict")
 
 
+@lru_cache(maxsize=None)
+def as_written(i):
+    """The answer to the untouched message: worked out once, then compared with every way of rewriting it."""
+    return run(CASES[i]["text"], CASES[i].get("sender", ""))
+
+
 @pytest.mark.parametrize("name", TRANSFORMS)
 def test_formatting_does_not_change_the_answer(name):
     wrong = []
-    for c in CASES:
-        if not right(c["label"], run(c["text"], c.get("sender", ""))):
+    for i, c in enumerate(CASES):
+        if not right(c["label"], as_written(i)):
             continue  # a base case that is already wrong is another test's failure
         got = run(TRANSFORMS[name](c["text"]), c.get("sender", ""))
         if not right(c["label"], got):
@@ -44,8 +49,8 @@ def test_formatting_does_not_change_the_answer(name):
 @pytest.mark.parametrize("name", EVASIONS)
 def test_hiding_characters_in_a_scam_does_not_get_it_through(name):
     wrong = []
-    for c in (c for c in CASES if c["label"] == "scam"):
-        if run(c["text"], c.get("sender", "")) not in agents.__dict__.get("FLAGGED_VERDICTS", ("scam", "suspicious")):
+    for i, c in ((i, c) for i, c in enumerate(CASES) if c["label"] == "scam"):
+        if as_written(i) not in ("scam", "suspicious"):
             continue
         got = run(EVASIONS[name](c["text"]), c.get("sender", ""))
         if got not in ("scam", "suspicious"):

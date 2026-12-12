@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 from . import crowd, forensics, ids, notices, numbering, timeline, advice, claims, config, learned, ledger, privacy, store, wording
 from .adapters import linkcheck, memory, nvidia, ocr, scout, world
 from .adapters.data import data
-from .similarity import containment, cosine, is_near_copy, jaccard, norm, shingles, words
+from .similarity import containment, cosine, is_near_copy, jaccard, norm, shingles, words, stored_shingles
 from .trace import Trace, public_line, timer
 
 DB = config.ZETARIS_DB
@@ -358,6 +358,16 @@ def scam_name(code: str, lang: str = "en") -> str:
     return SCAM_NAMES.get(code, (code.replace("_", " "),) * 2)[lang == "fr"]
 
 
+def _de(name: str) -> str:
+    """French 'from' joined to what follows: du gouvernement, des impôts, d'Orange, de MTN, de la banque."""
+    low = name.lower()
+    if low.startswith("le "):
+        return "du " + name[3:]
+    if low.startswith("les "):
+        return "des " + name[4:]
+    return ("d'" if low[:1] in "aeiouéèêh" else "de ") + name
+
+
 def _times(n: int, lang: str = "en") -> str:
     if lang == "fr":
         return "une fois" if n == 1 else f"{n} fois"
@@ -398,6 +408,7 @@ class Case:
     channel: str = "text"
     language: str = "en"
     check_id: str = ""
+    case_id: str = ""  # the first check of this case; its own id unless it is a follow-up
     findings: list = field(default_factory=list)
     tools_run: list = field(default_factory=list)
     rounds: int = 0
@@ -746,7 +757,7 @@ def _tool_number_history(case: Case, trace: Trace) -> list[Finding]:
             continue
         reps = data().sql(f"SELECT id, scam_types, region, amount_lost_fcfa, submitted_month FROM {DB}.reports WHERE (array_contains(phone_ids, {_q(code)}) OR sender_phone_id = {_q(code)}){_not_held(case)}", trace, why=f"reports naming {code}")
         alr = data().sql(f"SELECT id, title, source, date_published FROM {DB}.public_alerts WHERE array_contains(phone_ids, {_q(code)}){_not_held(case)}", trace, why=f"alerts naming {code}")
-        prior = [] if case.holdout else [p for p in store.checks_with_number(code, exclude=case.check_id) if p.get("verdict") in ("scam", "suspicious")]
+        prior = [] if case.holdout else [p for p in store.checks_with_number(code, exclude=case.case_id) if p.get("verdict") in ("scam", "suspicious")]
         # the same message checked again is not new evidence: count different messages, never this one
         seen_texts, mine = set(), " ".join(privacy.mask(case.facts["text"]).lower().split())
         distinct = []
@@ -787,7 +798,7 @@ def _tool_link_history(case: Case, trace: Trace) -> list[Finding]:
         if reps or alr:  # a reported link is evidence whoever sends it
             ev = [{"table": "reports", "id": r["id"]} for r in reps] + [{"table": "public_alerts", "id": a["id"], "detail": a["title"]} for a in alr]
             when = timeline.Timeline.of([r.get("submitted_month") for r in reps], [a.get("date_published") for a in alr],
-                                        [] if case.holdout else [c["created"] for c in store.checks_with_link(host, exclude=case.check_id) if c.get("verdict") in ("scam", "suspicious")]).sentence(case.language)
+                                        [] if case.holdout else [c["created"] for c in store.checks_with_link(host, exclude=case.case_id) if c.get("verdict") in ("scam", "suspicious")]).sentence(case.language)
             out.append(Finding(_fid(), "link_history", L(case, f"The link {host} has already been reported in {len(reps) + len(alr)} scam(s)" + (f" ({when})" if when else ""),
                                                         f"Le lien {host} a déjà été signalé dans {len(reps) + len(alr)} arnaque(s)" + (f" ({when})" if when else "")), "scam", "strong", ev,
                                verify={"kind": "link", "host": host, "count": len(reps) + len(alr)}))
@@ -809,7 +820,8 @@ def _tool_link_history(case: Case, trace: Trace) -> list[Finding]:
             # open it, promises, threatens, asks. A class group link or a video a friend shares is just a link
             if age is not None and age > 730:
                 case.facts.setdefault("old_sites", []).append(host)
-            calm = (sender_ok and ("click_link" not in case.facts["asks"] and not case.facts.get("promise") or host in SHORTENERS)) or established \
+            # whatsapp.com is WhatsApp's own site (channels): the address itself says nothing against the message
+            calm = host == "whatsapp.com" or (sender_ok and ("click_link" not in case.facts["asks"] and not case.facts.get("promise") or host in SHORTENERS)) or established \
                 or not harm_path(case.facts) or plain_old_link(case.facts)
             heard = None if calm else _crowd_finding(case, "link", host, f"The link {host}", f"Le lien {host}", trace)
             out.append(heard or Finding(_fid(), "link_history", L(case, f"The link {host} is not an operator website, and nobody has reported it yet", f"Le lien {host} n'est pas un site d'opérateur, et personne ne l'a encore signalé"),
@@ -874,7 +886,7 @@ def _vet_site(case: Case, host: str, age: int | None, established: bool) -> list
         if pushed:
             f.setdefault("wrong_site", []).append(host)
         out.append(Finding(_fid(), "link_check", L(case, f"It claims to come from {claim[0]}, but the link goes to {host}, which is not one of their sites (theirs end in {claim[1][0]})",
-                             f"Il prétend venir de {linkcheck.claimed(f['text'], 'fr')[0]}, mais le lien mène à {host}, qui n'est pas l'un de leurs sites (les leurs finissent par {claim[1][0]})"),
+                             f"Il prétend venir {_de(linkcheck.claimed(f['text'], 'fr')[0])}, mais le lien mène à {host}, qui n'est pas l'un de leurs sites (les leurs finissent par {claim[1][0]})"),
                            "scam" if pushed else "context", "strong" if pushed else "weak", [{"table": "message", "id": host, "detail": f"{claim[0]}: {', '.join(claim[1][:3])}"}]))
     for strength, en, fr in linkcheck.shape(host):
         if strength == "strong" and pushed:
@@ -913,7 +925,7 @@ def _tool_similar_scams(case: Case, trace: Trace) -> list[Finding]:
         vec = v[0] if v else None
     scored = []
     for r in rows:
-        s = shingles(r["text"])
+        s = stored_shingles(r["text"])
         lex = max(jaccard(mine, s), 0.8 * containment(mine, s))
         sem = cosine(vec, _cache["scam_vecs"][r["id"]]) if vec and r["id"] in _cache.get("scam_vecs", {}) else 0.0
         scored.append((max(lex, sem), lex, sem, r))
@@ -980,10 +992,10 @@ def _tool_genuine_twin(case: Case, trace: Trace) -> list[Finding]:
         own = [r for r in rows if str(r["operator"]).lower() in declared]
         if own:
             rows = own
-    best = max(rows, key=lambda r: jaccard(mine, shingles(r["message_text"])), default=None)
+    best = max(rows, key=lambda r: jaccard(mine, stored_shingles(r["message_text"])), default=None)
     if not best:
         return []
-    score = jaccard(mine, shingles(best["message_text"]))
+    score = jaccard(mine, stored_shingles(best["message_text"]))
     if declared and str(best["operator"]).lower() not in declared:
         who = "/".join(sorted(declared)).upper()
         return [Finding(_fid(), "genuine_twin", L(case, f"It shares wording with a real {str(best['operator']).upper()} message, but it says it comes from {who}, so it is not matched as one",
@@ -1065,8 +1077,8 @@ def _worked_examples(case: Case, trace: Trace, k: int = 3) -> str:
     pool = [r for r in _cache["labelled"] if r["id"] not in case.holdout and norm(r["text"]) != held and r["text"]]
     lines = []
     for label, name in (("scam", "SCAM"), ("not_scam", "GENUINE")):
-        ranked = sorted((r for r in pool if r["label"] == label), key=lambda r: -jaccard(mine, shingles(r["text"])))[:k]
-        lines += [f"[{name}] {r['text'][:280]}" for r in ranked if jaccard(mine, shingles(r["text"])) > 0.03]
+        ranked = sorted((r for r in pool if r["label"] == label), key=lambda r: -jaccard(mine, stored_shingles(r["text"])))[:k]
+        lines += [f"[{name}] {r['text'][:280]}" for r in ranked if jaccard(mine, stored_shingles(r["text"])) > 0.03]
     return "\n".join(lines) or "(none close enough)"
 
 
@@ -1170,19 +1182,19 @@ def _tool_scam_type_stats(case: Case, trace: Trace) -> list[Finding]:
 
 def _tool_campaign(case: Case, trace: Trace) -> list[Finding]:
     f = case.facts
-    obs = {"externalId": case.check_id, "kind": "check", "at": store.now(), "text": privacy.mask(f["text"]),
+    obs = {"externalId": case.case_id, "kind": "check", "at": store.now(), "text": privacy.mask(f["text"]),
            "source": {"kind": world.CHECKS, "at": store.now(), "runId": case.run_id},
            "entities": [{"type": "number", "name": n["code"]} for n in f["numbers"] if n["code"]] +
                        [{"type": "link", "name": h} for h in f["links"]] +
                        [{"type": "scam_type", "name": t} for t in f.get("scam_types", [])]}
     if world.ingest([obs], trace) is None:
         return []
-    ctx = world.context(case.check_id, trace=trace) or {}
+    ctx = world.context(case.case_id, trace=trace) or {}
     camp = ctx.get("campaign")
     if not camp:
         return [Finding(_fid(), "campaign", L(case, "It is not linked to a known scam wave yet; fraud analysts can now see it", "Il n'est lié à aucune vague d'arnaques connue pour l'instant ; les analystes peuvent maintenant le voir"), "context", "weak")]
     case.campaign = camp
-    others = [m for m in camp["members"] if not m.endswith(case.check_id)]
+    others = [m for m in camp["members"] if not m.endswith(case.case_id)]
     why = sorted({l["why"] for l in camp["links"]})[:4]
     kinds = camp.get("kinds", {})
     if not (kinds.get("report") or kinds.get("alert")):
@@ -1993,8 +2005,8 @@ def report(case: Case, verdict: str, confidence: float, trace: Trace) -> dict:
     p = case.facts.get("learned_probability")
     if verdict == "suspicious" and not why and p is not None:
         # the learned weights raised it: say so, with their number, and that nothing in it proves it yet
-        why.append({"text": L(case, f"Nothing in it proves a scam yet, but messages built like this one were mostly scams in our labelled data: the weights learned from 267 checked messages put it at {round(p * 100)}%. Answer the questions below before you do anything.",
-                              f"Rien dedans ne prouve encore une arnaque, mais les messages construits comme celui-ci étaient surtout des arnaques dans nos données : les poids appris sur 267 messages vérifiés le placent à {round(p * 100)} %. Répondez aux questions ci-dessous avant de faire quoi que ce soit."),
+        why.append({"text": L(case, f"Nothing in it proves a scam yet, but it shares signs with scams we have already checked. Compared with our 267 labelled messages, the estimated chance of a scam is {round(p * 100)}%. Answer the questions below before you do anything.",
+                              f"Rien dedans ne prouve encore une arnaque, mais il partage des signes avec des arnaques que nous avons déjà vérifiées. Comparé à nos 267 messages étiquetés, le risque estimé est de {round(p * 100)} %. Répondez aux questions ci-dessous avant de faire quoi que ce soit."),
                     "weight": "weak", "evidence": [{"table": "learned_weights", "id": "probability", "detail": f"{p:.2f}"}]})
     headline = TEXT[verdict][lang]
     scheme = advice.scheme_of(case.facts["text"], case.facts.get("scam_types", []), case.facts.get("scheme", "")) if verdict in ("scam", "suspicious") else None
@@ -2139,7 +2151,8 @@ def _image_forensics(images: list[tuple[str, str]], trace: Trace) -> dict | None
 
 def run_check(text: str = "", *, image: tuple[str, str] | None = None, sender: str = "", language: str = "", run_id: str | None = None,
               holdout: tuple = (), persist: bool = True, echo: bool = True, on_line=None,
-              images: list[tuple[str, str]] | None = None, context: dict | None = None) -> dict:
+              images: list[tuple[str, str]] | None = None, context: dict | None = None, follows: str = "") -> dict:
+    """follows: the id of the check this one continues, when the person added who sent the message or answered our question."""
     images = (list(images or []) or ([image] if image else []))[:MAX_SHOTS]
     image = images[0] if images else None
     trace = Trace(run_id, echo=echo, on_line=on_line)
@@ -2150,11 +2163,13 @@ def run_check(text: str = "", *, image: tuple[str, str] | None = None, sender: s
     if hit:
         trace.log("Reporter", "cache_hit", output={"verdict": hit["verdict"], "earlier_checks": hit["cached"]}, target="Reporter",
                   why="same message, same sender, checked before; the earlier agents' answer and trace are reused")
-        store.save_check({"id": check_id, "created": store.now(), "masked_text": privacy.mask(text, store.vault_put)[:2000], "verdict": hit["verdict"],
+        # saved in the same form as a full check, sender line first, or the repeat would look like another message and be counted
+        saved = privacy.mask((sender + "\n" if sender else "") + privacy.normalize_spoken(text), store.vault_put)
+        store.save_check({"id": check_id, "created": store.now(), "masked_text": saved[:2000], "verdict": hit["verdict"],
                           "confidence": hit["confidence"], "language": hit.get("language", "en"), "numbers": [n["code"] for n in hit.get("facts", {}).get("numbers", []) if n.get("code")],
                           "links": hit.get("facts", {}).get("links", []), "scam_types": [], "campaign_id": (hit.get("campaign") or {}).get("id"),
                           "run_id": trace.run_id, "channel": "text", "operator": hit.get("operator", "other"), "carriers": hit.get("carriers", []), "amount_fcfa": hit.get("amount_fcfa"),
-                          "scheme": hit.get("scheme")})
+                          "scheme": hit.get("scheme"), **store.case_of(follows, saved)})
         return {**hit, "check_id": check_id, "run_id": trace.run_id, "trace": trace.public() + [public_line(x) for x in hit.get("trace", [])], "receipt": _receipt(check_id, hit, text)}
     edited = _image_forensics(images, trace)  # measured and logged for analysts; it never reaches the verdict
     facts = intake(text, trace, images=images, sender=sender, lang_hint=language)
@@ -2182,6 +2197,8 @@ def run_check(text: str = "", *, image: tuple[str, str] | None = None, sender: s
         return {"run_id": trace.run_id, "nothing": True, "language": facts["language"], "error": note}
     case = Case(trace.run_id, facts["text"], facts, facts["channel"], facts["language"], check_id,
                 holdout=frozenset(holdout), holdout_text=facts["text"] if holdout else "")
+    continues = store.case_of(follows, privacy.mask(facts["text"]), facts["channel"]) if persist and follows else {}
+    case.case_id = continues.get("case_id") or check_id  # a follow-up is the same event: it is never evidence against itself
     while case.rounds < config.MAX_AGENT_ROUNDS:
         tools = plan(case, trace)
         if not tools:
@@ -2195,7 +2212,7 @@ def run_check(text: str = "", *, image: tuple[str, str] | None = None, sender: s
     trace.log("Critic", "verdict_gate", output={"verdict": verdict, "score": score, "rounds": case.rounds}, confidence=confidence, target="Reporter")
     if persist and verdict == "looks_genuine" and "campaign" in case.tools_run:
         # a genuine message never seeds a campaign: re-file it as genuine (idempotent update)
-        world.ingest([{"externalId": check_id, "kind": "genuine", "at": store.now(), "text": privacy.mask(facts["text"]),
+        world.ingest([{"externalId": case.case_id, "kind": "genuine", "at": store.now(), "text": privacy.mask(facts["text"]),
                        "source": {"kind": world.CHECKS, "at": store.now(), "runId": trace.run_id}, "entities": []}], trace, agent="Reporter")
         case.campaign = None
     card = report(case, verdict, confidence, trace)
@@ -2210,7 +2227,7 @@ def run_check(text: str = "", *, image: tuple[str, str] | None = None, sender: s
                           "operator": next((b for b in facts["brands"] if b in ("mtn", "orange", "nexttel", "camtel")), "other"),
                           "carriers": numbering.carriers(facts["numbers"]),
                           "amount_fcfa": facts.get("amount_fcfa") if isinstance(facts.get("amount_fcfa"), int) and 0 < facts["amount_fcfa"] < 50_000_000 else None,
-                          "scheme": card.get("scheme")})
+                          "scheme": card.get("scheme"), **continues})
         if verdict in ("scam", "suspicious"):
             # the number a scam message tells people to call or pay is kept encrypted so a fraud team or authority can act on it
             for code, digits in privacy.raw_numbers(facts["text"]):

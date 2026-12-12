@@ -204,19 +204,25 @@ COMMANDS = [(c, en, typeset_fr(fr)) for c, en, fr in COMMANDS]
 SIGNALS = re.compile(r"(?i)https?://|www\.|\b[a-z0-9-]+\.(com|cm|net|org|me|xyz|top|online|site|link|info|app)\b|[*#]\d{2,4}|\b[26]\d{8}\b|\d[\d .,]*\s*(f|fcfa|xaf|frs?|francs?)\b|"
                      r"\b(pin|otp|code|momo|mobile money|orange money|transf|envoy|send|pay|pai|gagn|won|prize|visa|bourse|scholarship|recrut|job|emploi|loan|pr[êe]t|invest|bonus|cadeau|promo)\b")
 # Conversations are threads: a person replies to a particular answer, and only then is the reply a follow-up to that case.
-# (chat, id of one of our messages) -> (when, the message that was checked, the sender known so far)
-_threads: dict[tuple[int, int], tuple[float, str, str]] = {}
+# (chat, id of one of our messages) -> (when, the message that was checked, the sender known so far, the id of that check)
+_threads: dict[tuple[int, int], tuple[float, str, str, str]] = {}
+# chat -> (when, the same four) while our last words to them were a question: the only time an answer needs no swipe
+_asking: dict = {}
+ASKING_SECONDS = 15 * 60
 THREAD_SECONDS = 24 * 3600
 
 
-def _remember(chat_id: int, message_ids: list, held: str, sender: str) -> None:
+def _remember(chat_id: int, message_ids: list, held: str, sender: str, check_id: str = "", asked: bool = False) -> None:
     """Tie our messages about one check (the answer and its questions) to that check, so a reply to either continues it."""
     now = time.monotonic()
     for stale in [k for k, v in _threads.items() if now - v[0] > THREAD_SECONDS]:
         _threads.pop(stale, None)
     for mid in message_ids:
         if mid:
-            _threads[(chat_id, mid)] = (now, held, sender)
+            _threads[(chat_id, mid)] = (now, held, sender, check_id)
+    _asking.pop(chat_id, None)
+    if asked:
+        _asking[chat_id] = (now, held, sender, check_id)
 _prefs: dict[int, str] = {}  # chat -> language chosen with /language
 
 
@@ -552,6 +558,26 @@ def follow_up_kind(text: str, known_sender: str) -> str:
     return "chat"
 
 
+# "then he asked me...", "she said...", "it was MTN": words that point back at something both of us already know
+POINTS_BACK = re.compile(r"(?i)^\W*(?:(?:and|then|after that|but|so|because|et|puis|ensuite|apr[èe]s|mais|alors)\b\W*)?"
+                         r"(?:he|she|they|it|that (?:person|number|man|woman)|the (?:person|caller|sender|number|man|woman)|"
+                         r"il|elle|ils|elles|[çc]a|c'est|c'[ée]tait|on m'|la personne|le num[ée]ro|l'homme|la dame)\b")
+
+
+def answers_unprompted(asking: tuple | None, text: str, looks_new: bool) -> str | None:
+    """A message sent on its own, without swiping on our answer. It is a new one unless the conversation says otherwise: we asked
+    a question a moment ago, nothing was said since, and these words answer it. Returns "sender", "answer" or None."""
+    if not asking or time.monotonic() - asking[0] >= ASKING_SECONDS:
+        return None
+    kind = follow_up_kind(text, asking[2])
+    if kind == "sender":
+        # two free words could be anything ("my God"): without a swipe only a sender we can place counts as the answer
+        return kind if agents.sender_kind(text) in ("official", "personal", "contact") or text.strip().isdigit() else None
+    if kind == "answer" and (not looks_new or POINTS_BACK.match(text)):
+        return kind
+    return None
+
+
 def _progress(chat_id: int, message_id: int | None, lang: str):
     seen, last = set(), [0.0]
 
@@ -565,7 +591,7 @@ def _progress(chat_id: int, message_id: int | None, lang: str):
     return on_line
 
 
-def _check(chat_id: int, ui: str, text: str, photo_id: str | list[str], sender: str = "") -> None:
+def _check(chat_id: int, ui: str, text: str, photo_id: str | list[str], sender: str = "", follows: str = "") -> None:
     lang = ui if not text else ("fr" if agents._guess_lang(text) == "fr" else ui)
     mid = _send(chat_id, TEXT[lang]["wait"])
     _call("sendChatAction", chat_id=chat_id, action="typing")
@@ -573,7 +599,7 @@ def _check(chat_id: int, ui: str, text: str, photo_id: str | list[str], sender: 
     try:
         ids = [photo_id] if isinstance(photo_id, str) else list(photo_id)
         images = [p for p in (_photo(i) for i in ids[:agents.MAX_SHOTS] if i) if p]
-        card = agents.run_check(text, images=images, sender=sender, echo=False, on_line=_progress(chat_id, mid, lang))
+        card = agents.run_check(text, images=images, sender=sender, echo=False, on_line=_progress(chat_id, mid, lang), follows=follows)
         if "verdict" not in card:
             _edit(chat_id, mid, _e(card.get("error", TEXT[lang]["error"]), lang))
             return
@@ -586,7 +612,7 @@ def _check(chat_id: int, ui: str, text: str, photo_id: str | list[str], sender: 
             asked = ([claims.GENERAL["sender"][1 if lang_ == "fr" else 0]] if card.get("ask_sender") else []) + card.get("questions", [])
             thread.append(_send(chat_id, "\n".join([t["ask"]] + [f"❓ {_e(q, lang_)}" for q in asked[:3]] + ["", t["reply"]])))
         if text:
-            _remember(chat_id, thread, text, sender)
+            _remember(chat_id, thread, text, sender, card.get("check_id", ""), asked=len(thread) > 1)
     except Exception:
         _edit(chat_id, mid, TEXT[lang]["error"])
 
@@ -790,22 +816,26 @@ def _handle(update: dict) -> None:
     if not text and not photo_id:
         _send(chat_id, TEXT[ui]["start"], menu(ui))
         return
-    # Only a reply to one of our answers can be a follow-up, and then to that very case. A message sent on its own is never one:
-    # it is a new message to check, or conversation. A reply is judged by what it says: the sender we asked for, an answer, a new
-    # message, or conversation, which is answered as conversation and never checked as if it were the message.
+    # A reply to one of our answers continues that very case. It is judged by what it says: the sender we asked for, an answer, a new
+    # message, or conversation, which is answered as conversation and never checked as if it were the message. A message sent on its
+    # own is a new one, unless we had just asked a question and it answers it (answers_unprompted).
     replied_to = (msg.get("reply_to_message") or {}).get("message_id")
     waiting = _threads.get((chat_id, replied_to)) if replied_to else None
     if waiting and time.monotonic() - waiting[0] >= THREAD_SECONDS:
         _threads.pop((chat_id, replied_to), None)
         waiting = None
     kind = follow_up_kind(text, waiting[2]) if waiting and not photo_id and "forward_origin" not in msg else None
+    asking = _asking.pop(chat_id, None)  # whatever they send now, our question has had its turn
+    if kind is None and not replied_to and not photo_id and "forward_origin" not in msg:
+        kind = answers_unprompted(asking, text, wants_check(msg, text))
+        waiting = asking if kind else waiting
     if kind in ("sender", "answer"):
-        when, held, known = waiting
+        when, held, known, check_id = waiting
         if kind == "sender":
-            target, args = _check, (chat_id, ui, held, "", text.strip())
+            target, args = _check, (chat_id, ui, held, "", text.strip(), check_id)
         else:
             more = f"{held}\n\n{TEXT['fr' if agents._guess_lang(held) == 'fr' else ui]['more']} {text.strip()})"
-            target, args = _check, (chat_id, ui, more, "", known)
+            target, args = _check, (chat_id, ui, more, "", known, check_id)
     elif kind == "new" or (kind is None and wants_check(msg, text)):
         target, args = _check, (chat_id, ui, text, photo_id)
     else:

@@ -75,7 +75,8 @@ def db():
         if col not in have:
             c.execute(f"ALTER TABLE alerts ADD COLUMN {col} TEXT")
     have = {r[1] for r in c.execute("PRAGMA table_info(checks)")}
-    for col, kind in (("operator", "TEXT"), ("amount_fcfa", "INTEGER"), ("scheme", "TEXT"), ("carriers", "TEXT")):
+    for col, kind in (("operator", "TEXT"), ("amount_fcfa", "INTEGER"), ("scheme", "TEXT"), ("carriers", "TEXT"),
+                      ("case_id", "TEXT"), ("case_text", "TEXT"), ("superseded_by", "TEXT")):
         if col not in have:
             c.execute(f"ALTER TABLE checks ADD COLUMN {col} {kind}")
     for table, cols in (("watch", ("priority", "owner", "due")), ("reports_issued", ("issued_name", "issued_org", "scope")), ("alert_scope", ("source",))):
@@ -89,6 +90,8 @@ def db():
         WHEN lower(masked_text) LIKE '%camtel%' OR lower(masked_text) LIKE '%blue %' THEN 'camtel'
         WHEN lower(masked_text) LIKE '%mtn%' OR lower(masked_text) LIKE '%momo%' OR lower(masked_text) LIKE '%mobile money%' OR lower(masked_text) LIKE '%mobilemoney%' THEN 'mtn'
         ELSE 'other' END WHERE operator IS NULL""")
+    c.execute("DROP VIEW IF EXISTS cases")  # a view fixes its columns when it is made, so it is made again after a new column
+    c.execute(CASES)
     from . import reputation
     reputation.ensure_schema(c)
     c.commit()
@@ -105,12 +108,33 @@ def conn() -> sqlite3.Connection:
     return _conn
 
 
+# One row per thing a person asked about. A follow-up (who sent it, an answer to our question) is saved as its own row with its own
+# signed answer, and it takes the place of the answer it continues, so every figure counts the case once, with its latest verdict.
+CASES = "CREATE VIEW cases AS SELECT * FROM checks WHERE superseded_by IS NULL"
+CASE_SECONDS = 24 * 3600
+
+
+def case_of(follows: str, masked: str, channel: str = "text") -> dict:
+    """The case a follow-up continues: {"case_id", "case_text", "follows"}, or {} when it does not really continue that check.
+    The id alone is not believed, because it is in every shared link: the follow-up must repeat the message it follows."""
+    r = conn().execute("SELECT id, created, masked_text, channel, case_id, case_text, superseded_by FROM checks WHERE id = ?", (follows,)).fetchone() if follows else None
+    since = (datetime.now(timezone.utc) - timedelta(seconds=CASE_SECONDS)).isoformat(timespec="seconds")
+    if not r or r["superseded_by"] or (r["created"] or "") < since:
+        return {}
+    flat = lambda s: " ".join((s or "").split())
+    if flat(r["masked_text"]) not in flat(masked) and not (channel == r["channel"] == "screenshot"):
+        return {}
+    return {"case_id": r["case_id"] or r["id"], "case_text": r["case_text"] or r["masked_text"], "follows": r["id"]}
+
+
 def save_check(row: dict) -> None:
     with _lock:
+        if row.get("follows"):
+            conn().execute("UPDATE checks SET superseded_by = ? WHERE id = ?", (row["id"], row["follows"]))
         conn().execute(
-            "INSERT OR REPLACE INTO checks (id, created, masked_text, verdict, confidence, language, numbers, links, scam_types, campaign_id, run_id, channel, operator, amount_fcfa, scheme, carriers) "
-            "VALUES (:id,:created,:masked_text,:verdict,:confidence,:language,:numbers,:links,:scam_types,:campaign_id,:run_id,:channel,:operator,:amount_fcfa,:scheme,:carriers)",
-            {"operator": "other", "amount_fcfa": None, "scheme": None, **row, "numbers": json.dumps(row.get("numbers", [])), "links": json.dumps(row.get("links", [])),
+            "INSERT OR REPLACE INTO checks (id, created, masked_text, verdict, confidence, language, numbers, links, scam_types, campaign_id, run_id, channel, operator, amount_fcfa, scheme, carriers, case_id, case_text) "
+            "VALUES (:id,:created,:masked_text,:verdict,:confidence,:language,:numbers,:links,:scam_types,:campaign_id,:run_id,:channel,:operator,:amount_fcfa,:scheme,:carriers,:case_id,:case_text)",
+            {"operator": "other", "amount_fcfa": None, "scheme": None, "case_id": None, "case_text": None, **{k: v for k, v in row.items() if k != "follows"}, "numbers": json.dumps(row.get("numbers", [])), "links": json.dumps(row.get("links", [])),
              "scam_types": json.dumps(row.get("scam_types", [])), "carriers": json.dumps(row.get("carriers", []))})
         conn().commit()
 
@@ -121,8 +145,16 @@ def set_check_campaign(check_id: str, campaign_id: str | None) -> None:
         conn().commit()
 
 
+def flagged_texts(days: int, limit: int) -> list[dict]:
+    """The latest checks answered scam or suspicious, one row a case, as masked text."""
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+    return [dict(r) for r in conn().execute(
+        "SELECT id, created, verdict, masked_text, campaign_id, language FROM cases WHERE verdict IN ('scam', 'suspicious') AND created >= ? "
+        "AND length(masked_text) >= 30 ORDER BY created DESC LIMIT ?", (since, limit)).fetchall()]
+
+
 def checks_with_number(code: str, exclude: str | None = None) -> list[dict]:
-    rows = conn().execute("SELECT id, created, verdict, masked_text FROM checks WHERE numbers LIKE ? AND id != ?",
+    rows = conn().execute("SELECT id, created, verdict, masked_text FROM cases WHERE numbers LIKE ? AND coalesce(case_id, id) != ?",
                           (f'%"{code}"%', exclude or "")).fetchall()
     return [dict(r) for r in rows]
 
@@ -159,7 +191,7 @@ def checks_in_scope(operator: str = "", limit: int = 100) -> list[dict]:
 
 def checks_with_link(host: str, exclude: str | None = None) -> list[dict]:
     """Earlier checks that carried this link, newest data first, so a campaign can be dated and followed."""
-    rows = conn().execute("SELECT id, created, verdict, masked_text FROM checks WHERE links LIKE ? AND id != ?", (f'%"{host}"%', exclude or "")).fetchall()
+    rows = conn().execute("SELECT id, created, verdict, masked_text FROM cases WHERE links LIKE ? AND coalesce(case_id, id) != ?", (f'%"{host}"%', exclude or "")).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -182,20 +214,20 @@ def analytics(days: int = 14, operator: str = "") -> dict:
     c = conn()
     where, args = _scope_sql(operator)
     by_day = [dict(r) for r in c.execute(
-        f"SELECT substr(created,1,10) AS day, verdict, count(*) AS n FROM checks {where} GROUP BY day, verdict ORDER BY day DESC LIMIT ?", (*args, days * 4))]
+        f"SELECT substr(created,1,10) AS day, verdict, count(*) AS n FROM cases {where} GROUP BY day, verdict ORDER BY day DESC LIMIT ?", (*args, days * 4))]
     by_operator = {r[0] or "other": {"checks": r[1], "flagged": r[2]} for r in c.execute(
-        "SELECT operator, count(*), sum(CASE WHEN verdict IN ('scam','suspicious') THEN 1 ELSE 0 END) FROM checks GROUP BY operator")}
+        "SELECT operator, count(*), sum(CASE WHEN verdict IN ('scam','suspicious') THEN 1 ELSE 0 END) FROM cases GROUP BY operator")}
     if operator in OPERATORS:
         # the others' totals are not this account's to see: its own figure counts every check in its scope
-        n_all = c.execute(f"SELECT count(*), sum(CASE WHEN verdict IN ('scam','suspicious') THEN 1 ELSE 0 END) FROM checks {where}", args).fetchone()
+        n_all = c.execute(f"SELECT count(*), sum(CASE WHEN verdict IN ('scam','suspicious') THEN 1 ELSE 0 END) FROM cases {where}", args).fetchone()
         by_operator = {operator: {"checks": n_all[0] or 0, "flagged": n_all[1] or 0}}
-    kept = c.execute(f"SELECT coalesce(sum(amount_fcfa), 0) FROM checks {where} {'AND' if where else 'WHERE'} verdict IN ('scam','suspicious')", args).fetchone()[0]
+    kept = c.execute(f"SELECT coalesce(sum(amount_fcfa), 0) FROM cases {where} {'AND' if where else 'WHERE'} verdict IN ('scam','suspicious')", args).fetchone()[0]
     flagged = [{k: r[k] for k in ("id", "created", "verdict", "confidence", "operator", "amount_fcfa", "masked_text")} for r in c.execute(
-        f"SELECT * FROM checks {where} {'AND' if where else 'WHERE'} verdict IN ('scam','suspicious') ORDER BY created DESC LIMIT 8", args)]
+        f"SELECT * FROM cases {where} {'AND' if where else 'WHERE'} verdict IN ('scam','suspicious') ORDER BY created DESC LIMIT 8", args)]
     numbers: dict[str, int] = {}
     types: dict[str, int] = {}
     channels: dict[str, int] = {}
-    for r in c.execute(f"SELECT numbers, scam_types, channel, verdict FROM checks {where}", args):
+    for r in c.execute(f"SELECT numbers, scam_types, channel, verdict FROM cases {where}", args):
         if r["verdict"] in ("scam", "suspicious"):
             for n in json.loads(r["numbers"] or "[]"):
                 numbers[n] = numbers.get(n, 0) + 1
@@ -203,8 +235,8 @@ def analytics(days: int = 14, operator: str = "") -> dict:
                 types[t] = types.get(t, 0) + 1
         channels[r["channel"] or "text"] = channels.get(r["channel"] or "text", 0) + 1
     top = lambda d, k=8: sorted(({"key": a, "n": b} for a, b in d.items()), key=lambda x: -x["n"])[:k]
-    total = c.execute(f"SELECT count(*) FROM checks {where}", args).fetchone()[0]
-    by = {r[0]: r[1] for r in c.execute(f"SELECT verdict, count(*) FROM checks {where} GROUP BY verdict", args)}
+    total = c.execute(f"SELECT count(*) FROM cases {where}", args).fetchone()[0]
+    by = {r[0]: r[1] for r in c.execute(f"SELECT verdict, count(*) FROM cases {where} GROUP BY verdict", args)}
     return {"by_day": by_day, "top_numbers": top(numbers), "top_types": top(types), "channels": channels, "by_operator": by_operator,
             "kept_fcfa": int(kept or 0), "flagged": flagged, "operator": operator if operator in OPERATORS else "",
             "alerts": visible_alert_count(operator), "total": total, "by_verdict": by}
@@ -314,9 +346,9 @@ def radar(days: int = 7) -> dict:
     """What scams are going round right now, from citizens' own checks. Counts only, nothing personal."""
     since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
     c = conn()
-    rows = c.execute("SELECT scheme, count(*) AS n FROM checks WHERE created >= ? AND verdict IN ('scam','suspicious') AND scheme IS NOT NULL "
+    rows = c.execute("SELECT scheme, count(*) AS n FROM cases WHERE created >= ? AND verdict IN ('scam','suspicious') AND scheme IS NOT NULL "
                      "GROUP BY scheme ORDER BY n DESC LIMIT 6", (since,)).fetchall()
-    week = c.execute("SELECT count(*), sum(CASE WHEN verdict IN ('scam','suspicious') THEN 1 ELSE 0 END) FROM checks WHERE created >= ?", (since,)).fetchone()
+    week = c.execute("SELECT count(*), sum(CASE WHEN verdict IN ('scam','suspicious') THEN 1 ELSE 0 END) FROM cases WHERE created >= ?", (since,)).fetchone()
     return {"days": days, "checks": week[0] or 0, "flagged": week[1] or 0, "top": [{"scheme": r["scheme"], "n": r["n"]} for r in rows]}
 
 
@@ -324,18 +356,18 @@ def check_stats(operator: str = "") -> dict:
     c = conn()
     if operator in OPERATORS:
         sql, args = _scope_sql(operator)
-        by = {r[0]: r[1] for r in c.execute(f"SELECT verdict, count(*) FROM checks {sql} GROUP BY verdict", args)}
+        by = {r[0]: r[1] for r in c.execute(f"SELECT verdict, count(*) FROM cases {sql} GROUP BY verdict", args)}
         return {"total": sum(by.values()), "by_verdict": by}
-    total = c.execute("SELECT count(*) FROM checks").fetchone()[0]
-    by = {r[0]: r[1] for r in c.execute("SELECT verdict, count(*) FROM checks GROUP BY verdict")}
+    total = c.execute("SELECT count(*) FROM cases").fetchone()[0]
+    by = {r[0]: r[1] for r in c.execute("SELECT verdict, count(*) FROM cases GROUP BY verdict")}
     for verdict, n in c.execute("SELECT verdict, sum(n) FROM monthly_stats GROUP BY verdict"):  # checks already archived
         by[verdict] = by.get(verdict, 0) + (n or 0)
         total += n or 0
     # the same words sent again are counted once for the public number, so pasting one message many times cannot inflate it
-    unique = c.execute("SELECT count(DISTINCT masked_text) FROM checks").fetchone()[0] + (total - c.execute("SELECT count(*) FROM checks").fetchone()[0])
+    unique = c.execute("SELECT count(DISTINCT coalesce(case_text, masked_text)) FROM cases").fetchone()[0] + (total - c.execute("SELECT count(*) FROM cases").fetchone()[0])
     # the flagged number counts the same way, or it can exceed the number of messages checked
     archived_flagged = c.execute("SELECT sum(n) FROM monthly_stats WHERE verdict IN ('scam','suspicious')").fetchone()[0] or 0
-    unique_flagged = c.execute("SELECT count(DISTINCT masked_text) FROM checks WHERE verdict IN ('scam','suspicious')").fetchone()[0] + archived_flagged
+    unique_flagged = c.execute("SELECT count(DISTINCT coalesce(case_text, masked_text)) FROM cases WHERE verdict IN ('scam','suspicious')").fetchone()[0] + archived_flagged
     return {"total": total, "unique": unique, "unique_flagged": unique_flagged, "by_verdict": by}
 
 
@@ -522,6 +554,13 @@ DATASET_FIELDS = ["date", "who", "source", "link", "text", "language", "label", 
 _DATASET_LABEL = {"scam": "scam", "genuine": "genuine", "not_sure": "unsure"}
 
 
+def _written_in(text: str | None, answered_in: str | None) -> str:
+    """The language of the message itself. The check stores the language of the answer, which is the one the site was set to."""
+    from . import textlang
+    found = textlang.detect(text)
+    return (answered_in or "") if found == "unknown" else found
+
+
 def contribution_records() -> list[dict]:
     """Contributed checks as rows for the dataset curation step. The text is the stored masked text and nothing else. The person's
     own label is the label; CheckAm's answer and the check number go in notes, which the curation step does not publish."""
@@ -534,7 +573,7 @@ def contribution_records() -> list[dict]:
             continue
         note = f"check {r['check_id']}; CheckAm said {r['verdict'] or 'nothing'}" + (f"; kind {r['scheme']}" if r["scheme"] else "") + (f"; channel {r['channel']}" if r["channel"] else "")
         out.append({"date": (r["created"] or "")[:10], "who": "", "source": "checkam_contribution", "link": "", "text": r["masked_text"],
-                    "language": r["language"] or "", "label": _DATASET_LABEL.get(r["label"], "unsure"), "organisation_or_scam_type": "", "notes": note})
+                    "language": _written_in(r["masked_text"], r["language"]), "label": _DATASET_LABEL.get(r["label"], "unsure"), "organisation_or_scam_type": "", "notes": note})
     return out
 
 
@@ -566,7 +605,7 @@ def dataset_records() -> list[dict]:
         if r["scheme"]:
             note += f"; kind {r['scheme']}"
         out.append({"date": (r["at"] or "")[:10], "who": "", "source": "checkam_analyst", "link": "", "text": r["masked_text"] or "",
-                    "language": r["language"] or "", "label": _DECISION_LABEL.get(r["verdict"], "unsure"), "organisation_or_scam_type": "", "notes": note})
+                    "language": _written_in(r["masked_text"], r["language"]), "label": _DECISION_LABEL.get(r["verdict"], "unsure"), "organisation_or_scam_type": "", "notes": note})
         seen.add(r["check_id"])
     out += [x for x in contribution_records() if x["notes"].split(";")[0].removeprefix("check ") not in seen]
     return [x for x in out if x["text"]]
@@ -712,6 +751,8 @@ def add_monthly(rows: list[dict]) -> None:
     """Anonymous counts by month, kind of scam and verdict: kept for good, so totals and trends survive the archive."""
     with _lock:
         for r in rows:
+            if r.get("superseded_by"):
+                continue  # its follow-up is the one that counts
             conn().execute("INSERT INTO monthly_stats VALUES (?,?,?,1) ON CONFLICT(month, scheme, verdict) DO UPDATE SET n = monthly_stats.n + 1",
                            ((r.get("created") or "")[:7], r.get("scheme") or "unknown", r.get("verdict") or "unknown"))
         conn().commit()
@@ -721,6 +762,7 @@ def delete_check(check_id: str) -> dict:
     """Remove one saved check and what hangs off it (its signed-answer record, review flags). Answers are cached by
     message, not by check, so the cache is cleared too."""
     with _lock:
+        conn().execute("UPDATE checks SET superseded_by = NULL WHERE superseded_by = ?", (check_id,))  # the answer before it counts again
         out = {
             "checks": conn().execute("DELETE FROM checks WHERE id = ?", (check_id,)).rowcount,
             "receipts": conn().execute("DELETE FROM receipts WHERE id = ?", (check_id,)).rowcount,

@@ -172,7 +172,8 @@ def who(wa_id: str) -> str:
 
 _seen: dict[str, float] = {}
 _seen_lock = threading.Lock()
-_threads: dict[tuple[str, str], tuple[float, str, str]] = {}  # (person, id of one of our messages) -> (when, the message checked, sender so far)
+_threads: dict[tuple[str, str], tuple[float, str, str, str]] = {}  # (person, id of one of our messages) -> (when, the message checked, sender so far, check id)
+_asking: dict[str, tuple[float, str, str, str]] = {}  # person -> the same four, while our last words to them were a question
 
 
 def first_time(message_id: str) -> bool:
@@ -190,13 +191,16 @@ def first_time(message_id: str) -> bool:
     return True
 
 
-def _remember(person: str, message_ids: list, held: str, sender: str) -> None:
+def _remember(person: str, message_ids: list, held: str, sender: str, check_id: str = "", asked: bool = False) -> None:
     now = time.monotonic()
     for stale in [k for k, v in _threads.items() if now - v[0] > THREAD_SECONDS]:
         _threads.pop(stale, None)
     for mid in message_ids:
         if mid:
-            _threads[(person, mid)] = (now, held, sender)
+            _threads[(person, mid)] = (now, held, sender, check_id)
+    _asking.pop(person, None)
+    if asked:
+        _asking[person] = (now, held, sender, check_id)
 
 
 # --------------------------------------------------------------------------------------------------------- the checks
@@ -204,7 +208,7 @@ def _send(pid: str, to: str, text: str) -> str | None:
     return client.send(pid, to, text)
 
 
-def _check(pid: str, to: str, person: str, ui: str, text: str, media_ids: list[str], sender: str = "") -> None:
+def _check(pid: str, to: str, person: str, ui: str, text: str, media_ids: list[str], sender: str = "", follows: str = "") -> None:
     lang = ui if not text else ("fr" if agents._guess_lang(text) == "fr" else ui)
     _send(pid, to, TEXT[lang]["wait"])
     started = time.monotonic()
@@ -213,7 +217,7 @@ def _check(pid: str, to: str, person: str, ui: str, text: str, media_ids: list[s
         if media_ids and not images and not text:
             _send(pid, to, TEXT[lang]["error"])
             return
-        card = agents.run_check(text, images=images, sender=sender, echo=False)
+        card = agents.run_check(text, images=images, sender=sender, echo=False, follows=follows)
         if "verdict" not in card:
             _send(pid, to, _clean(card.get("error", TEXT[lang]["error"])))
             return
@@ -223,7 +227,7 @@ def _check(pid: str, to: str, person: str, ui: str, text: str, media_ids: list[s
             asked = ([claims.GENERAL["sender"][1 if lang_ == "fr" else 0]] if card.get("ask_sender") else []) + card.get("questions", [])
             thread.append(_send(pid, to, "\n".join([TEXT[lang_]["ask"]] + [f"❓ {_clean(q)}" for q in asked[:3]] + ["", TEXT[lang_]["reply"]])))
         if text:
-            _remember(person, thread, text, sender)
+            _remember(person, thread, text, sender, card.get("check_id", ""), asked=len(thread) > 1)
     except Exception:
         traceback.print_exc()
         _send(pid, to, TEXT[lang]["error"])
@@ -296,14 +300,19 @@ def _on_message(pid: str, msg: dict) -> None:
         waiting = None
     forwarded = bool((msg.get("context") or {}).get("forwarded") or (msg.get("context") or {}).get("frequently_forwarded"))
     follow = telegram.follow_up_kind(text, waiting[2]) if waiting and not media and not forwarded else None
+    new = telegram.wants_check({"photo": True} if media else ({"forward_origin": True} if forwarded else {}), text) if follow is None else False
+    asking = _asking.pop(person, None)  # whatever they send now, our question has had its turn
+    if follow is None and not replied_to and not media and not forwarded:
+        follow = telegram.answers_unprompted(asking, text, new)
+        waiting = asking if follow else waiting
     if follow in ("sender", "answer"):
-        _, held, known = waiting
+        _, held, known, check_id = waiting
         if follow == "sender":
-            args = (pid, to, person, ui, held, [], text)
+            args = (pid, to, person, ui, held, [], text, check_id)
         else:
             more = f"{held}\n\n{telegram.TEXT['fr' if agents._guess_lang(held) == 'fr' else ui]['more']} {text})"
-            args = (pid, to, person, ui, more, [], known)
-    elif follow == "new" or (follow is None and telegram.wants_check({"photo": True} if media else ({"forward_origin": True} if forwarded else {}), text)):
+            args = (pid, to, person, ui, more, [], known, check_id)
+    elif follow == "new" or new:
         args = (pid, to, person, ui, text, media, "")
     else:
         ok, _ = security.allowed(f"wachat:{person}", "default")
