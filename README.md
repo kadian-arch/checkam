@@ -114,14 +114,16 @@ CI runs all three on every push and pull request.
 ## Evaluation
 "Flagged" means scam or suspicious. Precision is the share of flagged messages that are scams; recall is the share of scams that are flagged.
 
-**The system as it is today** (6 December 2026), on the 267 labelled messages of the Stop Arnaque 237 data (87 scams, 180 genuine). Each message is checked with its own record and every near copy of it hidden from every tool, once with the sender name and once as text only.
+**The system as it is today** (8 December 2026), on the 267 labelled messages of the Stop Arnaque 237 data (87 scams, 180 genuine). Each message is checked with its own record and every near copy of it hidden from every tool, once with the sender name and once as text only.
 
 | Setting | Precision | Recall | Genuine flagged | "Can't tell" |
 |---|---|---|---|---|
-| Rules only, sender name given | 1.00 (82 of 82) | 0.94 (82 of 87) | 0 of 180 | 25 |
-| Rules only, text only | 0.83 (81 of 98) | 0.93 (81 of 87) | 17 of 180 | 113 |
-| Rules and hosted model, sender name given (before the sender change below) | 0.97 (87 of 90) | 1.00 (87 of 87) | 3 of 180 | 6 |
-| Rules and hosted model, text only (before the sender change below) | 0.69 (86 of 125) | 0.99 (86 of 87) | 39 of 180 | 17 |
+| Rules only, sender name given | 1.00 (84 of 84) | 0.97 (84 of 87) | 0 of 180 | 17 |
+| Rules only, text only | 0.85 (83 of 98) | 0.95 (83 of 87) | 15 of 180 | 106 |
+| Rules and hosted model, sender name given | 1.00 (87 of 87) | 1.00 (87 of 87) | 0 of 180 | 7 |
+| Rules and hosted model, text only | 0.87 (86 of 99) | 0.99 (86 of 87) | 13 of 180 | 38 |
+
+No genuine message in any row was called "scam": every genuine message flagged was answered "be careful". In the model run on text only, 10 of the 13 are real Mobile Money notices of money received, which use the same words as the fakes and are told apart only by the sender or the balance. The one scam missed on text only is a victim's own transfer receipt, which proves a loss but carries no scam wording.
 
 Read these with four facts beside them:
 - We built the rules by studying mistakes on these same messages, so every row is optimistic for messages CheckAm has never seen.
@@ -133,7 +135,7 @@ Read these with four facts beside them:
 
 - Sets re-run on every change: the 267 messages above, a red team of 65 messages and a Pidgin, spoken and elder set of 31 (5 of them written by an outside contributor).
 - The next independent figure will come from a new set of messages collected from outside the team and frozen before anyone studies it. It will be published whatever it is, text only first.
-- Every verdict and reason of every run is kept in `evals/` (`results-hinge2-rules-sender-all.json`, `results-hinge2-rules-nosender-all.json`, `results-nc-model-sender-all.json`, `results-nc-model-nosender-all.json`).
+- Every verdict and reason of every run is kept in `evals/` (`results-rcpt-rules--with-sender-all.json`, `results-rcpt-rules-all.json`, `results-model-final2-sender-all.json`, `results-model-final2-nosender-all.json`).
 
 ## When something fails
 | Failure | What happens |
