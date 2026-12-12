@@ -1271,6 +1271,26 @@ def get_trace(run_id: str, authorization: str = Header(default="")):
     return {"run_id": run_id, "lines": lines}
 
 
+LEGAL_PARTS = {"privacy": 7, "terms": 9}   # sections per page, the same count the site's own components show
+I18N = config.ROOT / "web" / "src" / "i18n"
+
+def legal_html(name: str, lang: str) -> str:
+    """The policy text itself, from the site's own strings, so a reader without JavaScript sees the same words the app shows."""
+    import html as _html
+    words = json.loads((I18N / f"{lang}.json").read_text(encoding="utf-8"))
+    r = _retention_words()
+    vals = {"keep": r["keep_months"], "archive": r["archive_months"], "years": round(r["archive_months"] / 12)}
+    fill = lambda s: re.sub(r"\{(\w+)\}", lambda m: str(vals.get(m.group(1), "")), s)
+    esc = lambda s: _html.escape(s, quote=False)
+    parts = []
+    for n in range(1, LEGAL_PARTS[name] + 1):
+        key = "privacy_p4_none" if name == "privacy" and n == 4 and not r["archive_months"] else f"{name}_p{n}"
+        parts.append(f"<h2>{esc(words[f'{name}_h{n}'])}</h2><p>{esc(fill(words[key]))}</p>")
+    return (f'<main style="max-width:40rem;margin:0 auto;padding:24px;font-family:system-ui,sans-serif">'
+            f"<h1>{esc(words[f'{name}_title'])}</h1><p>{esc(words[f'{name}_intro'])}</p>{''.join(parts)}"
+            f'<p><a href="/">{esc(words["privacy_back"])}</a></p></main>')
+
+
 WEB = config.ROOT / "web" / "dist"
 if WEB.exists():
     app.mount("/assets", StaticFiles(directory=WEB / "assets"), name="assets")
@@ -1307,9 +1327,21 @@ if WEB.exists():
         return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 
     # the pages of the public site; any other path still opens the app but answers 404 to a search engine
-    PUBLIC_PAGES = ("", "privacy", "pay", "call", "paid", "library")
+    PUBLIC_PAGES = ("", "privacy", "terms", "pay", "call", "paid", "library")
+    def _legal_page(name: str, request: Request):
+        """Privacy and terms arrive with their text in the HTML. Meta's app review, search engines and link previews
+        read the page without running JavaScript, and an empty app shell is not a readable policy."""
+        lang = "fr" if request.headers.get("accept-language", "").lower().startswith("fr") else "en"
+        page = (WEB / "index.html").read_text(encoding="utf-8")
+        page = re.sub(r'<div id="root">.*?</main>\s*</div>', lambda m: f'<div id="root">{legal_html(name, lang)}</div>', page, count=1, flags=re.S)
+        if lang == "fr":
+            page = page.replace('<html lang="en">', '<html lang="fr">', 1)
+        title = json.loads((I18N / f"{lang}.json").read_text(encoding="utf-8"))[f"{name}_title"]
+        page = re.sub(r"<title>.*?</title>", lambda m: f"<title>{title} · CheckAm</title>", page, count=1, flags=re.S)
+        return HTMLResponse(page)
 
-    @app.get("/{path:path}")
+    # HEAD as well as GET: link checkers (Meta's app review among them) ask HEAD first and read 405 as a broken URL
+    @app.api_route("/{path:path}", methods=["GET", "HEAD"])
     def spa(path: str, request: Request):
         if path in ("docs", "redoc", "openapi.json") and not _docs:
             raise HTTPException(404, "Not found")
@@ -1328,4 +1360,6 @@ if WEB.exists():
             return FileResponse(WEB / "index.html", headers={"X-Robots-Tag": "noindex"})
         if path.rstrip("/") not in PUBLIC_PAGES:
             return FileResponse(WEB / "index.html", status_code=404)   # the app still opens, but a search engine is told the page does not exist
+        if path.rstrip("/") in LEGAL_PARTS:
+            return _legal_page(path.rstrip("/"), request)
         return FileResponse(WEB / "index.html")
