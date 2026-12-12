@@ -75,7 +75,7 @@
   },
   {
    "kind": "para",
-   "text": "Version 2.6   |   12 December 2026",
+   "text": "Version 2.7   |   12 December 2026",
    "fmt": {
     "spacing": {
      "after": "360"
@@ -363,7 +363,7 @@
     ],
     [
      [
-      "Checking pasted text, links, phone numbers, screenshots and dictated speech or a described call, from any channel, for any kind of fraud",
+      "Checking pasted text, links, phone numbers, screenshots, QR codes, voice notes, speech or a described call, from any channel, for any kind of fraud",
       "Messages in English, French, Pidgin English and mixtures of them (Pidgin is understood, not a display language)",
       "A verdict with evidence, advice and a signed record of the answer",
       "A web app, a Telegram bot, a REST interface and a merchant and fintech risk interface",
@@ -373,7 +373,7 @@
       "The open dataset the system is built on"
      ],
      [
-      "Analysing audio recordings or live calls (a person describes a call, or dictates it in the browser, and that text is checked)",
+      "Judging a voice by its sound, or listening to a live call (a voice note is written down and its words are checked; a person describes a call)",
       "Recovering money that was lost",
       "Legal advice",
       "Watching a phone in real time and blocking messages, calls, apps or sites (the on-device agent in section 12.2 is planned, not built)",
@@ -412,9 +412,9 @@
   {
    "kind": "table",
    "widths": [
+    1000,
     2000,
-    4400,
-    2626
+    6026
    ],
    "cell_size": 10.5,
    "rows": [
@@ -541,6 +541,17 @@
      ],
      [
       "A follow-up to an answer is the same case and is never counted as another check; QR codes in a picture are read on the phone; a live meter on the call page; a first draft of the analyst's note; flagged checks close in meaning shown together; Terms of Service; a scorer for messages nobody has studied"
+     ]
+    ],
+    [
+     [
+      "2.7"
+     ],
+     [
+      "12 December 2026"
+     ],
+     [
+      "Voice notes are heard on the server and checked, on the site, Telegram and WhatsApp; speaking works the same on every browser; QR codes are read on the server, so no phone is left out; iPhone photos are accepted; site age is also read from the older registry service, which .cm sites answer; a link to somebody else's long-standing site is no longer read as a pretence; a password set on the host is applied once and never undoes a change made in the app; the page behind a link is opened and examined, and the organisation that made a Microsoft form is identified"
      ]
     ]
    ]
@@ -1140,7 +1151,7 @@
       "FR-2"
      ],
      [
-      "The system shall accept up to six screenshots (PNG, JPEG, GIF or WEBP, up to 6 MB each), accepted by their first bytes and not their file names, and read them in order as one conversation."
+      "The system shall accept up to six screenshots (PNG, JPEG, GIF, WEBP, HEIC, AVIF, BMP or TIFF, up to 6 MB each), accepted by their first bytes and not their file names, and read them in order as one conversation."
      ],
      [
       "test_screenshots, test_security"
@@ -1184,10 +1195,10 @@
       "FR-39"
      ],
      [
-      "The system shall accept speech dictated in the browser (English, French or Pidgin, the last heard as the closest English the phone offers) as text and mark it as dictated, so that mistakes from speech recognition are never held against the message."
+      "The system shall accept a voice note (sent or forwarded to the bot, or added as a file on the site) and speech recorded in the browser, write down the words, show them, and check them as dictated text, so that mistakes from speech recognition are never held against the message. The recording shall not be kept."
      ],
      [
-      "test_voice_tolerance; manual"
+      "test_voice_notes, test_voice_tolerance"
      ]
     ],
     [
@@ -1195,10 +1206,10 @@
       "FR-49"
      ],
      [
-      "When dictation cannot start, the person shall be told why and how to fix it for their kind of phone (microphone blocked, page opened inside another app, speech service unavailable), with a way to try again."
+      "When sound cannot be used, the person shall be told why (microphone blocked, page opened inside another app, silent, too long, not a sound file, or service busy) and how to continue, and no verdict shall be given on words that were not heard."
      ],
      [
-      "manual"
+      "test_voice_notes; manual"
      ]
     ],
     [
@@ -1382,10 +1393,10 @@
       "FR-70"
      ],
      [
-      "When a picture holds a QR code and the browser can read it, the web address in it shall be put in the message box to be checked, and shall never be opened. Other content, such as a Wi-Fi password, shall be ignored."
+      "When a picture holds a QR code, on any phone and in any channel, the web address or dial code in it shall be checked with the message, and named in the answer. Other content, such as a Wi-Fi password, shall be ignored."
      ],
      [
-      "npm run test:call"
+      "test_pictures_and_qr"
      ]
     ],
     [
@@ -2110,6 +2121,39 @@
      [
       "test_same_story"
      ]
+    ],
+    [
+     [
+      "FR-73"
+     ],
+     [
+      "A password set in the host's settings shall be applied once, to a new account or when that setting changes. A password changed in the app shall survive every restart, and a host password that is too short shall be reported in Administration."
+     ],
+     [
+      "test_host_accounts"
+     ]
+    ],
+    [
+     [
+      "FR-74"
+     ],
+     [
+      "The system shall open the page behind a link and report where it ends and whether it asks for a secret code, a password or a payment to a private number, or downloads an app. It shall reach public addresses only, limit redirects, time and size, send no cookie, type nothing, and leave unopened an address that could act for the reader. A page that asks for nothing shall never count as proof that a message is genuine."
+     ],
+     [
+      "test_link_open"
+     ]
+    ],
+    [
+     [
+      "FR-75"
+     ],
+     [
+      "When a message speaks for an organisation and links to a Microsoft form, the system shall compare the organisation that made the form with the one that holds the organisation's domains, as published by Microsoft. A form whose maker cannot be established shall stay a warning, not a proof."
+     ],
+     [
+      "test_link_open"
+     ]
     ]
    ]
   },
@@ -2331,7 +2375,7 @@
       "Usability"
      ],
      [
-      "Works from 320 px screens, installable, light and dark, English and French, with dictation by voice."
+      "Works from 320 px screens, installable, light and dark, English and French, with voice."
      ],
      [
       "Manual"
@@ -2813,7 +2857,7 @@
       "Site age"
      ],
      [
-      "Public domain registry (RDAP)"
+      "Public domain registry (RDAP, and WHOIS for endings such as .cm)"
      ],
      [
       "Skipped if unreachable"
@@ -2835,10 +2879,10 @@
       "Speech"
      ],
      [
-      "Browser speech recognition (English, French)"
+      "Whisper large v3, hosted by NVIDIA, or any service with the same kind of route"
      ],
      [
-      "Dictation only; no audio leaves the phone except to the browser's own service"
+      "The person is told the service is busy and can type; nothing is judged"
      ]
     ],
     [
@@ -2869,7 +2913,7 @@
   },
   {
    "kind": "para",
-   "text": "One container runs the API, the three engines and the built web app. A persistent disk holds the stores, the traces, the campaign graph and the analyst memory. All settings come from environment variables (Appendix B). The only outbound calls are to the model provider, the domain registry and the Telegram interface, and to Redis and PostgreSQL when they are configured.",
+   "text": "One container runs the API, the three engines and the built web app. A persistent disk holds the stores, the traces, the campaign graph and the analyst memory. All settings come from environment variables (Appendix B). The only outbound calls are to the model provider, the domain registry, the page behind a link under examination, Microsoft's public directory (for the owner of a form), and the Telegram and WhatsApp interfaces, and to Redis and PostgreSQL when they are configured.",
    "fmt": {
     "spacing": {
      "after": "140"
@@ -2985,7 +3029,7 @@
       "Screenshots and speech"
      ],
      [
-      "Vision model, Tesseract OCR, browser dictation"
+      "Vision model, Tesseract OCR, Whisper large v3"
      ],
      [
       "OCR service and SIS speech recognition (also for voice notes)"
@@ -3337,7 +3381,7 @@
       "Shortened link"
      ],
      [
-      "From an operator or registered sender it is neutral, because the destination is unknown and unknown is not wrong."
+      "It is judged on the site it ends on. When the destination cannot be read, it is neutral from an operator or registered sender, because unknown is not wrong."
      ]
     ],
     [
@@ -4990,10 +5034,10 @@
       "Thin messages and retellings"
      ],
      [
-      "Addressed: the reader can say where it came from, who it says it is and what it wants; speech can be dictated; \"I paid\" and \"I gave a code\" lead to the right steps."
+      "Addressed: the reader can say where it came from, who it says it is and what it wants; voice notes are heard; \"I paid\" and \"I gave a code\" lead to the right steps."
      ],
      [
-      "A server speech route for voice notes (Huawei Cloud SIS)."
+      "Huawei Cloud SIS as the speech service for the national stage."
      ]
     ],
     [
@@ -5023,7 +5067,7 @@
       "Pidgin English"
      ],
      [
-      "Understood and tested on a set of 31 messages; a person can dictate in Pidgin, which the phone hears as the closest English. Data is thin (2 of 267 labelled messages)."
+      "Understood and tested on a set of 31 messages; a Pidgin voice note is written down as the closest English, and \"you don win\" can come back as \"you don't win\", so the words are always shown first. Data is thin (2 of 267 labelled messages)."
      ],
      [
       "Pidgin programme: more Pidgin scam and genuine messages, answers written in Pidgin, speech recognition for it. Depends on the field collection."
@@ -5487,7 +5531,7 @@
       "RDAP"
      ],
      [
-      "The public protocol for looking up when a domain was registered."
+      "The public protocol for looking up when a domain was registered. WHOIS is the older one, still used by some countries."
      ]
     ],
     [
@@ -5503,7 +5547,7 @@
       "Dictation"
      ],
      [
-      "Speech turned into text by the browser, then checked like a pasted message."
+      "Speech turned into text by the speech service, then checked like a pasted message."
      ]
     ],
     [
@@ -5814,6 +5858,14 @@
     ],
     [
      [
+      "Speech"
+     ],
+     [
+      "SPEECH_API_URL, SPEECH_API_KEY, SPEECH_MODEL (optional; MODEL_API_KEY is enough)"
+     ]
+    ],
+    [
+     [
       "Engines"
      ],
      [
@@ -5833,7 +5885,7 @@
       "Service"
      ],
      [
-      "CHECKAM_PUBLIC_URL, CHECKAM_ORIGINS, CHECKAM_PROXY_HOPS, CHECKAM_DATA_DIR, CHECKAM_DB, CHECKAM_LOG_DIR, CHECKAM_SEED_ON_START, CHECKAM_LINKCHECK, MAX_AGENT_ROUNDS"
+      "CHECKAM_PUBLIC_URL, CHECKAM_ORIGINS, CHECKAM_PROXY_HOPS, CHECKAM_DATA_DIR, CHECKAM_DB, CHECKAM_LOG_DIR, CHECKAM_SEED_ON_START, CHECKAM_LINKCHECK, CHECKAM_OPEN_LINKS, MAX_AGENT_ROUNDS"
      ]
     ],
     [
@@ -5841,7 +5893,7 @@
       "Analyst sign-in"
      ],
      [
-      "CHECKAM_ADMIN_EMAIL, CHECKAM_ADMIN_PASSWORD, CHECKAM_ADMIN_2FA, CHECKAM_ADMIN_RESET_2FA (CHECKAM_JUDGE_EMAIL and CHECKAM_JUDGE_PASSWORD are still read for older set-ups)"
+      "CHECKAM_ADMIN_EMAIL, CHECKAM_ADMIN_PASSWORD, CHECKAM_ADMIN_2FA, CHECKAM_ADMIN_RESET_2FA (CHECKAM_JUDGE_EMAIL and CHECKAM_JUDGE_PASSWORD create a read-only account)"
      ]
     ],
     [
@@ -5995,7 +6047,7 @@
    "style": "List Paragraph",
    "text": [
     {
-     "t": "Telegram. Plain wording, progress by editing one message, a menu (alerts, this week, privacy, language), buttons for what the person already did and for \"right\" or \"wrong\" that always answer on screen, replies to the agents' questions told apart from conversation, and a kind answer to voice notes and stickers.",
+     "t": "Telegram. Plain wording, progress by editing one message, a menu (alerts, this week, privacy, language), buttons for what the person already did and for \"right\" or \"wrong\" that always answer on screen, replies to the agents' questions told apart from conversation, and voice notes written down and checked.",
      "b": true
     }
    ],
@@ -6071,7 +6123,7 @@
    "style": "List Paragraph",
    "text": [
     {
-     "t": "Dictation. English, French or Pidgin, the microphone requested from the tap itself, and plain steps for phones that block it or open the page inside another app.",
+     "t": "Speech. The microphone is requested from the tap itself, the recording is written down on the server in English or French without being asked which, and phones that block the microphone get plain steps or can add the voice note as a file.",
      "b": true
     }
    ],

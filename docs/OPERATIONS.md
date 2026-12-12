@@ -7,12 +7,16 @@ Notes for whoever runs the live site. Everything here is enforced by the code an
 - **Citizens** need no account.
 - **Analysts** sign in at `/analyst`. They see campaigns, checks and the review desk, and can publish alerts.
 - **The administrator** is one account whose email and password come from two secrets on the host:
-  `CHECKAM_ADMIN_EMAIL` and `CHECKAM_ADMIN_PASSWORD`. It is created or refreshed at every start. It has an extra
+  `CHECKAM_ADMIN_EMAIL` and `CHECKAM_ADMIN_PASSWORD`. It is created at the first start. It has an extra
   "Administration" tab. The server checks the role on every administrator call, not only in the screen.
 - The administrator creates and removes analyst accounts from the Administration tab (password of at least 12
   characters). The administrator account cannot be created or removed from the screen.
 
-One person, one account: an analyst's name goes in the log beside each decision, so a shared password makes the log useless. The judge account is for assessors only. Its password comes from `CHECKAM_JUDGE_PASSWORD` in the host's environment and is applied again at every start, so change it there.
+One person, one account: an analyst's name goes in the log beside each decision, so a shared password makes the log useless. The judge account is for assessors only. Change its password in Administration (People, Edit, New password).
+
+`CHECKAM_ADMIN_PASSWORD` and `CHECKAM_JUDGE_PASSWORD` on the host give these two accounts their first password. A host value is applied once: when the account is new, or when that value changes. A password changed in Administration therefore stays after a restart or a new version. A host value under 12 characters is refused, the old password keeps working, and the reason shows in the log and in Administration.
+
+Accounts are rows in the case store (the SQLite file on the host's disk, or PostgreSQL when `CHECKAM_DATABASE_URL` is set). Only a salted hash of each password is kept, so nobody can read one back.
 
 ### Two-step sign-in (administrator)
 
@@ -119,8 +123,13 @@ Meta setup (done once by the owner):
 2. WhatsApp, Configuration, Webhook: callback URL `https://checkam.me/whatsapp/webhook`, verify token the same text as `WHATSAPP_VERIFY_TOKEN`. Meta calls `GET /whatsapp/webhook` with `hub.challenge`; the service answers it only for the right token.
 3. Subscribe the webhook to the `messages` field.
 4. Set the three settings on Render and redeploy. Open `/health/channels` to see `on`.
+5. Add the business number in the Meta app (WhatsApp, Step 2. Production setup, Register your WhatsApp phone number) and verify it by SMS. Verifying is not registering: run `python api/scripts/whatsapp_number.py` in the Render shell. It lists the numbers the token can see, then with `--register` it connects the chosen one, links the account to the webhook and fills the business profile.
 
-How it treats people, the same rules as Telegram: the sender's number is used to send the reply and, as a one-way hash held only in memory, to count requests (8 checks a minute and 60 an hour for each person; chat is limited separately). It is never written to the database, a log or a trace. A message id is answered once, so Meta's repeat deliveries do nothing. Status callbacks (sent, delivered, read) and reactions are ignored. Voice notes and files get a short explanation. A reply to one of CheckAm's questions goes back to the same case. Screenshots are read and never stored.
+Meta gives each number 1,000 free service messages a month (pricing page read 12 December 2026). Without a payment method, replies stop when they are used. So one check is one message: the questions are part of the answer, and "typing" replaces a "checking" message. A voice note takes two, because the words that were heard are shown first.
+
+People who use a WhatsApp username may arrive without a number. Meta then gives an id made for this business, which the service uses to reply and to count requests, hashed like a number.
+
+How it treats people, the same rules as Telegram: the sender's number is used to send the reply and, as a one-way hash held only in memory, to count requests (8 checks a minute and 60 an hour for each person; chat is limited separately). It is never written to the database, a log or a trace. A message id is answered once, so Meta's repeat deliveries do nothing. Status callbacks (sent, delivered, read) and reactions are ignored. Voice notes are heard and checked; other files get a short explanation. A reply to one of CheckAm's questions goes back to the same case. Screenshots are read and never stored.
 
 ## Merchant and fintech risk API
 

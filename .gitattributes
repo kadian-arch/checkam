@@ -1,0 +1,2 @@
+# a shell script with Windows line endings does not start inside the Linux container
+*.sh text eol=lf

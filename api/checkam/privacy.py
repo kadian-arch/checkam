@@ -17,7 +17,7 @@ CM_PHONE = re.compile(
     re.I,
 )
 TOKEN = re.compile(r"\[PHONE:([0-9a-z]{3}-[a-z]{6}|intl-[a-z]{6})\]")
-URL = re.compile(r"(?i)\b((?:https?://|www\.)[^\s<>\"']+|(?:[a-z0-9-]+(?:\[\.\]|\.))+(?:com|cm|net|org|click|xyz|top|info|online|site|link|me|io|app|ly|gl|co|gd|cc|tk|ml|ga|cf|gq|ws|biz|live|shop|store|vip|fr|ng|ca|us|uk)\b(?:/[^\s]*)?)")
+URL = re.compile(r"(?i)\b((?:https?://|www\.)[^\s<>\"']+|(?:[a-z0-9-]+(?:\[\.\]|\.))+(?:com|cm|net|org|click|xyz|top|info|online|site|link|me|io|app|ly|gl|co|gd|cc|tk|ml|ga|cf|gq|ws|biz|live|shop|store|vip|fr|ng|ca|us|uk|gle|microsoft|gov|edu|eu|africa|cn)\b(?:/[^\s]*)?)")
 INVISIBLE = re.compile(r"[\U000E0000-\U000E007F\U000E0100-\U000E01EF\uFE00-\uFE0E\u200B\u200C\u200E\u200F\u2060-\u2064\uFEFF\u00AD]"
                        r"|(?<=\w)\u200D|(?<=\w)\uFE0F(?!\u20E3)")  # not the joiner and selector of an emoji (1\uFE0F\u20E3, family emoji)
 PIN_ASK = re.compile(r"(?i)\b(pin|code secret|mot de passe|password|otp|code de (?:confirmation|v[ée]rification)|\*126\*|#150)\b")
@@ -143,6 +143,19 @@ AMOUNT_THEN_SENTENCE = re.compile(r"(?:\d[\d,]*(?:[Ff]|[Ff]?[Cc][Ff][Aa]|[Xx][Aa
 WEB_OTP = re.compile(r"(?im)(?:^|\s)@?((?:[a-z0-9-]+(?:\.|\[\.\]))+[a-z]{2,})\s+#\S+\s*$")
 
 
+def _host(address: str) -> str:
+    return re.sub(r"(?i)^https?://", "", address).replace("[.]", ".").split("/")[0].lower().removeprefix("www.").rstrip(".,;:!?)")
+
+
+def addresses(text: str) -> dict[str, str]:
+    """The full address behind each site named in a message, to open it. Never stored: an address can carry a person's own code."""
+    found: dict[str, str] = {}
+    for m in URL.findall(WEB_OTP.sub(" ", EMAIL.sub(" ", strip_invisible(text)[0]))):
+        if not AMOUNT_THEN_SENTENCE.fullmatch(m) and _host(m):
+            found.setdefault(_host(m), m.rstrip(".,;:!?)"))
+    return found
+
+
 def extract(text: str) -> dict:
     """Numbers (as dataset codes), links and evasion signals found in a message."""
     clean, hidden = strip_invisible(text)
@@ -167,7 +180,7 @@ def extract(text: str) -> dict:
     for m in URL.findall(WEB_OTP.sub(" ", EMAIL.sub(" ", clean))):
         if AMOUNT_THEN_SENTENCE.fullmatch(m):
             continue
-        host = re.sub(r"(?i)^https?://", "", m).replace("[.]", ".").split("/")[0].lower().removeprefix("www.").rstrip(".,;:!?)")
+        host = _host(m)
         if host and host not in links:
             links.append(host)
     return {

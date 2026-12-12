@@ -384,6 +384,25 @@ def add_analyst(email: str, password: str, name: str, org: str = "", role: str =
         conn().commit()
 
 
+MIN_PASSWORD = 12
+
+
+def host_account(email: str, password: str, name: str, org: str, role: str) -> str:
+    """The accounts whose first password comes from the host's settings (administrator and judge). The host value is applied when the
+    account is new or when that value itself changed; otherwise the account is left alone, so a password changed in Administration
+    survives the next restart. Returns "off", "short", "same" or "applied"."""
+    if not email:
+        return "off"
+    if len(password or "") < MIN_PASSWORD:
+        return "short"
+    mark = _hash(password, hashlib.sha256(f"{config.SECRET}|{email.lower()}".encode()).hexdigest()[:32])
+    if analyst_role(email) == role and hmac.compare_digest(get_setting(f"host_account:{role}"), mark):
+        return "same"
+    add_analyst(email, password, name, org, role=role)
+    set_setting(f"host_account:{role}", mark)
+    return "applied"
+
+
 def verify_analyst(email: str, password: str) -> dict | None:
     r = conn().execute("SELECT * FROM analysts WHERE email=?", (email.lower(),)).fetchone()
     if not r:

@@ -1,0 +1,204 @@
+"""A voice note turned into text, so it can be checked like any other message.
+
+Two ways to reach a speech model, tried in this order:
+  1. SPEECH_API_URL: any service with the OpenAI-style /audio/transcriptions route (a self-hosted Whisper, Groq and others).
+  2. NVIDIA's hosted Whisper large v3, with the model key the service already has. It speaks gRPC and wants plain 16 kHz sound.
+
+The sound is decoded here, whatever the phone recorded (ogg, m4a, mp3, webm, wav), so no phone or app is left out. Nothing is
+saved: the bytes live for the length of one check.
+
+The language is never forced. Told "English" about a French note, the model translates it instead of writing what was said. Pidgin
+is heard as English, and "you don win" can come back as "you don't win": every place that takes a voice note therefore shows the
+person what was heard, and the checks judge what is asked, not how it is written."""
+import importlib.util
+import io
+import re
+import threading
+import time
+import wave
+from array import array
+
+import httpx
+
+from .. import config
+from ..trace import Trace, timer
+
+# loaded at the first voice note, not at start: the service runs in little memory and most checks have no sound
+_PACKAGES = all(importlib.util.find_spec(m) for m in ("av", "grpc"))
+
+RATE = 16_000
+MAX_BYTES = 12_000_000
+MAX_SECONDS = 180          # what is heard of one voice note; the longer part is left out and the person is told
+SILENCE = 120              # loudest moment below this (of 32767) is a recording with nothing in it
+TIMEOUT = 45
+
+NVIDIA_SERVER = config.env("SPEECH_NVIDIA_SERVER", "grpc.nvcf.nvidia.com:443")
+NVIDIA_FUNCTION = config.env("SPEECH_NVIDIA_FUNCTION", "b702f636-f60c-4a3d-a6f4-f3568c13bd7d")  # whisper-large-v3 on build.nvidia.com
+METHOD = "/nvidia.riva.asr.RivaSpeechRecognition/Recognize"
+
+# Whisper was trained on film subtitles: over noise or music it can write a subtitle credit nobody said
+INVENTED = re.compile(r"(?i)\s*(?:(?:sous-titr\w*|subtitl\w*|captions?)\b[^.!?\n]*(?:amara|communaut[ée]|community|radio-canada|by|par|soci[ée]t[ée])[^.!?\n]*(?:\.\w+)?|"
+                      r"(?:thanks?|thank you)(?: very much| so much)? for watching[^.!?\n]*|merci d'avoir regard[ée][^.!?\n]*|abonnez-vous[^.!?\n]*)[.!?\s]*")
+
+
+def _own_url() -> str:
+    return config.env("SPEECH_API_URL").rstrip("/")
+
+
+def _nvidia_keys() -> list[str]:
+    return [k.strip() for k in config.MODEL_API_KEY.split(",") if k.strip().startswith("nvapi")]
+
+
+def enabled() -> bool:
+    return bool(_PACKAGES and (_own_url() or _nvidia_keys()))
+
+
+class Unreadable(ValueError):
+    """The file is not a sound we can open."""
+
+
+def decode(raw: bytes) -> tuple[bytes, float, bool]:
+    """Any recording as 16 kHz mono 16-bit samples: (samples, seconds kept, was it cut)."""
+    import av
+    out, size, limit, cut = [], 0, MAX_SECONDS * RATE * 2, False
+    try:
+        with av.open(io.BytesIO(raw)) as box:
+            if not box.streams.audio:
+                raise Unreadable("no sound in this file")
+            to_mono = av.AudioResampler(format="s16", layout="mono", rate=RATE)
+            for frame in box.decode(box.streams.audio[0]):
+                for f in to_mono.resample(frame):
+                    out.append(bytes(f.planes[0])[: f.samples * 2])
+                    size += f.samples * 2
+                if size >= limit:
+                    cut = True
+                    break
+            if not cut:
+                for f in to_mono.resample(None):
+                    out.append(bytes(f.planes[0])[: f.samples * 2])
+    except Unreadable:
+        raise
+    except Exception as e:  # the decoder has its own family of errors, one per container
+        raise Unreadable(str(e)[:120]) from e
+    pcm = b"".join(out)[:limit]
+    return pcm, len(pcm) / 2 / RATE, cut
+
+
+def is_silent(pcm: bytes) -> bool:
+    samples = array("h", pcm[: len(pcm) // 2 * 2])
+    return len(samples) < RATE // 4 or max(abs(s) for s in samples[::7]) < SILENCE
+
+
+def clean(text: str) -> str:
+    """What was said, without the subtitle credits the model sometimes adds over silence or music."""
+    return re.sub(r"\s+", " ", INVENTED.sub(" ", text or "")).strip()
+
+
+def _wav(pcm: bytes) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        w.writeframes(pcm)
+    return buf.getvalue()
+
+
+# ------------------------------------------------------------------------------------------------- OpenAI-style service
+def _ask_own(pcm: bytes, timeout: float) -> str:
+    data = {"model": config.env("SPEECH_MODEL", "whisper-large-v3"), "response_format": "json", "temperature": "0"}
+    key = config.env("SPEECH_API_KEY")
+    r = httpx.post(f"{_own_url()}/audio/transcriptions", data=data, files={"file": ("voice.wav", _wav(pcm), "audio/wav")},
+                   headers={"Authorization": f"Bearer {key}"} if key else {}, timeout=timeout)
+    r.raise_for_status()
+    return str(r.json().get("text") or "")
+
+
+# ---------------------------------------------------------------------------------------------------- NVIDIA over gRPC
+def _messages():
+    """The four message types this call needs, with the field numbers of nvidia/riva/proto/riva_asr.proto. Written out here
+    because the vendor package brings a compiler and a dozen services with it."""
+    from google.protobuf import descriptor_pb2, descriptor_pool, message_factory
+    F = descriptor_pb2.FieldDescriptorProto
+    file = descriptor_pb2.FileDescriptorProto(name="checkam_speech.proto", package="checkam.speech", syntax="proto3")
+
+    def add(name: str, *fields) -> None:
+        m = file.message_type.add(name=name)
+        for fname, number, kind, repeated in fields:
+            f = m.field.add(name=fname, number=number, label=F.LABEL_REPEATED if repeated else F.LABEL_OPTIONAL)
+            if isinstance(kind, str):
+                f.type, f.type_name = F.TYPE_MESSAGE, f".checkam.speech.{kind}"
+            else:
+                f.type = kind
+    add("Config", ("encoding", 1, F.TYPE_INT32, False), ("sample_rate_hertz", 2, F.TYPE_INT32, False), ("language_code", 3, F.TYPE_STRING, False),
+        ("max_alternatives", 4, F.TYPE_INT32, False), ("audio_channel_count", 7, F.TYPE_INT32, False), ("enable_automatic_punctuation", 11, F.TYPE_BOOL, False))
+    add("Request", ("config", 1, "Config", False), ("audio", 2, F.TYPE_BYTES, False))
+    add("Alternative", ("transcript", 1, F.TYPE_STRING, False))
+    add("Result", ("alternatives", 1, "Alternative", True))
+    add("Response", ("results", 1, "Result", True))
+    pool = descriptor_pool.DescriptorPool()
+    pool.Add(file)
+    return tuple(message_factory.GetMessageClass(pool.FindMessageTypeByName(f"checkam.speech.{n}")) for n in ("Request", "Response"))
+
+
+_grpc_lock = threading.Lock()
+_call = None
+
+
+def _recognize():
+    import grpc
+    global _call
+    with _grpc_lock:
+        if _call is None:
+            request, response = _messages()
+            channel = grpc.secure_channel(NVIDIA_SERVER, grpc.ssl_channel_credentials(), options=[("grpc.max_send_message_length", 16_000_000)])
+            _call = (request, channel.unary_unary(METHOD, request_serializer=request.SerializeToString, response_deserializer=response.FromString))
+        return _call
+
+
+def _ask_nvidia(pcm: bytes, timeout: float) -> str:
+    import grpc
+    request, call = _recognize()
+    deadline, last = time.monotonic() + timeout, None
+    for key in _nvidia_keys():
+        left = deadline - time.monotonic()
+        if left < 2:
+            break
+        body = request(config={"encoding": 1, "sample_rate_hertz": RATE, "language_code": "multi",
+                               "max_alternatives": 1, "audio_channel_count": 1, "enable_automatic_punctuation": True}, audio=pcm)
+        try:
+            out = call(body, timeout=left, metadata=(("function-id", NVIDIA_FUNCTION), ("authorization", f"Bearer {key}")))
+            return " ".join(r.alternatives[0].transcript.strip() for r in out.results if r.alternatives)
+        except grpc.RpcError as e:
+            last = e.code().name
+            if e.code() not in (grpc.StatusCode.RESOURCE_EXHAUSTED, grpc.StatusCode.UNAUTHENTICATED, grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.PERMISSION_DENIED):
+                break  # the same sound will be refused again, whichever key sends it
+    raise RuntimeError(f"speech call failed: {last or 'no key or no time left'}")
+
+
+def transcribe(raw: bytes, trace: Trace | None = None) -> dict:
+    """{"text", "seconds", "cut", "problem"}. problem is "", "off", "unreadable", "silent" or "busy", so each place that takes a
+    voice note can say exactly what went wrong."""
+    out = {"text": "", "seconds": 0.0, "cut": False, "problem": ""}
+    if not enabled():
+        return {**out, "problem": "off"}
+    with timer() as t:
+        try:
+            pcm, out["seconds"], out["cut"] = decode(raw)
+            if is_silent(pcm):
+                out["problem"] = "silent"
+            else:
+                for ask in ([_ask_own] if _own_url() else []) + ([_ask_nvidia] if _nvidia_keys() else []):
+                    try:
+                        out["text"], out["problem"] = clean(ask(pcm, TIMEOUT)), ""
+                        out["problem"] = "" if out["text"] else "silent"
+                        break
+                    except Exception as e:
+                        out["problem"] = "busy"
+                        print(f"speech: {ask.__name__} {type(e).__name__} {str(e)[:120]}", flush=True)  # what failed, never a word that was said
+        except Unreadable:
+            out["problem"] = "unreadable"
+    if trace:
+        trace.log("Intake", "hear_voice_note", input=f"{out['seconds']:.0f} s of sound", output=out["text"][:300] or out["problem"],
+                  status="ok" if out["text"] else "error", sponsor="nvidia" if not _own_url() else "none", latency_ms=t.ms, model="whisper-large-v3")
+    return out

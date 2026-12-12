@@ -5,7 +5,6 @@ The bot says what the website says. Short shared names (the radar title, the pag
 i18n files when they are there, with the copies below as a fallback; api/tests/test_telegram_in_step.py fails when a copy
 drifts. The bot's Telegram profile (descriptions and command menu) is built from PROFILE and COMMANDS below by
 api/scripts/telegram_profile.py, so it cannot drift from /help either."""
-import base64
 import functools
 import html
 import json
@@ -18,7 +17,8 @@ from urllib.parse import quote
 
 import httpx
 
-from . import agents, assistant, claims, config, security
+from . import agents, assistant, claims, config, heard, security
+from .adapters import pictures, speech
 from .wording import typeset_fr
 
 TOKEN = config.env("TELEGRAM_BOT_TOKEN")
@@ -31,7 +31,7 @@ SITE = config.env("CHECKAM_PUBLIC_URL", "https://checkam.me").rstrip("/")
 # ours: MAJOR when a command is removed or renamed, MINOR when a command or section is added, PATCH for wording only. Raise it
 # whenever PROFILE, TEXT or COMMANDS change, then run api/scripts/telegram_profile.py. It shows in /about and at the end of
 # the bot's description, so anyone can see which version is live.
-PROFILE_VERSION = "1.0.0"
+PROFILE_VERSION = "1.0.1"
 
 # the site's pages the bot sends people to; every path must be one of app.PUBLIC_PAGES (the test checks it)
 PAGE = {"home": SITE, "pay": f"{SITE}/pay", "call": f"{SITE}/call", "paid": f"{SITE}/paid", "library": f"{SITE}/library",
@@ -80,7 +80,7 @@ PROFILE = {
 }
 
 TEXT = {
-    "en": {"start": "Hi, I'm CheckAm 🛡️\n\nForward me anything that feels like fraud (a message, a link, a phone number, a job or scholarship offer, a prize, a seller, a romance, a threat), send screenshots, or write what happened on a call or in person. "
+    "en": {"start": "Hi, I'm CheckAm 🛡️\n\nForward me anything that feels like fraud (a message, a link, a phone number, a job or scholarship offer, a prize, a seller, a romance, a threat), send screenshots or voice notes, or write what happened on a call or in person. "
                     "I compare it with real scam reports and official messages, then tell you what it is, why and what to do. There is no sign-up and I do not keep your number.\n\n"
                     "About to pay someone? /pay\nOn a suspicious call? /call\nAlready paid or gave a code? /paid\n\nTry it: forward the last suspicious message you got.",
            "wait": "🔎 Checking…", "busy": "Too many checks from this chat. Try again in {s} s.",
@@ -88,13 +88,13 @@ TEXT = {
            "web": "🔏 Signed answer", "warn": "📣 Warn a friend",
            "who": "Who sent it? Reply with the name or number shown at the top of the message on your phone, and I'll check again.",
            "ask": "To decide, I need to know:", "reply": "Just reply here in your own words and I'll check again with your answer.",
-           "seconds": "checked in {s} s", "more": "(What I can add:", "unsupported": "I cannot listen to voice notes or open files yet. Type or paste what was said, or send a screenshot of the message, and I will check it.", "again": "Seen before: same answer as {n} earlier check(s)",
+           "seconds": "checked in {s} s", "more": "(What I can add:", "unsupported": "I can read text, links, screenshots, photos and voice notes, but not this kind of file. Type or paste what it says, or send a screenshot of it, and I will check it.", "again": "Seen before: same answer as {n} earlier check(s)",
            "stage": {"Intake": "📖 Reading your message", "Planner": "🧭 Choosing what to check", "Investigator": "🔍 Checking it against known scams",
                      "Critic": "⚖️ Weighing the evidence", "Reporter": "✍️ Writing your answer"},
            "after_title": "What to do now, since you already {did}", "thanks": "Thank you. An analyst will look at this.", "gone": "I no longer have that check.",
            "did": {"money": "sent money", "code": "gave a code", "documents": "sent your ID", "clicked": "opened the link", "installed": "installed an app"},
            "paid": "💸 I paid", "gavecode": "🔑 I gave a code", "sentid": "🪪 I sent my ID", "right": "👍 Right answer", "wrong": "👎 Wrong answer",
-           "help_intro": "<b>What I can do</b>\n• Forward me any message that feels off, send a link, a number or screenshots, or write what happened. I tell you what it is, why and what to do.\n"
+           "help_intro": "<b>What I can do</b>\n• Forward me any message that feels off, send a link, a number, screenshots or a voice note, or write what happened. I tell you what it is, why and what to do.\n"
                          "• Under an answer, tell me what you already did (paid, gave a code) and I give you the steps for that.",
            "about": "<b>CheckAm</b>\nA free fraud checker for Cameroon. Send me a message, a link, a phone number or a screenshot, or tell me what happened on a call or in person. "
                     "I compare it with real scam reports, public alerts and genuine MTN and Orange messages. Then I tell you what it is, why and what to do.\n"
@@ -102,7 +102,7 @@ TEXT = {
                     "/pay before you pay someone\n/call during a suspicious call\n/paid if you already paid or gave a code\n/library the scams seen in Cameroon\n\n"
                     "Built on Stop Arnaque 237, an open dataset of real scams reported in Cameroon.\nWebsite: {home}\nOpen source: https://github.com/kadian-arch/checkam\nVersion {version}",
            "privacy": "<b>Your privacy</b>\nNo account, no name and no phone number are needed. I never know or keep your own number.\n"
-                      "Numbers in a message become codes and PINs are removed before anything is saved. Screenshots are not saved. To read one, it is sent as an image to the AI service that writes the answer.\n"
+                      "Numbers in a message become codes and PINs are removed before anything is saved. Screenshots and voice notes are not saved. To read or hear one, it is sent as it is to an AI service.\n"
                       "If the answer is scam or be careful, the number the message asks you to call or pay is kept encrypted so fraud teams can act on it. Only the administrator can open it, for a written reason that is logged.\n"
                       "{keep}\nIf you use /alertme, I keep this chat number until you send /stopalerts.\n"
                       "To see, correct or delete a check, write to groundtruth.cm@gmail.com with its signed link.\nAll the details: {link}",
@@ -127,7 +127,7 @@ TEXT = {
            "nav_pay": "Before you pay", "nav_call": "I am on a call", "nav_paid": "I already paid", "nav_library": "Scam library", "privacy_title": "Privacy",
            "share_text": "I checked this message on CheckAm: {verdict}. Before you send, check it:", "share_receipt": "CheckAm checked this message: {verdict}. See the signed answer:",
            "paid_from_verdict": "All the steps: save the proof, report it, warn your family"},
-    "fr": {"start": "Bonjour, je suis CheckAm 🛡️\n\nTransférez-moi tout ce qui ressemble à une fraude (message, lien, numéro de téléphone, offre d'emploi ou de bourse, gain, vendeur, relation, menace), envoyez des captures d'écran, ou écrivez ce qui s'est passé lors d'un appel ou en personne. "
+    "fr": {"start": "Bonjour, je suis CheckAm 🛡️\n\nTransférez-moi tout ce qui ressemble à une fraude (message, lien, numéro de téléphone, offre d'emploi ou de bourse, gain, vendeur, relation, menace), envoyez des captures d'écran ou des messages vocaux, ou écrivez ce qui s'est passé lors d'un appel ou en personne. "
                     "Je le compare à de vrais signalements et de vrais messages officiels, puis je vous dis ce que c'est, pourquoi et quoi faire. Aucune inscription, et je ne garde pas votre numéro.\n\n"
                     "Vous allez payer quelqu'un ? /pay\nUn appel suspect ? /call\nDéjà payé ou donné un code ? /paid\n\nEssayez : transférez le dernier message suspect que vous avez reçu.",
            "wait": "🔎 Vérification…", "busy": "Trop de vérifications depuis ce chat. Réessayez dans {s} s.",
@@ -136,13 +136,13 @@ TEXT = {
            "who": "Qui l'a envoyé ? Répondez avec le nom ou le numéro affiché en haut du message sur votre téléphone, et je vérifie à nouveau.",
            "ask": "Pour trancher, j'ai besoin de savoir :", "reply": "Répondez simplement ici avec vos mots et je vérifie à nouveau avec votre réponse.",
            "more": "(Ce que je peux ajouter :",
-           "seconds": "vérifié en {s} s", "unsupported": "Je ne peux pas encore écouter les messages vocaux ni ouvrir les fichiers. Écrivez ou collez ce qui a été dit, ou envoyez des captures d'écran du message, et je vérifie.", "again": "Déjà vu : même réponse que {n} vérification(s) précédente(s)",
+           "seconds": "vérifié en {s} s", "unsupported": "Je lis les textes, les liens, les captures, les photos et les messages vocaux, mais pas ce type de fichier. Écrivez ou collez ce qu'il dit, ou envoyez-en une capture, et je vérifie.", "again": "Déjà vu : même réponse que {n} vérification(s) précédente(s)",
            "stage": {"Intake": "📖 Lecture de votre message", "Planner": "🧭 Choix des vérifications", "Investigator": "🔍 Comparaison avec les arnaques connues",
                      "Critic": "⚖️ Pesée des preuves", "Reporter": "✍️ Rédaction de votre réponse"},
            "after_title": "Que faire maintenant, puisque vous avez déjà {did}", "thanks": "Merci. Un analyste va regarder cela.", "gone": "Je n'ai plus cette vérification.",
            "did": {"money": "envoyé de l'argent", "code": "donné un code", "documents": "envoyé votre pièce d'identité", "clicked": "ouvert le lien", "installed": "installé une application"},
            "paid": "💸 J'ai envoyé de l'argent", "gavecode": "🔑 J'ai donné un code", "sentid": "🪪 J'ai envoyé ma CNI", "right": "👍 Bonne réponse", "wrong": "👎 Mauvaise réponse",
-           "help_intro": "<b>Ce que je sais faire</b>\n• Transférez-moi tout message qui vous paraît louche, envoyez un lien, un numéro ou des captures d'écran, ou écrivez ce qui s'est passé. Je vous dis ce que c'est, pourquoi et quoi faire.\n"
+           "help_intro": "<b>Ce que je sais faire</b>\n• Transférez-moi tout message qui vous paraît louche, envoyez un lien, un numéro, des captures d'écran ou un message vocal, ou écrivez ce qui s'est passé. Je vous dis ce que c'est, pourquoi et quoi faire.\n"
                          "• Sous une réponse, dites-moi ce que vous avez déjà fait (payé, donné un code) et je vous donne les étapes pour ce cas.",
            "about": "<b>CheckAm</b>\nUn vérificateur de fraude gratuit pour le Cameroun. Envoyez-moi un message, un lien, un numéro de téléphone ou une capture d'écran, ou racontez ce qui s'est passé lors d'un appel ou en personne. "
                     "Je le compare à de vrais signalements, aux alertes publiques et à de vrais messages de MTN et d'Orange. Puis je vous dis ce que c'est, pourquoi et quoi faire.\n"
@@ -150,7 +150,7 @@ TEXT = {
                     "/pay avant de payer quelqu'un\n/call pendant un appel suspect\n/paid si vous avez déjà payé ou donné un code\n/library les arnaques vues au Cameroun\n\n"
                     "Construit sur Stop Arnaque 237, un jeu de données ouvert de vraies arnaques signalées au Cameroun.\nSite : {home}\nCode source ouvert : https://github.com/kadian-arch/checkam\nVersion {version}",
            "privacy": "<b>Votre vie privée</b>\nAucun compte, aucun nom et aucun numéro de téléphone ne sont nécessaires. Je ne connais ni ne garde jamais votre propre numéro.\n"
-                      "Les numéros d'un message sont remplacés par des codes et les codes secrets sont supprimés avant toute sauvegarde. Les captures d'écran ne sont pas conservées. Pour la lire, une capture est envoyée comme image au service d'IA qui rédige la réponse.\n"
+                      "Les numéros d'un message sont remplacés par des codes et les codes secrets sont supprimés avant toute sauvegarde. Les captures et les messages vocaux ne sont pas conservés. Pour les lire ou les écouter, ils sont envoyés tels quels à un service d'IA.\n"
                       "Si la réponse est arnaque ou prudence, le numéro que le message demande d'appeler ou de payer est conservé chiffré pour que les équipes anti-fraude puissent agir. Seul l'administrateur peut l'ouvrir, pour une raison écrite et enregistrée.\n"
                       "{keep}\nSi vous utilisez /alertme, je garde le numéro de cette discussion jusqu'à ce que vous envoyiez /stopalerts.\n"
                       "Pour voir, corriger ou supprimer une vérification, écrivez à groundtruth.cm@gmail.com avec son lien signé.\nTous les détails : {link}",
@@ -467,6 +467,7 @@ def render(card: dict, ui: str, seconds: float | None = None) -> str:
     out = [f"<b>{LABEL[lang]['quiet'] if card.get('quiet') else LABEL[lang].get(card['verdict'], card['verdict'])}</b>  · {EVIDENCE[lang].get(card.get('evidence_level', 'limited'), '')}", f"<b>{e(card.get('headline', ''))}</b>"]
     if card.get("explain"):
         out.append(e(card["explain"]))
+    out += [f"ℹ️ {e(card[k])}" for k in ("qr_note", "image_note") if card.get(k)]
     if card.get("why"):
         out += ["", f"<b>{t['why']}</b>"] + [f"• {e(w['text'])}" for w in card["why"][:4]]
     if card.get("do_now"):
@@ -502,13 +503,40 @@ def buttons(card: dict, ui: str) -> list:
     return rows
 
 
-def _photo(file_id: str) -> tuple[str, str] | None:
+def _file(file_id: str, limit: int) -> bytes | None:
     meta = _call("getFile", file_id=file_id)
     path = (meta.get("result") or {}).get("file_path")
-    if not path or (meta["result"].get("file_size") or 0) > 6_000_000:
+    if not path or (meta["result"].get("file_size") or 0) > limit:
         return None
-    raw = _client.get(f"https://api.telegram.org/file/bot{TOKEN}/{path}").content
-    return base64.b64encode(raw).decode(), "image/jpeg"
+    return _client.get(f"https://api.telegram.org/file/bot{TOKEN}/{path}").content
+
+
+def _photo(file_id: str) -> tuple[str, str] | None:
+    raw = _file(file_id, pictures.MAX_BYTES)
+    return pictures.load(raw) if raw else None
+
+
+def _sound(msg: dict) -> dict | None:
+    """The voice note, audio file or video in a message. A video is heard, not watched."""
+    doc = msg.get("document") or {}
+    if str(doc.get("mime_type", "")).startswith(("audio/", "video/")):
+        return doc
+    return next((msg[k] for k in ("voice", "audio", "video_note", "video") if msg.get(k)), None)
+
+
+def _hear(chat_id: int, ui: str, msg: dict, sound: dict, caption: str) -> None:
+    """Turn a voice note into words, show them, then treat them exactly like a message that was typed or forwarded."""
+    mid = _send(chat_id, heard.TEXT[ui]["wait"])
+    _call("sendChatAction", chat_id=chat_id, action="typing")
+    raw = _file(sound["file_id"], speech.MAX_BYTES) if (sound.get("file_size") or 0) <= speech.MAX_BYTES else None
+    if raw is None:
+        _edit(chat_id, mid, heard.TEXT[ui]["big"])
+        return
+    result = speech.transcribe(raw)
+    _edit(chat_id, mid, _e(heard.words(result, ui, speech.MAX_SECONDS), ui))
+    if result["text"]:
+        said = "\n".join(x for x in (caption, result["text"]) if x)[:4000]
+        _route(chat_id, ui, {**{k: v for k, v in msg.items() if k not in ("voice", "audio", "video_note", "video", "document", "caption")}, "text": said, "spoken": True}, said)
 
 
 def is_sender(text: str) -> bool:
@@ -547,6 +575,8 @@ def follow_up_kind(text: str, known_sender: str) -> str:
     n = len(t.split())
     if re.fullmatch(r"(?i)\W*(yes|no|oui|non|nothing|rien|nobody|personne)\W*", t):
         return "answer"  # a plain yes or no answers the questions asked
+    if n >= 3 and re.match(r"(?i)\W*(yes|no|oui|non)\b(?!\W*(?:thanks?|thank|merci)\b)", t) and not t.endswith("?"):
+        return "new" if n >= 25 else "answer"  # "Yes, he asked me for a code": the same answer, with its detail
     if agents.GREETING.match(t) or (QUESTION_OPENERS.match(t) and not (n >= 6 and ANSWER.search(t))) or (t.endswith("?") and n <= 8):
         return "chat"
     if not known_sender and (re.fullmatch(r"[+\d\s().-]{6,20}", t) or (n <= 3 and not ANSWER.search(t) and re.fullmatch(r"[\w .&'’-]{2,40}", t))):
@@ -591,7 +621,7 @@ def _progress(chat_id: int, message_id: int | None, lang: str):
     return on_line
 
 
-def _check(chat_id: int, ui: str, text: str, photo_id: str | list[str], sender: str = "", follows: str = "") -> None:
+def _check(chat_id: int, ui: str, text: str, photo_id: str | list[str], sender: str = "", follows: str = "", context: dict | None = None) -> None:
     lang = ui if not text else ("fr" if agents._guess_lang(text) == "fr" else ui)
     mid = _send(chat_id, TEXT[lang]["wait"])
     _call("sendChatAction", chat_id=chat_id, action="typing")
@@ -599,7 +629,7 @@ def _check(chat_id: int, ui: str, text: str, photo_id: str | list[str], sender: 
     try:
         ids = [photo_id] if isinstance(photo_id, str) else list(photo_id)
         images = [p for p in (_photo(i) for i in ids[:agents.MAX_SHOTS] if i) if p]
-        card = agents.run_check(text, images=images, sender=sender, echo=False, on_line=_progress(chat_id, mid, lang), follows=follows)
+        card = agents.run_check(text, images=images, sender=sender, echo=False, on_line=_progress(chat_id, mid, lang), follows=follows, context=context)
         if "verdict" not in card:
             _edit(chat_id, mid, _e(card.get("error", TEXT[lang]["error"]), lang))
             return
@@ -795,6 +825,20 @@ def _handle(update: dict) -> None:
         if target:  # "@checkam_bot" in reply to a suspicious message: check that message
             msg, text = target, (target.get("text") or target.get("caption") or "")[:4000]
         text = re.sub(rf"(?i)@{re.escape(me)}|^/check\S*", "", text).strip()
+    _route(chat_id, ui, msg, text)
+
+
+def _route(chat_id: int, ui: str, msg: dict, text: str) -> None:
+    """One message, whatever it came as, to the thing that answers it: a command, a check, a follow-up or conversation."""
+    sound = _sound(msg)
+    if sound:
+        ok, wait = security.allowed(f"tg:{chat_id}", "speech")
+        if ok:
+            threading.Thread(target=_hear, args=(chat_id, ui, msg, sound, re.sub(r"^/check(@\w+)?", "", text).strip()), daemon=True).start()
+        else:
+            _send(chat_id, TEXT[ui]["busy"].format(s=wait))
+        return
+    context = heard.CONTEXT if msg.get("spoken") else None
     if text.startswith("/") and not text.startswith("/check") and _command(chat_id, ui, text):
         return
     if text.startswith("/check"):
@@ -806,7 +850,7 @@ def _handle(update: dict) -> None:
     if str(doc.get("mime_type", "")).startswith("image/"):
         msg = {**msg, "photo": [{"file_id": doc["file_id"]}]}  # a screenshot sent "as a file"
     if not text and not msg.get("photo") and not msg.get("text"):
-        # stickers, voice notes, files, locations: say what works instead of guessing
+        # stickers, files, locations: say what works instead of guessing
         _send(chat_id, TEXT[ui]["unsupported"])
         return
     if msg.get("media_group_id") and msg.get("photo"):
@@ -837,7 +881,7 @@ def _handle(update: dict) -> None:
             more = f"{held}\n\n{TEXT['fr' if agents._guess_lang(held) == 'fr' else ui]['more']} {text.strip()})"
             target, args = _check, (chat_id, ui, more, "", known, check_id)
     elif kind == "new" or (kind is None and wants_check(msg, text)):
-        target, args = _check, (chat_id, ui, text, photo_id)
+        target, args = _check, (chat_id, ui, text, photo_id, "", "", context)
     else:
         ok, wait = security.allowed(f"tgchat:{chat_id}", "default")
         if ok:

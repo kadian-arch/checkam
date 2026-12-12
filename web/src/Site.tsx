@@ -1,15 +1,13 @@
-import { SpeakPick } from "./SpeakPick";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { loadOfflineModel, looksRisky } from "./offline";
 import { api, streamCheck, MAX_SHOTS, type Card, type Context, type TraceLine, type PublicStats } from "./api";
 import { phase } from "./checkRun";
-import { qrLinks, withLinks } from "./qr";
 import { fill, plural, LANGS, pickLang, type Dict, type Lang } from "./i18n";
 import VerdictReport from "./VerdictReport";
 import Logo from "./Logo";
 import Feedback from "./Feedback";
 import Icon from "./icons";
-import type { Speech } from "./voice";
+import SoundFile from "./SoundFile";
 import VoiceHelp from "./VoiceHelp";
 import { canDictate, useDictation } from "./dictation";
 import { applyLite, connection, isLite, pickLite, saveLite, savedLite, slowLink } from "./lite";
@@ -194,8 +192,8 @@ function Hero({ t, lang, shared }: { t: Dict; lang: Lang; shared: string }) {
   const [note, setNote] = useState("");
   const [hint, setHint] = useState<"risky" | "clear" | null>(null);  // the phone-only hint, shown when the server cannot be reached
   const [ctx, setCtx] = useState<Context>({});
-  const { dictate, mic, choosing, listening, voiceMsg, setVoiceMsg, speech, voiceHelp, setVoiceHelp } =
-    useDictation(t, lang, (said) => { setCtx((c) => ({ ...c, dictated: true })); setText((was) => (was ? was + " " : "") + said); });
+  const { mic, hearFile, listening, hearing, voiceMsg, setVoiceMsg, voiceHelp, setVoiceHelp } =
+    useDictation(t, (said) => { setCtx((c) => ({ ...c, dictated: true })); setText((was) => ((was ? was + " " : "") + said).slice(0, 4000)); });
   // the phone-only hint model is optional: it is fetched once the page is idle (never in Lite), and the service worker keeps it for a time with no signal
   useEffect(() => {
     if (isLite()) return;
@@ -285,20 +283,18 @@ ${t.followup_prefix} ${a})`; setText(more); setCard(null); go(sender, more, card
             <textarea id="message-box" ref={box} value={text} onChange={(e) => setText(e.target.value)} placeholder={t.paste_placeholder} rows={6} maxLength={4000} disabled={busy} />
           </div>
           {/* the tools sit outside the label so a press never also clicks the text box, and they flow to the width they are given */}
-          {(canPaste || canDictate) && (
-            <div className="tools" role="group" aria-label={t.paste_label}>
+          <div className="tools" role="group" aria-label={t.paste_label}>
               {canPaste && <button type="button" className="tool paste" disabled={busy} aria-label={t.paste_btn}
                 onClick={() => { navigator.clipboard.readText().then((s) => s.trim() && setText(s.slice(0, 4000))).catch(() => setVoiceMsg(t.paste_blocked)); }}>
                 <svg viewBox="0 0 24 24" aria-hidden><path d="M9 4h6v3H9z M7 5H5v15h14V5h-2" /></svg><span>{t.paste_btn}</span></button>}
-              {canDictate && <button type="button" className={listening ? "tool mic on" : "tool mic"} disabled={busy} aria-pressed={listening} aria-expanded={choosing}
-                onClick={mic}>
+              {canDictate && <button type="button" className={listening ? "tool mic on" : "tool mic"} disabled={busy || hearing} aria-pressed={listening}
+                onClick={() => { void mic(); }}>
                 <svg viewBox="0 0 24 24" aria-hidden><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3" /></svg>
                 <span>{listening ? t.voice_stop : t.voice_start}</span></button>}
-            </div>
-          )}
-          {canDictate && choosing && <SpeakPick t={t} speech={speech} disabled={busy} pick={(l) => { void dictate(l); }} />}
-          {voiceHelp && <VoiceHelp t={t} help={voiceHelp} retry={() => { setVoiceHelp(null); void dictate(); }} close={() => setVoiceHelp(null)} />}
-          {(voiceMsg || !canDictate) && <p className="voice-msg" role="status" aria-live="polite">{voiceMsg || t.voice_hint}</p>}
+              <SoundFile t={t} disabled={busy || hearing || listening} pick={(f) => { void hearFile(f); }} />
+          </div>
+          {voiceHelp && <VoiceHelp t={t} help={voiceHelp} retry={() => { setVoiceHelp(null); void mic(); }} close={() => setVoiceHelp(null)} />}
+          {voiceMsg && <p className="voice-msg" role="status" aria-live="polite">{voiceMsg}</p>}
           <div className="row">
             <label className="field grow">
               <span>{t.sender_label}</span>
@@ -307,7 +303,7 @@ ${t.followup_prefix} ${a})`; setText(more); setCard(null); go(sender, more, card
             <label className="file">
               {/* each pick adds to the list: a long chat is several screenshots, read in the order they were added */}
               <input type="file" accept="image/*" multiple className="sr-only" disabled={busy}
-                onChange={(e) => { const picked = Array.from(e.target.files ?? []); e.target.value = ""; const all = [...files, ...picked]; if (all.length > MAX_SHOTS) setNote(fill(t.shots_limit, { n: MAX_SHOTS })); setFiles(all.slice(0, MAX_SHOTS)); void qrLinks(picked).then((links) => { if (links.length) { setText((was) => withLinks(was, links)); setNote(t.qr_found); } }); }} />
+                onChange={(e) => { const picked = Array.from(e.target.files ?? []); e.target.value = ""; const all = [...files, ...picked]; if (all.length > MAX_SHOTS) setNote(fill(t.shots_limit, { n: MAX_SHOTS })); setFiles(all.slice(0, MAX_SHOTS)); }} />
               <svg viewBox="0 0 24 24" aria-hidden><path d="M4 7h3l2-2h6l2 2h3v12H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" /></svg>
               {files.length ? plural(t, "screenshots_n", files.length) : t.screenshot}
             </label>

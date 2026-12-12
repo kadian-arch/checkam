@@ -11,7 +11,7 @@ export type Card = {
   check_id: string; run_id: string; verdict: Verdict; confidence: number; evidence_level?: "strong" | "positive" | "limited" | "none" | "quiet"; quiet?: boolean; nothing?: boolean; headline: string;
   explain: string; why: Why[]; language: string; do_now: string[]; dont: string[]; questions?: string[]; ask_sender?: boolean; genuine_twin: Evidence | null;
   campaign: { id: string; size: number } | null; rounds: number; trace: TraceLine[]; error?: string;
-  receipt?: { id: string; url: string }; cached?: number; scheme?: string | null; image_note?: string;
+  receipt?: { id: string; url: string }; cached?: number; scheme?: string | null; image_note?: string; qr_note?: string;
 };
 
 export type LoginResult = { token?: string; analyst?: { name: string; email: string; org: string; role?: string }; step?: "setup" | "code"; challenge?: string; setup_code_required?: boolean; recovery_codes?: string[] };
@@ -36,6 +36,15 @@ async function call<T>(path: string, init: RequestInit = {}, token?: string): Pr
     throw new Error(typeof d === "string" ? d : Array.isArray(d) ? d.map((x: { loc?: unknown[]; msg?: string }) => `${(x.loc ?? []).slice(-1)[0] ?? ""} ${x.msg ?? ""}`.trim()).join("; ") : r.statusText);
   }
   return r.json();
+}
+
+export type Heard = { text: string; cut: boolean; problem: string };
+
+// The words in a recording. Nothing is judged or saved: they go into the box for the person to read and correct.
+export async function hearRecording(sound: Blob, name: string): Promise<Heard> {
+  const f = new FormData();
+  f.append("audio", sound, name);
+  return call<Heard>("/speech", { method: "POST", body: f });
 }
 
 // Runs a check and reports every agent step the moment it happens (server-sent events over POST).
