@@ -19,8 +19,8 @@ import PaidPage from "./Paid";
 
 // the scam library is a reading page: its content loads only when opened
 const Library = lazy(() => import("./Library"));
-type Page = "home" | "privacy" | "pay" | "call" | "paid" | "library";
-const PAGES: Record<string, Page> = { "/privacy": "privacy", "/pay": "pay", "/call": "call", "/paid": "paid", "/library": "library" };
+type Page = "home" | "privacy" | "terms" | "pay" | "call" | "paid" | "library";
+const PAGES: Record<string, Page> = { "/privacy": "privacy", "/terms": "terms", "/pay": "pay", "/call": "call", "/paid": "paid", "/library": "library" };
 
 // iPhones do not let a web app into the share sheet, so iPhone users share to Telegram and the bot instead
 const isIOS = typeof navigator !== "undefined" && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
@@ -93,7 +93,7 @@ export default function Site() {
   const onPrivacy = page === "privacy";
   useEffect(() => {
     if (location.pathname === "/" || page !== "home") {
-      document.title = page === "home" ? t.meta_title : `${{ privacy: t.privacy_title, pay: t.pay_title, call: t.call_title, paid: t.paid_title, library: t.nav_library }[page]} · CheckAm`;
+      document.title = page === "home" ? t.meta_title : `${{ privacy: t.privacy_title, terms: t.terms_title, pay: t.pay_title, call: t.call_title, paid: t.paid_title, library: t.nav_library }[page]} · CheckAm`;
       document.querySelector("meta[name=description]")?.setAttribute("content", t.meta_desc);
     }
   }, [lang, page]);
@@ -124,7 +124,7 @@ export default function Site() {
         <Suspense fallback={<p className="muted page-wait" role="status">{t.loading}</p>}>
           {page === "pay" ? <PayPage t={t} lang={lang} /> : page === "call" ? <CallPage t={t} lang={lang} /> : <Library lang={lang} />}
         </Suspense>
-      ) : onPrivacy ? <PrivacyPage t={t} keep={stats?.retention?.keep_months ?? 24} archive={stats?.retention?.archive_months ?? 72} /> : (<>
+      ) : onPrivacy ? <PrivacyPage t={t} keep={stats?.retention?.keep_months ?? 24} archive={stats?.retention?.archive_months ?? 72} /> : page === "terms" ? <TermsPage t={t} /> : (<>
         <Hero t={t} lang={lang} shared={shared} />
         <Stats t={t} stats={stats} />
         <RadarStrip t={t} radar={stats?.radar} />
@@ -144,7 +144,7 @@ export default function Site() {
       <footer className="foot">
         <div className="brand small"><Logo /><span>Check<b>Am</b></span></div>
         <p>{t.footer_data}</p>
-        <p className="foot-links"><a href="/paid">{t.nav_paid}</a> · <a href="/library">{t.nav_library}</a> · <a href="/privacy">{t.privacy_title}</a> · <a href="/analyst">{t.footer_analysts}</a> · <Feedback lang={lang} /></p>
+        <p className="foot-links"><a href="/paid">{t.nav_paid}</a> · <a href="/library">{t.nav_library}</a> · <a href="/privacy">{t.privacy_title}</a> · <a href="/terms">{t.terms_title}</a> · <a href="/analyst">{t.footer_analysts}</a> · <Feedback lang={lang} /></p>
       </footer>
     </div>
   );
@@ -457,6 +457,23 @@ function PrivacyPage({ t, keep, archive }: { t: Dict; keep: number; archive: num
         <div key={n}>
           <h2>{t[`privacy_h${n}` as keyof Dict] as string}</h2>
           <p>{fill((n === 4 && archive === 0 ? t.privacy_p4_none : t[`privacy_p${n}` as keyof Dict]) as string, { keep, archive, years: Math.round(archive / 12) })}</p>
+        </div>
+      ))}
+      <p><a className="ghost" href="/">{t.privacy_back}</a></p>
+    </section>
+  );
+}
+
+function TermsPage({ t }: { t: Dict }) {
+  const parts = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
+  return (
+    <section className="legal">
+      <h1>{t.terms_title}</h1>
+      <p className="lede">{t.terms_intro}</p>
+      {parts.map((n) => (
+        <div key={n}>
+          <h2>{t[`terms_h${n}` as keyof Dict] as string}</h2>
+          <p>{t[`terms_p${n}` as keyof Dict] as string}</p>
         </div>
       ))}
       <p><a className="ghost" href="/">{t.privacy_back}</a></p>
