@@ -747,6 +747,14 @@ li.clickable:focus-within, .card.clickable:focus-within, .flag-card:focus-within
 .call-answer.normal { --tone: var(--safe); }
 .call-answer h1 { margin: 0; font: 800 clamp(30px, 9vw, 52px)/1.05 var(--body); letter-spacing: .02em; color: var(--tone); text-transform: uppercase; overflow-wrap: anywhere; }
 .call-answer h1:focus { outline: none; }
+.call-meter { --tone: var(--muted); margin-top: 14px; display: grid; gap: 8px; }
+.call-meter.careful { --tone: var(--caution); }
+.call-meter.stop { --tone: var(--danger); }
+.call-meter-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.call-meter-bar i { height: 10px; border-radius: 5px; background: var(--ink-3); }
+.call-meter.careful i:nth-child(-n+2), .call-meter.stop i { background: var(--tone); }
+.call-meter p { margin: 0; color: var(--paper); font-size: 17px; line-height: 1.4; overflow-wrap: anywhere; }
+.call-meter.stop p { font-weight: 700; }
 .call-why { margin: 0; color: var(--paper); font-size: 19px; line-height: 1.45; overflow-wrap: anywhere; }
 .call-q { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--ink); color: var(--paper); font-size: 19px; line-height: 1.45; overflow-wrap: anywhere; }
 .call-q b { display: block; font-size: 14px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
@@ -892,3 +900,6 @@ li.clickable:focus-within, .card.clickable:focus-within, .flag-card:focus-within
 .speak-pick .seg { display: flex; width: 100%; }
 .speak-pick .seg button { flex: 1 1 0; min-width: 0; padding: 0 6px; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .call-mic .speak-pick { flex: 1 0 100%; margin-top: 0; }
+
+/* the analyst note: three lines, not the full-size message box */
+textarea.wide-input { min-height: 84px; }

@@ -1,13 +1,15 @@
 import difflib
 import re
 import unicodedata
+from functools import lru_cache
 
 _TOKEN = re.compile(r"\[[A-Z_]+(?::[^\]]*)?\]")
 
 
 def norm(text: str) -> str:
-    t = unicodedata.normalize("NFKD", (text or "").lower())
-    t = "".join(c for c in t if not unicodedata.combining(c))
+    t = (text or "").lower()
+    if not t.isascii():
+        t = "".join(c for c in unicodedata.normalize("NFKD", t) if not unicodedata.combining(c))
     t = _TOKEN.sub(" ", t)
     t = re.sub(r"\d+", "#", t)
     return re.sub(r"[^a-z#]+", " ", t).strip()
@@ -16,6 +18,13 @@ def norm(text: str) -> str:
 def shingles(text: str, k: int = 5) -> set[str]:
     t = norm(text)
     return {t[i:i + k] for i in range(len(t) - k + 1)}
+
+
+@lru_cache(maxsize=4096)
+def stored_shingles(text: str) -> frozenset[str]:
+    """For our own stored messages, which every check compares against and which do not change between checks. Never for what a
+    person sends: that must not stay in memory after the answer."""
+    return frozenset(shingles(text))
 
 
 def jaccard(a: set, b: set) -> float:

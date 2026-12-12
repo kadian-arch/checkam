@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { loadOfflineModel, looksRisky } from "./offline";
 import { api, streamCheck, MAX_SHOTS, type Card, type Context, type TraceLine, type PublicStats } from "./api";
 import { phase } from "./checkRun";
+import { qrLinks, withLinks } from "./qr";
 import { fill, plural, LANGS, pickLang, type Dict, type Lang } from "./i18n";
 import VerdictReport from "./VerdictReport";
 import Logo from "./Logo";
@@ -227,7 +228,7 @@ function Hero({ t, lang, shared }: { t: Dict; lang: Lang; shared: string }) {
   const gate = live.find((l) => l.action === "verdict_gate");
   const early = gate ? (() => { try { return JSON.parse(gate.output_summary || "{}").verdict as string; } catch { return ""; } })() : "";
 
-  async function go(who = sender, body = text) {
+  async function go(who = sender, body = text, follows = "") {  // follows: the check this one adds to, so one case is counted once
     if (!body.trim() && !files.length) return;
     setBusy(true);
     setErr("");
@@ -235,7 +236,7 @@ function Hero({ t, lang, shared }: { t: Dict; lang: Lang; shared: string }) {
     setHint(null);
     setLive([]);
     try {
-      const c = await streamCheck({ text: body, sender: who, language: lang, files, context: cleanContext(ctx) }, (l) => setLive((x) => [...x, l]));
+      const c = await streamCheck({ text: body, sender: who, language: lang, files, context: cleanContext(ctx), follows }, (l) => setLive((x) => [...x, l]));
       if (c.nothing) { setErr(""); setNote(c.error ?? ""); }  // a greeting is not a failure
       else if (c.error) setErr(c.error);
       else { setNote(""); setCard(c); }
@@ -256,11 +257,11 @@ function Hero({ t, lang, shared }: { t: Dict; lang: Lang; shared: string }) {
     return (
       <section className="hero report-wrap" ref={top} id="check">
         <VerdictReport card={card} t={t} onAgain={() => { setCard(null); setText(""); setSender(""); setFiles([]); setRefocus(true); }}
-          askSender={card.ask_sender && !sender.trim() ? (who) => { setSender(who); setCard(null); go(who); } : undefined}
+          askSender={card.ask_sender && !sender.trim() ? (who) => { setSender(who); setCard(null); go(who, text, card.check_id); } : undefined}
           // the person's answer goes back to the agents with the message, so they judge both together
           followUp={(a) => { const more = `${text}
 
-${t.followup_prefix} ${a})`; setText(more); setCard(null); go(sender, more); }} />
+${t.followup_prefix} ${a})`; setText(more); setCard(null); go(sender, more, card.check_id); }} />
       </section>
     );
   }
@@ -306,7 +307,7 @@ ${t.followup_prefix} ${a})`; setText(more); setCard(null); go(sender, more); }} 
             <label className="file">
               {/* each pick adds to the list: a long chat is several screenshots, read in the order they were added */}
               <input type="file" accept="image/*" multiple className="sr-only" disabled={busy}
-                onChange={(e) => { const picked = Array.from(e.target.files ?? []); e.target.value = ""; const all = [...files, ...picked]; if (all.length > MAX_SHOTS) setNote(fill(t.shots_limit, { n: MAX_SHOTS })); setFiles(all.slice(0, MAX_SHOTS)); }} />
+                onChange={(e) => { const picked = Array.from(e.target.files ?? []); e.target.value = ""; const all = [...files, ...picked]; if (all.length > MAX_SHOTS) setNote(fill(t.shots_limit, { n: MAX_SHOTS })); setFiles(all.slice(0, MAX_SHOTS)); void qrLinks(picked).then((links) => { if (links.length) { setText((was) => withLinks(was, links)); setNote(t.qr_found); } }); }} />
               <svg viewBox="0 0 24 24" aria-hidden><path d="M4 7h3l2-2h6l2 2h3v12H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" /></svg>
               {files.length ? plural(t, "screenshots_n", files.length) : t.screenshot}
             </label>

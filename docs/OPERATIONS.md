@@ -12,6 +12,8 @@ Notes for whoever runs the live site. Everything here is enforced by the code an
 - The administrator creates and removes analyst accounts from the Administration tab (password of at least 12
   characters). The administrator account cannot be created or removed from the screen.
 
+One person, one account: an analyst's name goes in the log beside each decision, so a shared password makes the log useless. The judge account is for assessors only. Its password comes from `CHECKAM_JUDGE_PASSWORD` in the host's environment and is applied again at every start, so change it there.
+
 ### Two-step sign-in (administrator)
 
 The administrator signs in with the password and then a 6-digit code from an authenticator app (Google Authenticator,
@@ -51,6 +53,9 @@ persistent disk (`/var/data/archive`) and survives a redeploy.
 
 To read an archive: download it from the Administration tab, then `gzip -dc checks-2026-01.jsonl.gz` gives one JSON
 record per line.
+
+## What counts as a check
+One message is one check. When a person answers a question, names the sender or adds a detail, the new row continues the earlier one (`superseded_by`) and the database view `cases` leaves the earlier row out. Every figure reads `cases`. Both rows keep their signed answers. On Telegram and WhatsApp a reply to the bot's answer is a follow-up; a message sent on its own is a new check unless it plainly answers a question asked in the last 15 minutes. Follow-ups made before 12 December 2026 were counted as checks and stay so.
 
 ## Taking things down
 

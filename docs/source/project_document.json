@@ -75,7 +75,7 @@
   },
   {
    "kind": "para",
-   "text": "Version 2.5   |   6 December 2026",
+   "text": "Version 2.6   |   12 December 2026",
    "fmt": {
     "spacing": {
      "after": "360"
@@ -530,6 +530,17 @@
      ],
      [
       "A message with no sender that reads like an operator's own message is answered \"depends on the sender\" unless the text itself shows harm; an analyst's decision is kept for good and decides the next check of the same message; analyst decisions and given messages are kept 3 years with their own masked text, then archived, and export together for the dataset; signed reports can be downloaded again; evaluation tables show the current system with and without the sender."
+     ]
+    ],
+    [
+     [
+      "2.6"
+     ],
+     [
+      "12 December 2026"
+     ],
+     [
+      "A follow-up to an answer is the same case and is never counted as another check; QR codes in a picture are read on the phone; a live meter on the call page; a first draft of the analyst's note; flagged checks close in meaning shown together; Terms of Service; a scorer for messages nobody has studied"
      ]
     ]
    ]
@@ -1365,6 +1376,28 @@
      [
       "test_feedback"
      ]
+    ],
+    [
+     [
+      "FR-70"
+     ],
+     [
+      "When a picture holds a QR code and the browser can read it, the web address in it shall be put in the message box to be checked, and shall never be opened. Other content, such as a Wi-Fi password, shall be ignored."
+     ],
+     [
+      "npm run test:call"
+     ]
+    ],
+    [
+     [
+      "FR-71"
+     ],
+     [
+      "During a call, the page shall show a meter that rises with each thing the caller asks for, before any check is sent. It shall never say that a call is safe."
+     ],
+     [
+      "npm run test:call"
+     ]
     ]
    ]
   },
@@ -2039,10 +2072,43 @@
       "FR-48"
      ],
      [
-      "In Telegram, a reply to one of the bot's answers shall continue that case: it is judged as the sender asked for, an answer, a new message or conversation. A message sent on its own is never a follow-up. Every button press shall be answered on screen."
+      "In Telegram and WhatsApp, a reply to one of the bot's answers shall continue that case: it is judged as the sender asked for, an answer, a new message or conversation. A message sent on its own shall be a new check, unless it comes within 15 minutes of a question the bot asked and plainly answers it (a sender that can be placed). Every button press shall be answered on screen."
      ],
      [
-      "test_telegram"
+      "test_telegram, test_whatsapp, test_follow_ups"
+     ]
+    ],
+    [
+     [
+      "FR-68"
+     ],
+     [
+      "A follow-up shall belong to the case it continues. Each step keeps its own signed answer, and every count, chart and number history shall count the case once. A follow-up shall never be evidence against its own number or link."
+     ],
+     [
+      "test_follow_ups"
+     ]
+    ],
+    [
+     [
+      "FR-69"
+     ],
+     [
+      "An analyst shall be able to ask for a first draft of the note beside a decision. The draft shall use only what the case holds, shall be refused if it adds a number, an address or the opposite decision, and shall never be saved by itself."
+     ],
+     [
+      "test_note_draft"
+     ]
+    ],
+    [
+     [
+      "FR-72"
+     ],
+     [
+      "The desk shall show flagged checks that are close in meaning but share no number, link or wording, as a lead for an analyst. It shall not change any verdict, count or campaign, and shall say so when the language model is not available."
+     ],
+     [
+      "test_same_story"
      ]
     ]
    ]
@@ -4815,7 +4881,7 @@
     ],
     [
      [
-      "Judge (view only)"
+      "Judge"
      ],
      [
       "Look at everything an assessor needs: checks, campaigns, operator comparison, watchlist and reports."

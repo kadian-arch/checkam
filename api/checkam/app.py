@@ -16,7 +16,7 @@ from .timeline import Timeline
 from .trace import public_line
 from .access import Account, Perm, EXTERNAL, ROLES, valid_role
 from . import access, agents, reports, config, dossier, ledger, privacy, retention, security, seed, store, telegram, totp
-from . import notifier, crowd, reputation, forensics
+from . import notifier, crowd, reputation, forensics, notedraft, samestory
 from . import merchant, whatsapp
 from .adapters import memory, nvidia, scout, world
 from .adapters.data import data
@@ -107,6 +107,7 @@ class CheckIn(BaseModel):
     sender: str = Field("", max_length=80)
     language: str = Field("", max_length=5)
     context: dict = Field(default_factory=dict)
+    follows: str = Field("", max_length=20)
 
 
 class RunIn(BaseModel):
@@ -155,7 +156,7 @@ def health():
 
 @app.post("/check")
 def check(body: CheckIn):
-    return agents.run_check(body.text, sender=body.sender, language=body.language, context=body.context)
+    return agents.run_check(body.text, sender=body.sender, language=body.language, context=body.context, follows=body.follows)
 
 
 def _ctx(raw: str) -> dict:
@@ -195,7 +196,7 @@ def _stream(run):
 
 @app.post("/check/stream")
 def check_stream(body: CheckIn):
-    return _stream(lambda on_line: agents.run_check(body.text, sender=body.sender, language=body.language, on_line=on_line, context=body.context))
+    return _stream(lambda on_line: agents.run_check(body.text, sender=body.sender, language=body.language, on_line=on_line, context=body.context, follows=body.follows))
 
 
 IMAGE_TYPES = {b"\x89PNG": "image/png", b"\xff\xd8\xff": "image/jpeg", b"GIF8": "image/gif", b"RIFF": "image/webp"}
@@ -221,9 +222,9 @@ async def _images(uploads: list[UploadFile]) -> list[tuple[str, str]]:
 
 @app.post("/check/image/stream")
 async def check_image_stream(image: list[UploadFile] = File(...), text: str = Form("", max_length=4000), sender: str = Form("", max_length=80),
-                             language: str = Form("", max_length=5), context: str = Form("", max_length=600)):
+                             language: str = Form("", max_length=5), context: str = Form("", max_length=600), follows: str = Form("", max_length=20)):
     imgs = await _images(image)
-    return _stream(lambda on_line: agents.run_check(text, images=imgs, sender=sender, language=language, on_line=on_line, context=_ctx(context)))
+    return _stream(lambda on_line: agents.run_check(text, images=imgs, sender=sender, language=language, on_line=on_line, context=_ctx(context), follows=follows))
 
 
 @app.post("/check/image")
@@ -383,6 +384,12 @@ def twofa_verify(body: TwoStep):
 @app.get("/analyst/campaigns")
 def campaigns(_: str = Depends(need(Perm.READ_CAMPAIGNS))):
     return dossier.overview()
+
+
+@app.get("/analyst/same-story")
+def same_story(_: str = Depends(need(Perm.READ_CAMPAIGNS))):
+    """Flagged checks close in meaning that no number, link or wording joins. A lead for an analyst, never evidence."""
+    return samestory.suggest()
 
 
 @app.get("/analyst/campaigns/{campaign_id}")
@@ -888,6 +895,22 @@ def correct(check_id: str, body: ReviewIn, email: str = Depends(need(Perm.REVIEW
     if body.verdict in ("scam", "looks_genuine"):
         crowd.analyst_decision(check_id, email, "confirm" if body.verdict == "scam" else "reject")
     return {"memory": mem}
+
+
+class DraftIn(BaseModel):
+    verdict: str = Field(max_length=20)
+
+
+@app.post("/analyst/checks/{check_id}/draft-note")
+def draft_note(check_id: str, body: DraftIn, email: str = Depends(need(Perm.REVIEW))):
+    """A first draft of the analyst's note, from what the case holds. Nothing is saved and no answer changes."""
+    c = store.check_detail(check_id)
+    if not c or not store.in_scope(c, scope(email)):
+        raise HTTPException(404, "No such check")
+    if body.verdict not in notedraft.DECISION:
+        raise HTTPException(400, "Unknown verdict")
+    seen = {n: len(store.checks_with_number(n, exclude=c.get("case_id") or check_id)) for n in (c.get("numbers") or [])[:3]}
+    return notedraft.draft(c, body.verdict, store.flags_for_check(check_id), seen)
 
 
 @app.get("/analyst/memory")

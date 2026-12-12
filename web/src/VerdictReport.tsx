@@ -44,9 +44,11 @@ export default function VerdictReport({ card, t, onAgain, askSender, followUp, e
   const showActed = card.verdict !== "looks_genuine" && !card.quiet;
   const label = (card.quiet ? t.verdict_quiet : t[`verdict_${card.verdict}` as keyof Dict]) as string;
   const twin = card.genuine_twin;
+  const risky = !card.quiet && (card.verdict === "scam" || card.verdict === "suspicious");
   const share = () => {
     // the signed answer travels with the warning, so the person receiving it can check it is real
-    const msg = card.receipt ? `${fill(t.share_receipt, { verdict: label })} ${card.receipt.url}` : `${fill(t.share_text, { verdict: label })} ${location.origin}`;
+    const warn = risky ? `${t.warn_text} ` : "";
+    const msg = warn + (card.receipt ? `${fill(t.share_receipt, { verdict: label })} ${card.receipt.url}` : `${fill(t.share_text, { verdict: label })} ${location.origin}`);
     if (navigator.share) navigator.share({ text: msg }).catch(() => {});
     else window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener");
   };
@@ -144,7 +146,7 @@ export default function VerdictReport({ card, t, onAgain, askSender, followUp, e
       )}
 
       <footer className="report-actions">
-        <button className="ghost" onClick={share}><Icon name="share" />{t.share}</button>
+        <button className="ghost" onClick={share}><Icon name="share" />{risky ? t.warn_someone : t.share}</button>
         {card.receipt && <a className="ghost" href={new URL(card.receipt.url).pathname} target="_blank" rel="noopener"><Icon name="seal" />{t.signed_answer}</a>}
         <button className="primary inline" onClick={onAgain}>{t.check_another}</button>
       </footer>

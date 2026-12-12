@@ -45,6 +45,10 @@ Fraud reaches every part of Cameroon, mobile money scams most of all, and victim
 - **Gives screenshot tamper hints.** Measurable signs that an image was edited (editor tags, pasted patches, copied regions) go to the analyst, and the person is told only when two independent signs agree, in words like "this image shows signs of editing, check the message on the phone itself". A clean result proves nothing.
 - **Gives a quick check with no signal.** The phone keeps a small model and shows a neutral "looks risky" or "nothing stood out" hint when the server cannot be reached. It is never a verdict.
 - **Serves shops, wallets and banks.** `POST /api/v1/risk` returns low, medium, high or unknown with reasons, evidence ids and a signature, from the same agents and the same verdict gate. Nothing about the customer is stored. An administrator issues and revokes keys.
+- **Reads the QR code in a picture.** Where the browser can (Chrome on Android), the link inside is read on the phone and checked like any link. It is never opened.
+- **Helps during a call.** Tap what the caller is asking for and a meter rises at once, before anything is sent. It never says a call is safe.
+- **Helps the analyst, who decides.** The model drafts the note beside a decision from what the case holds, and puts flagged checks that tell the same story in other words side by side. Neither can change a verdict.
+- **Counts honestly.** A follow-up to an answer (who sent it, a detail we asked for) is the same case, never another check.
 - **Built for every phone.** 320 px screens and up, light or dark, installable, English or French, a one-tap paste, screenshots, share-to-CheckAm, voice, Telegram.
 
 ## How it works
@@ -136,6 +140,9 @@ Read these with four facts beside them:
 - Sets re-run on every change: the 267 messages above, a red team of 65 messages and a Pidgin, spoken and elder set of 31 (5 of them written by an outside contributor).
 - The next independent figure will come from a new set of messages collected from outside the team and frozen before anyone studies it. It will be published whatever it is, text only first.
 - Every verdict and reason of every run is kept in `evals/` (`results-rcpt-rules--with-sender-all.json`, `results-rcpt-rules-all.json`, `results-model-final2-sender-all.json`, `results-model-final2-nosender-all.json`).
+
+### Messages nobody has studied
+The figures above come from messages that were in view while the rules were written, so they are optimistic. A set of unseen messages is scored with `python api/scripts/score_blind.py file.csv`. It prints totals with their 95% range, never a message or which one was missed, drops copies of anything already held, and records the file's fingerprint and how many times it was scored. Only the first run counts.
 
 ## When something fails
 | Failure | What happens |

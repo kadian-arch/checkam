@@ -96,10 +96,10 @@ class Sample:
         self.db = duckdb.connect()
         self._lock = threading.Lock()
         self.db.execute(f"CREATE SCHEMA {config.ZETARIS_DB}")
-        for t in TABLES:
+        for t in TABLES:  # read once into memory: the files never change while the service runs, and every check asks several times
             p = folder / f"{t}.parquet"
             if p.exists():
-                self.db.execute(f"CREATE VIEW {config.ZETARIS_DB}.{t} AS SELECT * FROM read_parquet('{p.as_posix()}')")
+                self.db.execute(f"CREATE TABLE {config.ZETARIS_DB}.{t} AS SELECT * FROM read_parquet('{p.as_posix()}')")
 
     def query(self, sql: str) -> list[dict]:
         with self._lock:

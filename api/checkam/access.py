@@ -45,7 +45,7 @@ ROLES: dict[str, frozenset[Perm]] = {
 }
 # accounts that belong to another organisation and so always sign in with a second step
 EXTERNAL = ("regulator", "operator")
-LABEL = {"admin": "Administrator", "analyst": "CheckAm desk", "regulator": "Authority", "operator": "Operator fraud team", "judge": "Judge (view only)", "api_client": "API client (risk API)"}
+LABEL = {"admin": "Administrator", "analyst": "CheckAm desk", "regulator": "Authority", "operator": "Operator fraud team", "judge": "Judge", "api_client": "API client (risk API)"}
 OPERATORS = ("mtn", "orange", "nexttel", "camtel", "other")
 OPERATOR_NAMES = {"mtn": "MTN", "orange": "Orange", "nexttel": "Nexttel", "camtel": "Camtel", "other": "Other operator"}
 # the bodies that may hold an authority account; "Other" lets the administrator name one that is not listed

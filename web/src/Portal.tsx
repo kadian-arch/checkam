@@ -3,7 +3,7 @@ import { api, type LoginResult } from "./api";
 import Logo from "./Logo";
 import TraceView from "./TraceView";
 
-const ROLE_LABEL: Record<string, string> = { admin: "Administrator", analyst: "CheckAm desk", regulator: "Authority", operator: "Operator fraud team", judge: "Judge (view only)" };
+const ROLE_LABEL: Record<string, string> = { admin: "Administrator", analyst: "CheckAm desk", regulator: "Authority", operator: "Operator fraud team", judge: "Judge" };
 const KEY = "checkam.analyst";
 type Session = { token: string; name: string; org: string; role: string };
 type Filter = { label: string; flagged?: boolean; scamType?: string; number?: string; operator?: string };
@@ -211,10 +211,10 @@ function Desk({ s, out }: { s: Session; out: () => void }) {
       <main className="pane">
         {stack.length > 1 && view.name !== "dossier" && view.name !== "check" && <button className="link back" onClick={back}>← Back</button>}
         {view.name === "overview" && <Overview token={s.token} guard={guard} go={go} role={s.role} />}
-        {view.name === "campaigns" && <Campaigns token={s.token} guard={guard} open={(id) => go({ name: "dossier", id })} />}
+        {view.name === "campaigns" && <Campaigns token={s.token} guard={guard} open={(id) => go({ name: "dossier", id })} go={go} />}
         {view.name === "dossier" && <Dossier token={s.token} guard={guard} id={view.id} back={back} go={go} />}
         {view.name === "checks" && <Checks token={s.token} guard={guard} go={go} filter={view.filter} clear={() => setStack((st) => [...st.slice(0, -1), { name: "checks" }])} />}
-        {view.name === "check" && <CheckDetail token={s.token} guard={guard} id={view.id} say={say} back={back} go={go} />}
+        {view.name === "check" && <CheckDetail token={s.token} guard={guard} id={view.id} say={say} back={back} go={go} decides={desk} />}
         {view.name === "number" && <NumberDetail token={s.token} guard={guard} code={view.code} go={go} />}
         {view.name === "oversight" && <Oversight token={s.token} guard={guard} go={go} />}
         {view.name === "notifications" && <Notifications items={notes.items} go={go} />}
@@ -409,13 +409,37 @@ function CampTable({ camps, open }: { camps: any[]; open: (id: string) => void }
   );
 }
 
-function Campaigns({ token, guard, open }: { token: string; guard: G; open: (id: string) => void }) {
+/** Flagged checks that tell the same story with other numbers, links and words. A lead to read; nothing is decided from it. */
+function SameStory({ token, guard, go }: { token: string; guard: G; go: Go }) {
+  const [r, setR] = useState<{ available: boolean; groups: any[] } | null>(null);
+  useEffect(() => { guard(api.sameStory(token)).then(setR).catch(() => setR({ available: false, groups: [] })); }, [token]);
+  return (
+    <section className="card wide">
+      <h3>Same story, other words</h3>
+      <p className="muted small">Flagged checks close in meaning that share no number, link or wording. Found by the language model and not checked by anyone: read them before you treat them as one campaign.</p>
+      {!r ? <p className="muted">Comparing the flagged checks…</p>
+        : !r.available ? <p className="muted">Not available now: the language model does not answer. The campaigns above do not need it.</p>
+        : r.groups.length === 0 ? <p className="muted">None in the last 90 days.</p>
+        : r.groups.map((g) => (
+          <details key={g.checks[0].id} className="small">
+            <summary>{g.size} checks, {g.first.slice(0, 10)} to {g.last.slice(0, 10)}</summary>
+            <ul className="adm-list">{g.checks.map((c: any) => (
+              <li key={c.id}><button className="link mono" onClick={() => go({ name: "check", id: c.id })}>{c.created.slice(0, 10)}</button><span>{c.masked_text.slice(0, 160)}</span></li>
+            ))}</ul>
+          </details>
+        ))}
+    </section>
+  );
+}
+
+function Campaigns({ token, guard, open, go }: { token: string; guard: G; open: (id: string) => void; go: Go }) {
   const [camps, setCamps] = useState<any[] | null>(null);
   useEffect(() => { guard(api.campaigns(token)).then((r) => setCamps(r.campaigns)).catch(() => {}); }, [token]);
   return (
     <>
       <header className="pane-head"><h1>Campaigns</h1><p className="muted">Records the World Model links by a shared number, a shared link, or near-identical wording. Citizen-fed campaigns first.</p></header>
       {camps ? <section className="card wide flat"><CampTable camps={camps} open={open} /></section> : <p className="muted">Loading the campaign graph…</p>}
+      <SameStory token={token} guard={guard} go={go} />
     </>
   );
 }
@@ -923,11 +947,12 @@ function Memory({ token, guard, say, open }: { token: string; guard: G; say: (m:
   );
 }
 
-function CheckDetail({ token, guard, id, say, back, go }: { token: string; guard: G; id: string; say: (m: string) => void; back: () => void; go: Go }) {
+function CheckDetail({ token, guard, id, say, back, go, decides }: { token: string; guard: G; id: string; say: (m: string) => void; back: () => void; go: Go; decides: boolean }) {
   const openCampaign = (cid: string) => go({ name: "dossier", id: cid });
   const [d, setD] = useState<any>(null);
   const [gone, setGone] = useState(false);
   const [note, setNote] = useState("");
+  const [drafting, setDrafting] = useState(false);
   const load = () => guard(api.checkDetail(token, id)).then((x) => { setD(x); setGone(false); }).catch(() => setGone(true));
   useEffect(() => { setD(null); setNote(""); load(); }, [id]);
   if (gone) return <><button className="link" onClick={back}>← Back</button><p className="muted">This check is no longer in the live database. It may have been archived or deleted.</p></>;
@@ -937,6 +962,11 @@ function CheckDetail({ token, guard, id, say, back, go }: { token: string; guard
   const decide = (verdict: string) => {
     const call = openFlags.length ? api.review(token, openFlags[0].id, "confirm", verdict, note) : api.correct(token, c.id, verdict, note);
     guard(call).then(() => { say("Saved. CheckAm will remember this and recall it on similar messages."); setNote(""); load(); }).catch((e) => say(e.message || "Could not save."));
+  };
+  const draft = (verdict: string) => {
+    setDrafting(true);
+    guard(api.draftNote(token, c.id, verdict)).then((r) => { setNote(r.note); say("Draft ready. Read it and change what is wrong before you decide."); })
+      .catch((e) => say(e.message || "Could not draft a note.")).finally(() => setDrafting(false));
   };
   const dismiss = () => guard(api.review(token, openFlags[0].id, "dismiss", "", note)).then(() => { say("Report dismissed. The answer stays as it was."); load(); }).catch((e) => say(e.message || "Could not save."));
   const facts: [string, React.ReactNode][] = [
@@ -977,12 +1007,14 @@ function CheckDetail({ token, guard, id, say, back, go }: { token: string; guard
           )}
         </section>
       )}
-      <section className="card wide">
+      {/* only accounts with the review permission (access.py) decide; the server refuses the others anyway */}
+      {decides && <section className="card wide">
         <h3>Your decision</h3>
         {openFlags.length > 0 ? <p className="muted small">{openFlags.length === 1 ? "Someone reported this answer as wrong" : `${openFlags.length} people reported this answer as wrong`}
           {openFlags[0].suggested ? `, saying it is ${VLABEL[openFlags[0].suggested] ?? "not sure"}` : ""}.</p>
           : <p className="muted small">No one has reported this answer. You can still correct it if you know better.</p>}
-        <input className="mini wide-input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why (optional). Kept with the correction." aria-label="Note" />
+        <textarea className="mini wide-input" rows={3} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why (optional). Kept with the correction." aria-label="Note" />
+        <p className="muted small" aria-busy={drafting}>{drafting ? "Writing a draft…" : <>Draft the note for me: <button type="button" className="link" onClick={() => draft("scam")}>as a scam</button> or <button type="button" className="link" onClick={() => draft("looks_genuine")}>as genuine</button>. It uses only what this page holds and saves nothing.</>}</p>
         <div className="row">
           <button className="ghost" title="Confirm this was a scam. CheckAm remembers it and warns on similar messages." onClick={() => decide("scam")}>It is a scam</button>
           <button className="ghost" title="Confirm this was genuine. CheckAm remembers it so similar real messages are not flagged." onClick={() => decide("looks_genuine")}>It is genuine</button>
@@ -991,7 +1023,7 @@ function CheckDetail({ token, guard, id, say, back, go }: { token: string; guard
         {d.flags.length > 0 && (<><h4>Reports on this check</h4><ul className="adm-list">{d.flags.map((f: any) => (
           <li key={f.id}><span className="mono small">{f.created.slice(0, 16).replace("T", " ")}</span><span>says {VLABEL[f.suggested] ?? "not sure"}{f.note ? `: ${f.note}` : ""}</span><span className="muted small">{f.status}{f.reviewed_by ? ` by ${f.reviewed_by}` : ""}</span></li>
         ))}</ul></>)}
-      </section>
+      </section>}
       <details className="card wide how-checked">
         <summary>Every step the agents took ({d.trace.length})</summary>
         {d.trace.length ? <TraceView lines={d.trace} /> : <p className="muted small">The step log for this check is no longer available.</p>}
