@@ -1,76 +1,85 @@
-import { useRef, useState } from "react";
-import type { Dict, Lang } from "./i18n";
-import { Microphone, SPEECH_LANG, type Speech } from "./voice";
+import { useEffect, useRef, useState } from "react";
+import type { Dict } from "./i18n";
+import { Microphone } from "./voice";
 import type { VoiceHelpState } from "./VoiceHelp";
+import { hearRecording, type Heard } from "./api";
 
-// Dictate in your own words: the browser turns speech into text, which is checked like a pasted message.
-// The recogniser is started from the tap itself, so the browser shows its own microphone prompt; every way it can
-// fail says so on screen with the steps that fix it for this kind of phone: a silent button is worse than no button.
-// Used by the main check and by the "I am on a call" page.
-export const canDictate = typeof window !== "undefined" && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
+// Speak instead of typing, or add a voice note someone sent. The page records the sound and the server writes down the words, so
+// it is the same on every phone and browser; the language is recognised, never asked. The words go into the box, where the person
+// corrects them before anything is checked. Used by the main check and by the "I am on a call" page.
+export const canDictate = typeof window !== "undefined" && typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
+export const SOUND_FILES = "audio/*,video/*,.ogg,.opus,.oga,.m4a,.mp3,.wav,.amr,.aac,.3gp,.webm,.mp4,.caf,.aiff,.flac";
+const MAX_MS = 180_000;
+const MAX_BYTES = 12_000_000;
 
-export function useDictation(t: Dict, lang: Lang, onHeard: (said: string) => void) {
+/** What to tell the person about a recording: the words are in the box, or why there are none. */
+export function heardNote(h: Pick<Heard, "text" | "cut" | "problem">): "voice_done" | "voice_done_cut" | "voice_nospeech" | "voice_unreadable" | "voice_failed" {
+  if (h.problem === "silent") return "voice_nospeech";
+  if (h.problem === "unreadable") return "voice_unreadable";
+  if (h.problem || !h.text) return "voice_failed";
+  return h.cut ? "voice_done_cut" : "voice_done";
+}
+
+export function useDictation(t: Dict, onHeard: (said: string) => void) {
   const [listening, setListening] = useState(false);
+  const [hearing, setHearing] = useState(false);  // recorded, and the words are being written down
   const [voiceMsg, setVoiceMsg] = useState("");
-  const [speech, setSpeech] = useState<Speech>(lang);  // the language the person speaks, which may differ from the site's
   const [voiceHelp, setVoiceHelp] = useState<VoiceHelpState | null>(null);
-  const [choosing, setChoosing] = useState(false);  // the language buttons show only after the microphone is tapped
-  const recog = useRef<{ stop: () => void } | null>(null);
+  const recorder = useRef<MediaRecorder | null>(null);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; if (recorder.current?.state === "recording") recorder.current.stop(); };  // leaving the page frees the microphone
+  }, []);
 
-  // the microphone tap: stop if listening, otherwise show (or hide) the language buttons
-  function mic() {
-    if (listening) { recog.current?.stop(); return; }
-    setChoosing((c) => !c);
+  async function hear(sound: Blob, name: string) {
+    setVoiceHelp(null);
+    if (sound.size > MAX_BYTES) { setVoiceMsg(t.voice_too_big); return; }
+    setHearing(true);
+    setVoiceMsg(t.voice_hearing);
+    try {
+      const h = await hearRecording(sound, name);
+      if (!alive.current) return;
+      if (h.text) onHeard(h.text);
+      setVoiceMsg(t[heardNote(h)]);
+    } catch {
+      if (alive.current) setVoiceMsg(t.voice_network);
+    } finally {
+      if (alive.current) setHearing(false);
+    }
   }
 
-  // a language tap starts listening in that language, from the tap itself so the browser shows its own prompt
-  async function dictate(as: Speech = speech) {
-    if (listening) { recog.current?.stop(); return; }
-    setSpeech(as);
-    setChoosing(false);
+  // started from the tap itself, so the browser shows its own microphone prompt; a second tap stops
+  async function mic() {
+    if (recorder.current?.state === "recording") { recorder.current.stop(); return; }
+    if (hearing) return;
     setVoiceMsg("");
     setVoiceHelp(null);
-    if (Microphone.inApp()) { setVoiceHelp({ kind: "inapp", detail: "" }); return; }
-    const R = (window as unknown as { SpeechRecognition?: new () => any; webkitSpeechRecognition?: new () => any }).SpeechRecognition
-      ?? (window as unknown as { webkitSpeechRecognition?: new () => any }).webkitSpeechRecognition;
-    if (!R) { setVoiceMsg(t.voice_unsupported); return; }
-    let heard = false;
-    let failed = false;
-    const r = new R();
-    r.lang = SPEECH_LANG[as];
-    r.interimResults = false;
-    r.continuous = false;
-    r.onstart = () => setVoiceMsg(t.voice_listening);
-    r.onresult = (e: any) => {
-      const said = Array.from(e.results as ArrayLike<any>).slice(e.resultIndex).map((x: any) => x[0].transcript).join(" ").trim();
-      if (said) { heard = true; onHeard(said); }
-    };
-    r.onerror = (e: any) => {
-      failed = true;
-      const code = String(e?.error ?? "");
+    const m = await Microphone.open();
+    if (!m.stream) {
+      const { kind, error, siteState, policyAllows } = m.report;
+      if (kind === "nomic") setVoiceMsg(t.voice_nomic);
+      else setVoiceHelp({ kind: kind === "unknown" || kind === "ok" ? "phone" : kind, detail: `${error || "NotAllowedError"}, site setting ${siteState}${policyAllows === false ? ", page policy blocks it" : ""}` });
+      return;
+    }
+    const stream = m.stream;
+    const parts: Blob[] = [];
+    let r: MediaRecorder;
+    try { r = new MediaRecorder(stream, { audioBitsPerSecond: 32_000 }); } catch { stream.getTracks().forEach((x) => x.stop()); setVoiceMsg(t.voice_failed); return; }
+    const limit = window.setTimeout(() => { if (r.state === "recording") r.stop(); }, MAX_MS);
+    r.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
+    r.onstop = () => {
+      window.clearTimeout(limit);
+      stream.getTracks().forEach((x) => x.stop());
+      if (!alive.current) return;
       setListening(false);
-      if (code === "not-allowed") {
-        // the browser's own prompt is the first thing that should appear; only when it refused do we look at why
-        setVoiceMsg("");
-        void Microphone.probe().then((mic) => {
-          if (mic.kind === "nomic") setVoiceMsg(t.voice_nomic);
-          else if (mic.kind === "ok") setVoiceHelp({ kind: "service", detail: "speech recognition: not-allowed, microphone itself allowed" });
-          else setVoiceHelp({ kind: mic.kind === "unknown" ? "phone" : (mic.kind as "policy" | "site" | "phone" | "busy"), detail: `${mic.error || "NotAllowedError"}, site setting ${mic.siteState}${mic.policyAllows === false ? ", page policy blocks it" : ""}` });
-        });
-        return;
-      }
-      if (code === "service-not-allowed") { setVoiceHelp({ kind: "service", detail: "speech recognition: service-not-allowed" }); setVoiceMsg(""); return; }
-      setVoiceMsg(code === "no-speech" ? t.voice_nospeech : code === "audio-capture" ? t.voice_nomic : code === "network" ? t.voice_network : code === "aborted" ? "" : t.voice_failed);
+      if (parts.length) void hear(new Blob(parts, { type: r.mimeType }), "recording"); else setVoiceMsg(t.voice_nospeech);
     };
-    r.onend = () => {
-      setListening(false);
-      if (!heard && !failed) setVoiceMsg(t.voice_nospeech);
-      else if (heard) setVoiceMsg(as === "pcm" ? t.voice_pidgin_note : t.voice_done);
-    };
-    recog.current = r;
+    recorder.current = r;
+    r.start();
     setListening(true);
-    try { r.start(); } catch { setListening(false); setVoiceMsg(t.voice_failed); }
+    setVoiceMsg(t.voice_listening);
   }
 
-  return { dictate, mic, choosing, listening, voiceMsg, setVoiceMsg, speech, setSpeech, voiceHelp, setVoiceHelp };
+  return { mic, hearFile: (f: File) => hear(f, f.name || "voice-note"), listening, hearing, voiceMsg, setVoiceMsg, voiceHelp, setVoiceHelp };
 }

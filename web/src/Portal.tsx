@@ -1181,6 +1181,7 @@ function AdminView({ token, guard, notify }: { token: string; guard: G; notify: 
     <>
       <header className="pane-head"><h1>Administration</h1><p className="muted">Only this account can change retention, take alerts down or delete a check. Every action is written to the log at the bottom.</p></header>
       {msg && <p className="note" role="status">{msg}</p>}
+      {(ov.warnings ?? []).map((w: string) => <p key={w} className="error" role="alert">{w}</p>)}
 
       <section className="card wide">
         <h3>What is stored</h3>

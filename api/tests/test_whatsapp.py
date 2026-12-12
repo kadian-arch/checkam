@@ -17,7 +17,10 @@ class FakeCloud:
     """Stands in for Meta: records what would be sent, serves a fixed image."""
 
     def __init__(self):
-        self.sent, self.media_asked = [], []
+        self.sent, self.media_asked, self.typed = [], [], []
+
+    def typing(self, phone_number_id, message_id):
+        self.typed.append(message_id)
 
     def send(self, phone_number_id, to, text):
         self.sent.append((phone_number_id, to, text))
@@ -111,7 +114,7 @@ def test_a_text_message_is_checked_and_answered_in_french_with_the_card(wa, monk
     r = post(payload(text_msg("Bonjour vous avez gagné 500000 FCFA envoyez 5000 au 677000000 pour recevoir votre prix")))
     assert r.status_code == 200
     assert seen["text"].startswith("Bonjour vous avez gagné") and seen["images"] == []
-    assert wa.sent[0][2] == "🔎 Vérification…"
+    assert wa.typed == ["wamid.A1"] and len(wa.sent) == 1  # "typing" is free, every message is counted
     answer = wa.sent[-1][2]
     assert answer.startswith("*🔴 ARNAQUE*") and "*Arnaque connue*" in answer and "Pourquoi" in answer and "Réponse signée: https://checkam.me/v/C-1a2b3c4d" in answer
     assert len(answer) < 1500 and all(pid == PID and to == "237671000001" for pid, to, _ in wa.sent)
@@ -145,15 +148,15 @@ def test_the_same_message_id_is_answered_once(wa, monkeypatch):
     assert len(ran) == 1
 
 
-def test_checks_are_rate_limited_like_telegram_and_voice_notes_are_explained(wa, monkeypatch):
+def test_checks_are_rate_limited_like_telegram_and_unknown_files_are_explained(wa, monkeypatch):
     ran = []
     monkeypatch.setattr(whatsapp.agents, "run_check", lambda text, **k: ran.append(text) or {"verdict": "cant_tell", "language": "en", "headline": "x"})
     for i in range(12):
         post(payload(text_msg("Send 5000 to 677000000 now", mid=f"wamid.RL{i}")))
     assert len(ran) == 8 and "Too many checks" in wa.sent[-1][2]
-    voice = {"from": "237671000002", "id": "wamid.V1", "type": "audio", "audio": {"id": "AUD", "mime_type": "audio/ogg"}}
-    post(payload(voice))
-    assert "voice notes" in wa.sent[-1][2]
+    contact = {"from": "237671000002", "id": "wamid.V1", "type": "contacts", "contacts": []}
+    post(payload(contact))
+    assert "not this kind of file" in wa.sent[-1][2]
 
 
 def test_start_and_privacy_need_no_check_and_the_number_is_never_kept(wa, monkeypatch):
@@ -174,7 +177,7 @@ def test_a_reply_to_our_questions_goes_back_to_the_agents_with_the_message(wa, m
     card = {"verdict": "cant_tell", "language": "en", "headline": "Need more", "questions": ["Did anyone ask you for money?"], "ask_sender": False, "evidence_level": "none"}
     monkeypatch.setattr(whatsapp.agents, "run_check", lambda text, **k: seen.append(text) or card)
     post(payload(text_msg("You have received 30 000 FCFA, transaction 123 from a stranger please confirm", mid="wamid.F1")))
-    assert "Did anyone ask you" in wa.sent[-1][2]
+    assert "Did anyone ask you" in wa.sent[-1][2] and len(wa.sent) == 1
     question_id = f"wamid.OUT{len(wa.sent)}"
     post(payload(text_msg("Then a man called asking me to send it back to him", mid="wamid.F2", context={"from": "15550783881", "id": question_id})))
     assert len(seen) == 2 and seen[1].startswith("You have received") and "send it back" in seen[1]
@@ -192,7 +195,7 @@ def test_the_cloud_client_calls_meta_with_the_token(monkeypatch):
 
     class R:
         status_code = 200
-        content = b"png-bytes"
+        content = b"\x89PNG-bytes"
 
         def __init__(self, data):
             self.data = data
@@ -214,4 +217,37 @@ def test_the_cloud_client_calls_meta_with_the_token(monkeypatch):
     assert c.send("PID", "237600000000", "hello") == "wamid.OK"
     assert calls[0][1].endswith("/PID/messages") and calls[0][2]["Authorization"] == "Bearer tok-123"
     assert calls[0][3] == {"messaging_product": "whatsapp", "to": "237600000000", "type": "text", "text": {"body": "hello", "preview_url": False}}
-    assert c.media("MID") == ("cG5nLWJ5dGVz", "image/png") and calls[1][1].endswith("/MID") and calls[2][1] == "https://lookaside.example/x"
+    assert c.media("MID") == ("iVBORy1ieXRlcw==", "image/png") and calls[1][1].endswith("/MID") and calls[2][1] == "https://lookaside.example/x"
+
+
+def test_someone_who_uses_a_username_and_shows_no_number_is_answered(wa, monkeypatch):
+    """Meta hides the number of people who use a username and sends an id made for this business instead."""
+    monkeypatch.setattr(whatsapp.agents, "run_check", lambda text, **k: {"verdict": "cant_tell", "language": "en", "headline": "x"})
+    msg = text_msg("Is this a scam? You won 500000", mid="wamid.U1")
+    msg.pop("from")
+    assert post(payload({**msg, "from_user_id": "CM.13491208655302741918"})).status_code == 200
+    assert wa.sent and all(s[1] == "CM.13491208655302741918" for s in wa.sent)
+
+
+def test_an_id_and_a_number_go_to_meta_in_their_own_fields():
+    assert whatsapp.address("237677000001") == {"to": "237677000001"}
+    assert whatsapp.address("CM.13491208655302741918") == {"recipient_type": "individual", "recipient": "CM.13491208655302741918"}
+
+
+def test_the_number_script_registers_links_and_never_prints_the_token_or_the_pin(monkeypatch, capsys):
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("whatsapp_number", Path(__file__).resolve().parents[1] / "scripts" / "whatsapp_number.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    asked = []
+    monkeypatch.setenv("WHATSAPP_TOKEN", "tok-secret")
+    monkeypatch.setattr(script, "call", lambda method, path, **k: asked.append((method, path, k.get("json"))) or {"success": True, "data": []})
+    monkeypatch.setattr(script.getpass, "getpass", lambda prompt: "12ab")
+    assert script.main(["--account", "A1", "--register", "N1"]) == 1 and asked == []
+    monkeypatch.setattr(script.getpass, "getpass", lambda prompt: "135790")
+    assert script.main(["--account", "A1", "--register", "N1"]) == 0
+    assert [p for _, p, _ in asked][:3] == ["N1/register", "A1/subscribed_apps", "N1/whatsapp_business_profile"]
+    out = capsys.readouterr().out
+    assert "135790" not in out and "tok-secret" not in out
+    assert len(script.PROFILE["about"]) <= 139 and len(script.PROFILE["description"]) <= 512

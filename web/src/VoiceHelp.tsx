@@ -1,7 +1,7 @@
 import { Microphone } from "./voice";
 import type { Dict } from "./i18n";
 
-export type VoiceHelpState = { kind: "inapp" | "policy" | "site" | "phone" | "busy" | "service"; detail: string };
+export type VoiceHelpState = { kind: "inapp" | "policy" | "site" | "phone" | "busy"; detail: string };
 
 // The help shown when dictation cannot start: what is wrong, the steps that fix it on this kind of phone, a way to try again,
 // and the technical detail a supporter needs.
@@ -14,7 +14,6 @@ export default function VoiceHelp({ t, help, retry, close }: { t: Dict; help: Vo
     site: { title: t.voice_blocked_title, steps: pick(t.voice_steps_android, t.voice_steps_ios, t.voice_steps_desktop) },
     phone: { title: t.voice_phone_title, text: t.voice_phone_why, steps: pick(t.voice_steps_phone_android, t.voice_steps_phone_ios, t.voice_steps_phone_desktop) },
     busy: { title: t.voice_busy_title, text: t.voice_busy },
-    service: { title: t.voice_service_title, text: t.voice_service },
   };
   const p = parts[help.kind];
   return (

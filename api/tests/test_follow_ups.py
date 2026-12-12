@@ -121,3 +121,11 @@ def test_the_bot_passes_the_case_on_and_asks_only_once(monkeypatch):
     assert all(a[-1] != "C-aa" for a in ran[n:])
     say("he asked for my code", reply_to_message={"message_id": 9})  # a swipe always finds its case
     assert ran[-1][-1] == "C-aa"
+
+
+def test_an_answer_that_opens_with_yes_or_no_is_an_answer():
+    from checkam import telegram
+    for said in ("Yes, he asked me to send it back", "Oui, il a demandé mon code", "No, I do not know the person", "Non, je ne connais pas ce numéro"):
+        assert telegram.follow_up_kind(said, "") == "answer", said
+    for talk in ("Yes thanks a lot", "Non merci beaucoup", "No, how are you?"):
+        assert telegram.follow_up_kind(talk, "") == "chat", talk

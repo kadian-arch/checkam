@@ -9,6 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
+from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
@@ -18,7 +19,7 @@ from .access import Account, Perm, EXTERNAL, ROLES, valid_role
 from . import access, agents, reports, config, dossier, ledger, privacy, retention, security, seed, store, telegram, totp
 from . import notifier, crowd, reputation, forensics, notedraft, samestory
 from . import merchant, whatsapp
-from .adapters import memory, nvidia, scout, world
+from .adapters import memory, nvidia, pictures, scout, speech, world
 from .adapters.data import data
 
 # the interactive API pages are for developers: off on the live site unless CHECKAM_DOCS is set
@@ -33,15 +34,29 @@ app.middleware("http")(security.middleware)
 app.add_middleware(security.Compress)
 
 
+HOST_ACCOUNTS = (("CHECKAM_ADMIN", "Administrator", "CheckAm", "admin"), ("CHECKAM_JUDGE", "Judge", "Open Agent Hackathon", "judge"))
+
+
+_host_problems: list[str] = []
+
+
+def host_accounts() -> None:
+    """Create or update the accounts the host names. A value that cannot be used is said out loud: ignored in silence, it looks as if
+    the new password had been accepted."""
+    _host_problems.clear()
+    for prefix, name, org, role in HOST_ACCOUNTS:
+        if store.host_account(config.env(f"{prefix}_EMAIL"), config.env(f"{prefix}_PASSWORD"), name, org, role) == "short":
+            _host_problems.append(f"{prefix}_PASSWORD on the host was not applied: it needs {store.MIN_PASSWORD} characters or more. The old password still works.")
+    for p in _host_problems:
+        print(f"accounts: {p}", flush=True)
+
+
 @app.on_event("startup")
 def _startup():
     reputation.ensure_schema(store.conn())
-    if config.env("CHECKAM_ADMIN_EMAIL") and len(config.env("CHECKAM_ADMIN_PASSWORD") or "") >= 12:
-        store.add_analyst(config.env("CHECKAM_ADMIN_EMAIL"), config.env("CHECKAM_ADMIN_PASSWORD"), "Administrator", "CheckAm", role="admin")
+    host_accounts()
     if config.env("CHECKAM_ADMIN_EMAIL") and config.flag("CHECKAM_ADMIN_RESET_2FA", False):
         store.twofa_clear(config.env("CHECKAM_ADMIN_EMAIL"))  # remove the variable again after signing in and setting up a new phone
-    if config.env("CHECKAM_JUDGE_EMAIL") and len(config.env("CHECKAM_JUDGE_PASSWORD") or "") >= 12:
-        store.add_analyst(config.env("CHECKAM_JUDGE_EMAIL"), config.env("CHECKAM_JUDGE_PASSWORD"), "Judge", "Open Agent Hackathon", role="judge")
     def warm():
         from .trace import Trace, public_line
         agents._scam_messages(Trace(echo=False))  # data session open and the meaning vectors on their way first
@@ -199,18 +214,15 @@ def check_stream(body: CheckIn):
     return _stream(lambda on_line: agents.run_check(body.text, sender=body.sender, language=body.language, on_line=on_line, context=body.context, follows=body.follows))
 
 
-IMAGE_TYPES = {b"\x89PNG": "image/png", b"\xff\xd8\xff": "image/jpeg", b"GIF8": "image/gif", b"RIFF": "image/webp"}
-
-
 async def _image(upload: UploadFile) -> tuple[str, str]:
     """Read at most 6 MB, and only real images: the type comes from the file's first bytes, not its name."""
     raw = await upload.read(6_000_001)
     if len(raw) > 6_000_000:
         raise HTTPException(413, "Image too large (6 MB max)")
-    mime = next((m for sig, m in IMAGE_TYPES.items() if raw.startswith(sig)), None)
-    if not mime or (mime == "image/webp" and raw[8:12] != b"WEBP"):
-        raise HTTPException(415, "Send a screenshot (PNG, JPEG, WEBP or GIF)")
-    return base64.b64encode(raw).decode(), mime
+    picture = await run_in_threadpool(pictures.load, raw)
+    if not picture:
+        raise HTTPException(415, "Send a screenshot or a photo")
+    return picture
 
 
 async def _images(uploads: list[UploadFile]) -> list[tuple[str, str]]:
@@ -231,6 +243,17 @@ async def check_image_stream(image: list[UploadFile] = File(...), text: str = Fo
 async def check_image(image: list[UploadFile] = File(...), text: str = Form("", max_length=4000), sender: str = Form("", max_length=80),
                       language: str = Form("", max_length=5), context: str = Form("", max_length=600)):
     return agents.run_check(text, images=await _images(image), sender=sender, language=language, context=_ctx(context))
+
+
+@app.post("/speech")
+async def hear(audio: UploadFile = File(...)):
+    """A voice note or a recording as text. The person reads it and corrects it before anything is checked, so nothing is judged
+    here and nothing is saved."""
+    raw = await audio.read(speech.MAX_BYTES + 1)
+    if len(raw) > speech.MAX_BYTES:
+        raise HTTPException(413, "Recording too large")
+    heard = await run_in_threadpool(speech.transcribe, raw)
+    return {k: heard[k] for k in ("text", "cut", "problem")}
 
 
 class AfterIn(BaseModel):
@@ -938,7 +961,8 @@ def admin(authorization: str = Header(default="")) -> str:
 @app.get("/admin/overview")
 def admin_overview(_: str = Depends(admin)):
     return {"settings": store.settings(), "counts": store.counts(), "archive": retention.archive_files(), "last_retention": retention.last_run(),
-            "engine": world.health(), "audit": store.admin_audit(20), "retention_preview": store.purge_preview()}
+            "engine": world.health(), "audit": store.admin_audit(20), "retention_preview": store.purge_preview(),
+            "warnings": _host_problems}
 
 
 class SettingsIn(BaseModel):

@@ -575,6 +575,9 @@ a.primary, a.ghost { text-decoration: none; }
 .tool:active:not(:disabled) { transform: translateY(1px); }
 .tool:disabled { opacity: .5; cursor: default; }
 .tool.mic { flex: 2 1 150px; }
+.tool.sound { cursor: pointer; }
+.tool.sound.off { opacity: .5; cursor: default; }
+.tool.sound:focus-within { outline: 2px solid var(--signal); outline-offset: 2px; }
 .tool.mic.on { background: var(--danger, #d64545); border-color: transparent; color: var(--ink); animation: micpulse 1.4s ease-out infinite; }
 @keyframes micpulse { 0% { box-shadow: 0 0 0 0 rgba(214, 69, 69, .55); } 100% { box-shadow: 0 0 0 14px rgba(214, 69, 69, 0); } }
 .seg { display: inline-flex; flex: 0 0 auto; border: 1px solid var(--line-2); border-radius: 12px; overflow: hidden; }
@@ -895,11 +898,6 @@ li.clickable:focus-within, .card.clickable:focus-within, .flag-card:focus-within
 .nowrap { white-space: nowrap; }
 
 /* the language choice that opens under the microphone: full width, three equal buttons, never wider than its box */
-.speak-pick { display: grid; gap: 6px; margin-top: 8px; min-width: 0; }
-.speak-pick > span { font-size: 13px; color: var(--muted); }
-.speak-pick .seg { display: flex; width: 100%; }
-.speak-pick .seg button { flex: 1 1 0; min-width: 0; padding: 0 6px; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.call-mic .speak-pick { flex: 1 0 100%; margin-top: 0; }
 
 /* the analyst note: three lines, not the full-size message box */
 textarea.wide-input { min-height: 84px; }

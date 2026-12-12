@@ -65,6 +65,7 @@ export default function VerdictReport({ card, t, onAgain, askSender, followUp, e
 
       <h1 className="report-title" tabIndex={-1} ref={titleRef}>{card.headline}</h1>
       <p className="report-explain">{card.explain}</p>
+      {card.qr_note && <p className="image-note" role="note">{card.qr_note}</p>}
       {card.image_note && <p className="image-note" role="note">{card.image_note}</p>}
       {card.campaign && <p className="campaign"><span className="pulse" />{fill(t.campaign_badge, { n: card.campaign.size })}</p>}
       {/* a page that opened this check can add its own box right under the answer (Before you pay: the questions to ask) */}

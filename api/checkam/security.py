@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 # (requests, seconds) per client IP, per route group
 LIMITS = {
     "check": [(8, 60), (60, 3600)],
+    "speech": [(6, 60), (40, 3600)],
     "login": [(5, 60), (20, 3600)],
     "feedback": [(3, 60), (12, 3600)],
     "analyst": [(120, 60)],
@@ -29,6 +30,8 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' https://fonts.go
 def group(path: str) -> str:
     if path.startswith("/check") or path == "/run":
         return "check"
+    if path == "/speech":
+        return "speech"
     if path.startswith("/auth"):
         return "login"
     if path == "/feedback":
@@ -48,6 +51,7 @@ def client_ip(request: Request) -> str:
 
 
 MAX_BODY = 8_000_000
+MAX_BODY_SPEECH = 12_500_000  # three minutes of any phone's recording
 
 
 def _shared(ip: str, g: str) -> tuple[bool, int] | None:
@@ -84,7 +88,7 @@ def allowed(ip: str, g: str) -> tuple[bool, int]:
 
 async def middleware(request: Request, call_next):
     size = request.headers.get("content-length", "")
-    if size.isdigit() and int(size) > MAX_BODY:
+    if size.isdigit() and int(size) > (MAX_BODY_SPEECH if request.url.path == "/speech" else MAX_BODY):
         return JSONResponse({"detail": "Request too large."}, status_code=413)
     if request.method != "GET" or request.url.path.startswith(("/analyst", "/admin", "/traces", "/stats", "/alerts", "/receipts", "/health")):
         ok, wait = allowed(client_ip(request), group(request.url.path))
@@ -98,7 +102,7 @@ async def middleware(request: Request, call_next):
     path = request.url.path
     if path.startswith(("/analyst", "/admin", "/api/", "/whatsapp")):
         resp.headers.setdefault("X-Robots-Tag", "noindex, nofollow")  # the desk and the machine routes are never listed
-    if path.startswith(("/check", "/advice", "/run", "/auth", "/analyst", "/admin", "/traces", "/receipts", "/health")):
+    if path.startswith(("/check", "/speech", "/advice", "/run", "/auth", "/analyst", "/admin", "/traces", "/receipts", "/health")):
         resp.headers.setdefault("Cache-Control", "no-store")  # a person's answer is for that person
     elif path.startswith(("/stats", "/alerts")):
         resp.headers.setdefault("Cache-Control", "public, max-age=60")

@@ -1,6 +1,7 @@
 """Vet a link the way an analyst would: how old is the site, and does it belong to whoever the message
 claims to be? Age comes from the public domain registry (RDAP, no key). Fails quiet: no answer, no claim."""
 import re
+import socket
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as Late
@@ -58,6 +59,30 @@ def _registry_for(domain: str) -> str:
     return _bootstrap.get(domain.rsplit(".", 1)[-1], "https://rdap.org/")
 
 
+_whois_server: dict[str, str] = {}
+CREATED = re.compile(r"(?im)^\W*(?:creation date|created(?: on| date)?|registration (?:time|date)|registered(?: on)?|domain registration date)\W*?:\s*(\d{4})[-./](\d{2})[-./](\d{2})")
+
+
+def _whois(server: str, question: str) -> str:
+    with socket.create_connection((server, 43), timeout=3) as c:
+        c.settimeout(3)
+        c.sendall((question + "\r\n").encode())
+        parts = []
+        while len(parts) < 32 and (got := c.recv(4096)):
+            parts.append(got)
+    return b"".join(parts).decode("utf-8", "replace")
+
+
+def _born_whois(domain: str) -> datetime | None:
+    """The older registry service. Country endings such as .cm and .cn answer here and not on RDAP."""
+    ending = domain.rsplit(".", 1)[-1]
+    if ending not in _whois_server:
+        hit = re.search(r"(?im)^whois:\s*(\S+)", _whois("whois.iana.org", ending))
+        _whois_server[ending] = hit.group(1) if hit else ""
+    hit = CREATED.search(_whois(_whois_server[ending], domain)) if _whois_server[ending] else None
+    return datetime(*map(int, hit.groups()), tzinfo=timezone.utc) if hit else None
+
+
 def prefetch(hosts: list[str]) -> None:
     """Start the registry lookups as soon as the links are known, while the other agents work."""
     for h in hosts:
@@ -96,7 +121,10 @@ def _age(domain: str) -> int | None:
                     born = datetime.fromisoformat(e["eventDate"].replace("Z", "+00:00"))
                     age = (datetime.now(timezone.utc) - born).days
                     break
-    except (httpx.HTTPError, ValueError, KeyError):
+        if age is None and domain.rsplit(".", 1)[-1] not in _bootstrap:
+            born = _born_whois(domain)
+            age = (datetime.now(timezone.utc) - born).days if born else None
+    except (httpx.HTTPError, OSError, ValueError, KeyError):
         return None  # not remembered: the next check asks again
     with _lock:
         _cache[domain] = (time.time(), {"age": age})
@@ -130,8 +158,31 @@ BRANDS = {"mtn": ("mtn.cm", "mtnonline.com", "mtn.com"), "momo": ("mtn.cm", "mtn
           "minesup": ("minesup.gov.cm",), "unicef": ("unicef.org",), "whatsapp": ("whatsapp.com", "wa.me"), "facebook": ("facebook.com", "fb.com"),
           "paypal": ("paypal.com",), "afriland": ("afrilandfirstbank.com",), "ecobank": ("ecobank.com",), "uba": ("ubagroup.com",), "bicec": ("bicec.com",)}
 CHEAP_ENDINGS = {"xyz", "top", "click", "icu", "buzz", "sbs", "cyou", "monster", "tk", "ml", "ga", "cf", "gq", "rest", "cfd", "lol", "work", "shop", "site", "online", "live", "vip"}
-FREE_BUILDERS = ("blogspot.", "wixsite.com", "weebly.com", "github.io", "firebaseapp.com", "web.app", "netlify.app", "vercel.app", "glitch.me", "000webhostapp.com",
-                 "godaddysites.com", "google.com/forms", "forms.gle", "sites.google.com", "wordpress.com", "carrd.co", "webflow.io", "pages.dev")
+# forms: the address is the form maker's, so it says nothing about who is asking
+FORM_HOSTS = ("forms.gle", "docs.google.com", "forms.office.com", "forms.microsoft.com", "forms.cloud.microsoft", "typeform.com", "tally.so", "jotform.com",
+              "surveymonkey.com", "kobotoolbox.org", "cognitoforms.com", "zohopublic.com", "airtable.com")
+FREE_BUILDERS = FORM_HOSTS + ("blogspot.", "wixsite.com", "weebly.com", "github.io", "firebaseapp.com", "web.app", "netlify.app", "vercel.app", "glitch.me", "000webhostapp.com",
+                 "godaddysites.com", "google.com/forms", "sites.google.com", "wordpress.com", "carrd.co", "webflow.io", "pages.dev")
+
+
+# Endings whose registry gives a name only to the kind of body it is for, after checking it. A plain .cm, .com or .org is sold to
+# anyone, so it proves nothing. Such a site can still be broken into: this says whose page it is, never that a message is true.
+# Sources: the registries' rules as summarised on Wikipedia (.gov, .edu, .int, .uk, .ng, .cn, .cm), read 12 December 2026;
+# gouv.fr and gc.ca are the two governments' own zones
+CLOSED_ENDINGS = ("gov", "mil", "edu", "int", "gov.cm", "gouv.fr", "gc.ca", "gov.uk", "ac.uk", "gov.ng", "edu.ng", "gov.cn", "edu.cn")
+
+
+def closed(host: str) -> bool:
+    return host.lower().strip(".").endswith(tuple("." + e for e in CLOSED_ENDINGS))
+
+
+def is_form(host: str) -> bool:
+    return any(host == h or host.endswith("." + h) for h in FORM_HOSTS)
+
+
+def built_free(host: str) -> bool:
+    """A page anyone can put up on somebody else's site: the age of that site says nothing about the page."""
+    return any(host == f.rstrip(".") or host.endswith("." + f.rstrip(".")) or f in host for f in FREE_BUILDERS if "/" not in f)
 
 
 def shape(host: str) -> list[tuple[str, str, str]]:
@@ -152,7 +203,7 @@ def shape(host: str) -> list[tuple[str, str, str]]:
                 out.append(("strong", f"The address contains the name {brand.upper() if len(brand) < 5 else brand.title()} but is not their site (theirs ends in {official[0]})",
                             f"L'adresse contient le nom {brand.upper() if len(brand) < 5 else brand.title()} mais n'est pas leur site (le leur finit par {official[0]})"))
                 break
-    if any(host == f.rstrip(".") or host.endswith(("." + f).rstrip(".")) or f in host for f in FREE_BUILDERS if "/" not in f):
+    if built_free(host):
         out.append(("weak", "It is a page anyone can build for free, not a company's own website",
                     "C'est une page que n'importe qui peut créer gratuitement, pas le site propre d'une entreprise"))
     elif dom.rsplit(".", 1)[-1] in CHEAP_ENDINGS and dom not in {"live", "online"}:
