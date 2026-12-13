@@ -10,7 +10,7 @@ from decimal import Decimal
 # column order and primary key of every table, used to turn INSERT OR REPLACE into an upsert
 TABLES: dict[str, tuple[list[str], list[str]]] = {
     "checks": (["id", "created", "masked_text", "verdict", "confidence", "language", "numbers", "links", "scam_types", "campaign_id", "run_id", "channel",
-                "operator", "amount_fcfa", "scheme", "carriers", "case_id", "case_text", "superseded_by"], ["id"]),
+                "operator", "amount_fcfa", "scheme", "carriers", "case_id", "case_text", "superseded_by", "test"], ["id"]),
     "analysts": (["email", "name", "org", "role", "salt", "pw_hash", "created"], ["email"]),
     "receipts": (["id", "created", "receipt"], ["id"]),
     "answers": (["key", "created", "card", "hits"], ["key"]),
@@ -41,7 +41,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS checks (
   id TEXT PRIMARY KEY, created TEXT, masked_text TEXT, verdict TEXT, confidence REAL, language TEXT,
   numbers TEXT, links TEXT, scam_types TEXT, campaign_id TEXT, run_id TEXT, channel TEXT,
-  operator TEXT, amount_fcfa BIGINT, scheme TEXT, carriers TEXT, case_id TEXT, case_text TEXT, superseded_by TEXT
+  operator TEXT, amount_fcfa BIGINT, scheme TEXT, carriers TEXT, case_id TEXT, case_text TEXT, superseded_by TEXT, test TEXT
 );
 CREATE TABLE IF NOT EXISTS analysts (
   email TEXT PRIMARY KEY, name TEXT, org TEXT, role TEXT, salt TEXT, pw_hash TEXT, created TEXT
@@ -146,7 +146,7 @@ class Conn:
             self._c.execute(statement)
         # a database made before these columns existed gains them; asked first, since not every dialect has ADD COLUMN IF NOT EXISTS
         have = {r["column_name"] for r in self._c.execute("SELECT column_name FROM information_schema.columns WHERE table_name = 'checks' AND table_schema = current_schema()")}
-        for col in ("case_id", "case_text", "superseded_by"):
+        for col in ("case_id", "case_text", "superseded_by", "test"):
             if col not in have:
                 self._c.execute(f"ALTER TABLE checks ADD COLUMN {col} TEXT")
         from . import store

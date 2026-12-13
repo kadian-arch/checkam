@@ -8,6 +8,8 @@ __pycache__/
 logs/
 data/world.json
 data/checkam.db
+data/checkam.db-*
+data/backups/
 data/embeddings*.json.tmp
 data/embeddings.json
 dist/

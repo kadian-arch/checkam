@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { loadOfflineModel, looksRisky } from "./offline";
+import { testing } from "./tester";
 import { api, streamCheck, MAX_SHOTS, type Card, type Context, type TraceLine, type PublicStats } from "./api";
 import { phase } from "./checkRun";
 import { fill, plural, LANGS, pickLang, type Dict, type Lang } from "./i18n";
@@ -24,6 +25,9 @@ const PAGES: Record<string, Page> = { "/privacy": "privacy", "/terms": "terms", 
 // iPhones do not let a web app into the share sheet, so iPhone users share to Telegram and the bot instead
 const isIOS = typeof navigator !== "undefined" && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
 const canPaste = typeof navigator !== "undefined" && !!navigator.clipboard?.readText;
+
+// the first word is already written, so the bot answers in the language of this page
+export const whatsapp = (lang: Lang) => `https://wa.me/237640951202?text=${lang === "fr" ? "Bonjour" : "Hello"}`;
 
 type InstallEvent = Event & { prompt: () => Promise<void> };
 
@@ -119,6 +123,7 @@ export default function Site() {
       </header>
 
       <main id="main" tabIndex={-1}>
+        {testing() && <p className="notice" role="status">{t.test_mode}</p>}
         {page === "home" && location.pathname !== "/" && <p className="notice" role="status">{t.page_missing}</p>}
       {page === "paid" ? <PaidPage t={t} lang={lang} /> : page === "pay" || page === "call" || page === "library" ? (
         <Suspense fallback={<p className="muted page-wait" role="status">{t.loading}</p>}>
@@ -130,7 +135,18 @@ export default function Site() {
         <RadarStrip t={t} radar={stats?.radar} />
         <How t={t} />
         <Alerts t={t} lang={lang} />
-        <section className="duo single">
+        <section className="duo">
+          <div className="panel chats" id="chats">
+            <h2>{t.chats_title}</h2>
+            <p>{t.chats_sub}</p>
+            <div className="chat-row">
+              <div className="chat-links">
+                <a className="chat-btn wa" href={whatsapp(lang)} target="_blank" rel="noopener">{t.chats_whatsapp}</a>
+                <a className="chat-btn" href="https://t.me/checkam_bot" target="_blank" rel="noopener">{t.chats_telegram}</a>
+              </div>
+              <figure className="chat-qr"><img src={`/whatsapp-qr-${lang}.svg`} alt={t.chats_qr} width={132} height={132} loading="lazy" /><figcaption>{t.chats_scan}</figcaption></figure>
+            </div>
+          </div>
           <div className="panel install">
             <h2>{t.install_title}</h2>
             <p>{t.install_sub}</p>
@@ -144,7 +160,7 @@ export default function Site() {
       <footer className="foot">
         <div className="brand small"><Logo /><span>Check<b>Am</b></span></div>
         <p>{t.footer_data}</p>
-        <p className="foot-links"><a href="/paid">{t.nav_paid}</a> · <a href="/library">{t.nav_library}</a> · <a href="/privacy">{t.privacy_title}</a> · <a href="/terms">{t.terms_title}</a> · <a href="/analyst">{t.footer_analysts}</a> · <Feedback lang={lang} /></p>
+        <p className="foot-links"><a href="/paid">{t.nav_paid}</a> · <a href="/library">{t.nav_library}</a> · <a href="/privacy">{t.privacy_title}</a> · <a href="/terms">{t.terms_title}</a> · <a href="/analyst">{t.footer_analysts}</a> · <a href={whatsapp(lang)} target="_blank" rel="noopener">WhatsApp</a> · <a href="https://t.me/checkam_bot" target="_blank" rel="noopener">Telegram</a> · <Feedback lang={lang} /></p>
       </footer>
     </div>
   );
@@ -376,7 +392,7 @@ ${t.followup_prefix} ${a})`; setText(more); setCard(null); go(sender, more, card
             <details className="ios-hint">
               <summary>{t.ios_share_title}</summary>
               <ol>{t.ios_share_steps.map((s) => <li key={s}>{s}</li>)}</ol>
-              <p>{t.ios_share_other} <a href="https://t.me/checkam_bot" target="_blank" rel="noopener">@checkam_bot</a>.</p>
+              <p>{t.ios_share_other} <a href={whatsapp(lang)} target="_blank" rel="noopener">WhatsApp</a>.</p>
             </details>
           )}
         </div>

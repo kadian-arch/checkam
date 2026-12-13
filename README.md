@@ -5,13 +5,14 @@
 [![CI](https://github.com/kadian-arch/checkam/actions/workflows/ci.yml/badge.svg)](https://github.com/kadian-arch/checkam/actions/workflows/ci.yml)
 [![Live](https://img.shields.io/badge/live-checkam.me-F5A623)](https://checkam.me)
 [![Telegram](https://img.shields.io/badge/Telegram-%40checkam__bot-26A5E4?logo=telegram&logoColor=white)](https://t.me/checkam_bot)
+[![WhatsApp](https://img.shields.io/badge/WhatsApp-%2B237%20640%2095%2012%2002-25D366?logo=whatsapp&logoColor=white)](https://wa.me/237640951202?text=Hello)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)](api/requirements.txt)
 [![Dataset DOI](https://img.shields.io/badge/data-10.5281%2Fzenodo.23287617-1682D4)](https://doi.org/10.5281/zenodo.23287617)
 
 CheckAm is a fraud protection and fraud intelligence platform for Cameroon, in English and French (Pidgin is understood, not offered as a display language). A person can check a message, a link, a phone number, a screenshot or a spoken story, from any channel (SMS, a call they describe, WhatsApp, social media, email, someone in person), for any kind of fraud: mobile money, fake jobs and scholarships, impersonation of operators and officials, investment and prize schemes, parcels, romance, phishing and more. They get an answer in under a minute with the evidence behind every claim, the real message it imitates when there is one, and the next steps that fit the situation. Nothing needs a sign-up and the phone number is never stored.
 
-The same checks feed the institutions. Messages are linked into campaigns, and the analyst desk, with roles for operators, banks and regulators, lets a fraud team open any record (a check, a number, a campaign, an alert), act on the numbers and links behind a campaign, and publish signed public alerts that warn everyone. Shops, wallets and banks can ask for a risk answer through a merchant and fintech API (built; keys are issued by an administrator). Checks can be made on the web app and on a Telegram bot. A WhatsApp channel is built but not live yet.
+The same checks feed the institutions. Messages are linked into campaigns, and the analyst desk, with roles for operators, banks and regulators, lets a fraud team open any record (a check, a number, a campaign, an alert), act on the numbers and links behind a campaign, and publish signed public alerts that warn everyone. Shops, wallets and banks can ask for a risk answer through a merchant and fintech API (built; keys are issued by an administrator). Checks can be made on the web app, on WhatsApp and on Telegram.
 
 ![A real check on checkam.me: a "send it back" MoMo message answered as a scam, with the evidence](docs/img/checkam-demo.gif)
 
@@ -20,8 +21,8 @@ The same checks feed the institutions. Messages are linked into campaigns, and t
 | | |
 |---|---|
 | Web app (any phone, installs like an app) | https://checkam.me |
-| Telegram bot | https://t.me/checkam_bot |
-| WhatsApp channel | built, not live yet |
+| WhatsApp | https://wa.me/237640951202 (+237 640 95 12 02) |
+| Telegram | https://t.me/checkam_bot |
 | Analyst desk | https://checkam.me/analyst (invitation only) |
 | Project document (requirements, design, tests) | [docs/CheckAm_Project_Document.pdf](docs/CheckAm_Project_Document.pdf) |
 | Operations and security notes | [docs/OPERATIONS.md](docs/OPERATIONS.md), [SECURITY.md](SECURITY.md) |
@@ -37,7 +38,7 @@ Fraud reaches every part of Cameroon, mobile money scams most of all, and victim
 - **Vets links like an analyst.** Who the message claims to be against where the link really goes; how old the site is, read from the public domain registry (RDAP); and what the address itself gives away: a look-alike of MTN, Orange or a government name, a bare number address, foreign letters made to look like ours, a free page builder, an ending scam sites buy because it costs nothing.
 - **Speaks the way people write and talk.** The site and the answers are in English and French. It understands Pidgin, texting spellings and mixed languages, and takes dictation in English, French or Pidgin, with plain help for phones that block the microphone. Spoken numbers ("six five five one one two two three three", "cinq mille francs") become digits before the checks run. Nobody is judged on grammar.
 - **Gives advice that fits the situation.** From what the message does (asks for money back, a code, an ID, a fee, a call) first, and from the kind of scam only when the text supports it. Official numbers come from a validated file, never from the model. Eighteen named scam types; a message that fits none still gets safe general steps, a note that the kind is not known yet, and a place in the analyst review queue.
-- **Is gentle with people who already paid.** "I sent money", "I gave a code", "I sent my ID": each opens the steps for that situation (on the site and as buttons on Telegram).
+- **Is gentle with people who already paid.** "I sent money", "I gave a code", "I sent my ID": each opens the steps for that situation (on the site and as buttons on WhatsApp and Telegram).
 - **Signed answers.** Every answer has a link like `checkam.me/v/C-1a2b3c4d` signed with Ed25519, so a doctored screenshot cannot pass as a CheckAm answer. The message itself is never shown.
 - **Going round this week, and public alerts.** The home page shows what is going round this week, counted from anonymous checks. Alerts are signed and hash-chained so none can be quietly edited or removed.
 - **Learns from analysts, not from scammers.** "This looks wrong" waits for an analyst. What they confirm is remembered and recalled on similar messages.
@@ -47,13 +48,14 @@ Fraud reaches every part of Cameroon, mobile money scams most of all, and victim
 - **Serves shops, wallets and banks.** `POST /api/v1/risk` returns low, medium, high or unknown with reasons, evidence ids and a signature, from the same agents and the same verdict gate. Nothing about the customer is stored. An administrator issues and revokes keys.
 - **Opens the link for you.** The server looks at the page from a safe distance: where it ends, whether it asks for a PIN or a password, whether it downloads an app. It types nothing, sends nothing and reaches public addresses only. Set `CHECKAM_OPEN_LINKS=false` to turn it off.
 - **Finds out whose link it is.** When a message speaks for a company, Microsoft's records and the company's own website can prove that a form, a chat or a short link is really theirs, so a genuine one is not taken for a fake. No proof is said as no proof.
-- **Seals what you send.** Under HTTPS, the browser locks each message with a key that exists only in the server's memory and changes daily, so companies carrying the traffic cannot read it. This is not end-to-end encryption: the server must read a message to check it. See `api/checkam/sealed.py`.
+- **Answers in one language.** The site follows the phone or the person's choice. On WhatsApp and Telegram the language a person picks stays, whatever language the message they forward is in.
+- **Keeps its records safe.** Everything travels over HTTPS. A locked copy (AES-256-GCM) of all the records is made each day, opened again to prove it works, and refuses to open if one byte was changed. See `api/checkam/backup.py`.
 - **Reads the QR code in a picture.** On any phone, on the site, Telegram and WhatsApp. The link inside is checked like any link. iPhone photos (HEIC) are read too.
 - **Listens to voice notes.** Forward one to the bot, add the file on the site, or speak. The words are written down, shown to you and checked like a typed message. The recording is not kept. Pidgin is heard less well than English and French, so the words are always shown before you rely on the answer.
 - **Helps during a call.** Tap what the caller is asking for and a meter rises at once, before anything is sent. It never says a call is safe.
 - **Helps the analyst, who decides.** The model drafts the note beside a decision from what the case holds, and puts flagged checks that tell the same story in other words side by side. Neither can change a verdict.
-- **Counts honestly.** A follow-up to an answer (who sent it, a detail we asked for) is the same case, never another check.
-- **Built for every phone.** 320 px screens and up, light or dark, installable, English or French, a one-tap paste, screenshots, share-to-CheckAm, voice, Telegram.
+- **Counts honestly.** A follow-up to an answer (who sent it, a detail we asked for) is the same case, never another check. The team's own tests run in a test mode and are left out of every public figure.
+- **Built for every phone.** 320 px screens and up, light or dark, installable, English or French, a one-tap paste, screenshots, share-to-CheckAm, voice, WhatsApp, Telegram.
 
 ## How it works
 
@@ -109,11 +111,11 @@ Set `MODEL_API_KEY` (an OpenAI-compatible endpoint; we use NVIDIA Nemotron) for 
 | `GET /receipts/{id}` | is this CheckAm answer real |
 | `POST /api/v1/risk` | merchant and fintech risk answer (needs an API key from an administrator) |
 | `POST /telegram/{secret}` | the Telegram webhook |
-| `/whatsapp/webhook` | the WhatsApp webhook (built, off until its settings are set; the channel is not live) |
+| `/whatsapp/webhook` | the WhatsApp webhook (off until its settings are set) |
 
 ## Tests
 ```bash
-python -m pytest -q api/tests          # more than 700 tests, offline
+python -m pytest -q api/tests          # more than 900 tests, offline
 cd engines/world-model && npm run conformance
 cd engines/scout-intent && npm run evals
 ```
@@ -174,7 +176,8 @@ Report a vulnerability privately: [SECURITY.md](SECURITY.md).
 - A receipt or bank notice with no sender shown can be impossible to judge; CheckAm then asks who sent it.
 - Speech recognition runs in the person's browser and quality depends on the phone and language; Pidgin has no dedicated recogniser, so it is heard as the nearest English.
 - Answers are advice to confirm through official channels, not a guarantee.
-- The WhatsApp channel is built and tested against a fake Meta client but is not live. The Telegram bot and the web app are.
+- The WhatsApp number answers since 13 December 2026. Meta allows it 1,000 free replies a month, and shows the name CheckAm at the top of a chat only after it has verified the business. Until then a person sees the number.
+- Some official sites refuse automated readers or have an expired certificate. For those CheckAm uses the links it read earlier, with their date, or says it found no proof.
 - Screenshot tamper hints are statistical signs only, measured on synthetic images (40 per class). No genuine image was flagged: 0 of 80 clean JPEGs, 0 of 40 clean PNGs, and 0 of 80 screenshots that show the same message twice. Caught: a pasted flat patch 37 of 40 (40 of 40 after a re-save), a copied region 40 of 40 in JPEG and in a grainy PNG, an editor tag 40 of 40. Missed: a patch given matching grain (0 of 40) and a number typed over a flat PNG in the same font (0 of 40), which leaves no pixel trace at all; for that case CheckAm relies on content, never trusting a receipt by its words and telling the person to dial the operator's balance code. A screenshot of a screenshot also passes. The offline quick check sees only the words of one message and is far weaker than the full check.
 - CheckAm checks what a person sends it. It does not watch a phone, block anything or protect against fraud nobody shows it. See the plan below.
 - Another project elsewhere (an anti-fraud tool from Nigeria) also uses the name CheckAm. This one is an independent student project for Cameroon, with its own code and data.

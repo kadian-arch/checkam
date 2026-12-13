@@ -67,8 +67,8 @@ def db():
         from . import pgcompat
         return pgcompat.Conn(config.DATABASE_URL)
     config.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    c = sqlite3.connect(config.DB_PATH, check_same_thread=False)
-    c.row_factory = sqlite3.Row
+    c = _link()
+    c.execute("PRAGMA journal_mode=WAL")  # reading goes on while another request writes
     c.executescript(SCHEMA)
     have = {r[1] for r in c.execute("PRAGMA table_info(alerts)")}
     for col in ("contract_id", "prev_hash", "hash", "signature"):
@@ -76,7 +76,7 @@ def db():
             c.execute(f"ALTER TABLE alerts ADD COLUMN {col} TEXT")
     have = {r[1] for r in c.execute("PRAGMA table_info(checks)")}
     for col, kind in (("operator", "TEXT"), ("amount_fcfa", "INTEGER"), ("scheme", "TEXT"), ("carriers", "TEXT"),
-                      ("case_id", "TEXT"), ("case_text", "TEXT"), ("superseded_by", "TEXT")):
+                      ("case_id", "TEXT"), ("case_text", "TEXT"), ("superseded_by", "TEXT"), ("test", "TEXT")):
         if col not in have:
             c.execute(f"ALTER TABLE checks ADD COLUMN {col} {kind}")
     for table, cols in (("watch", ("priority", "owner", "due")), ("reports_issued", ("issued_name", "issued_org", "scope")), ("alert_scope", ("source",))):
@@ -98,19 +98,36 @@ def db():
     return c
 
 
+def _link() -> sqlite3.Connection:
+    c = sqlite3.connect(config.DB_PATH, check_same_thread=False, timeout=30)
+    c.row_factory = sqlite3.Row
+    return c
+
+
 _conn = None
+_opening = threading.RLock()
+_mine = threading.local()
 
 
 def conn() -> sqlite3.Connection:
+    """The database, through a connection of this thread's own. On a shared one, two requests asking the same question at the same
+    moment could get each other's row. The first connection prepares the tables; PostgreSQL's client already keeps requests apart."""
     global _conn
     if _conn is None:
-        _conn = db()
-    return _conn
+        with _opening:
+            if _conn is None:
+                _conn = db()
+    if config.DATABASE_URL:
+        return _conn
+    if getattr(_mine, "of", None) is not _conn:
+        _mine.c, _mine.of = _link(), _conn
+    return _mine.c
 
 
 # One row per thing a person asked about. A follow-up (who sent it, an answer to our question) is saved as its own row with its own
 # signed answer, and it takes the place of the answer it continues, so every figure counts the case once, with its latest verdict.
-CASES = "CREATE VIEW cases AS SELECT * FROM checks WHERE superseded_by IS NULL"
+# A check made in test mode by the team (testers.py) is kept and answered, and counted nowhere.
+CASES = "CREATE VIEW cases AS SELECT * FROM checks WHERE superseded_by IS NULL AND test IS NULL"
 CASE_SECONDS = 24 * 3600
 
 
@@ -132,9 +149,9 @@ def save_check(row: dict) -> None:
         if row.get("follows"):
             conn().execute("UPDATE checks SET superseded_by = ? WHERE id = ?", (row["id"], row["follows"]))
         conn().execute(
-            "INSERT OR REPLACE INTO checks (id, created, masked_text, verdict, confidence, language, numbers, links, scam_types, campaign_id, run_id, channel, operator, amount_fcfa, scheme, carriers, case_id, case_text) "
-            "VALUES (:id,:created,:masked_text,:verdict,:confidence,:language,:numbers,:links,:scam_types,:campaign_id,:run_id,:channel,:operator,:amount_fcfa,:scheme,:carriers,:case_id,:case_text)",
-            {"operator": "other", "amount_fcfa": None, "scheme": None, "case_id": None, "case_text": None, **{k: v for k, v in row.items() if k != "follows"}, "numbers": json.dumps(row.get("numbers", [])), "links": json.dumps(row.get("links", [])),
+            "INSERT OR REPLACE INTO checks (id, created, masked_text, verdict, confidence, language, numbers, links, scam_types, campaign_id, run_id, channel, operator, amount_fcfa, scheme, carriers, case_id, case_text, test) "
+            "VALUES (:id,:created,:masked_text,:verdict,:confidence,:language,:numbers,:links,:scam_types,:campaign_id,:run_id,:channel,:operator,:amount_fcfa,:scheme,:carriers,:case_id,:case_text,:test)",
+            {"operator": "other", "amount_fcfa": None, "scheme": None, "case_id": None, "case_text": None, "test": None, **{k: v for k, v in row.items() if k != "follows"}, "numbers": json.dumps(row.get("numbers", [])), "links": json.dumps(row.get("links", [])),
              "scam_types": json.dumps(row.get("scam_types", [])), "carriers": json.dumps(row.get("carriers", []))})
         conn().commit()
 
@@ -770,11 +787,28 @@ def add_monthly(rows: list[dict]) -> None:
     """Anonymous counts by month, kind of scam and verdict: kept for good, so totals and trends survive the archive."""
     with _lock:
         for r in rows:
-            if r.get("superseded_by"):
-                continue  # its follow-up is the one that counts
+            if r.get("superseded_by") or r.get("test"):
+                continue  # its follow-up is the one that counts; a test counts nowhere
             conn().execute("INSERT INTO monthly_stats VALUES (?,?,?,1) ON CONFLICT(month, scheme, verdict) DO UPDATE SET n = monthly_stats.n + 1",
                            ((r.get("created") or "")[:7], r.get("scheme") or "unknown", r.get("verdict") or "unknown"))
         conn().commit()
+
+
+def checks_between(start: str, end: str) -> list[dict]:
+    return [dict(r) for r in conn().execute("SELECT * FROM checks WHERE created >= ? AND created <= ? ORDER BY created DESC", (start, end + "\uffff")).fetchall()]
+
+
+def mark_tests(check_ids: list[str], test: bool) -> int:
+    """Leave these checks out of every figure, or count them again. A follow-up and what it continues are one case, so they go together."""
+    done = 0
+    with _lock:
+        for cid in check_ids:
+            r = conn().execute("SELECT case_id FROM checks WHERE id = ?", (cid,)).fetchone()
+            if r:
+                case = r["case_id"] or cid
+                done += conn().execute("UPDATE checks SET test = ? WHERE id = ? OR id = ? OR case_id = ?", ("1" if test else None, cid, case, case)).rowcount
+        conn().commit()
+    return done
 
 
 def delete_check(check_id: str) -> dict:

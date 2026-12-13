@@ -17,7 +17,7 @@ import traceback
 
 import httpx
 
-from . import agents, assistant, claims, config, heard, kv, security, telegram
+from . import agents, assistant, claims, config, heard, kv, security, telegram, testers
 from .adapters import pictures, speech
 
 # Meta removes each Graph API version about two years after release (v21.0 goes on 21 January 2027); v25.0 is
@@ -66,7 +66,7 @@ def address(to: str) -> dict:
 
 
 class Cloud:
-    """The only place that talks to Meta. Tests replace `whatsapp.client` with an object that has the same two methods."""
+    """The only place that talks to Meta. Tests replace `whatsapp.client` with an object that has the same methods."""
 
     def __init__(self):
         self._http = httpx.Client(timeout=30)
@@ -76,9 +76,11 @@ class Cloud:
 
     def send(self, phone_number_id: str, to: str, text: str) -> str | None:
         """Send one text message; returns the id Meta gave it (a later reply names it), or None."""
+        return self._post(phone_number_id, to, {"type": "text", "text": {"body": text[:4000], "preview_url": False}})
+
+    def _post(self, phone_number_id: str, to: str, what: dict) -> str | None:
         try:
-            r = self._http.post(f"{GRAPH}/{phone_number_id}/messages", headers=self._auth(),
-                                json={"messaging_product": "whatsapp", **address(to), "type": "text", "text": {"body": text[:4000], "preview_url": False}})
+            r = self._http.post(f"{GRAPH}/{phone_number_id}/messages", headers=self._auth(), json={"messaging_product": "whatsapp", **address(to), **what})
             out = r.json()
         except (httpx.HTTPError, ValueError):
             print("whatsapp send: no answer", file=sys.stderr, flush=True)
@@ -87,6 +89,15 @@ class Cloud:
             print(f"whatsapp send refused: {r.status_code} {(out.get('error') or {}).get('message', '')}", file=sys.stderr, flush=True)  # never the number
             return None
         return ((out.get("messages") or [{}])[0]).get("id")
+
+    def offer(self, phone_number_id: str, to: str, text: str, buttons: list[tuple[str, str]], foot: str = "", picture: str = "") -> str | None:
+        """A message with up to three buttons under it, and a picture above when one is given. If Meta refuses it, the words still go out."""
+        box = {"type": "button", "body": {"text": text}, "action": {"buttons": [{"type": "reply", "reply": {"id": i, "title": title}} for i, title in buttons[:3]]}}
+        if foot:
+            box["footer"] = {"text": foot}
+        if picture:
+            box["header"] = {"type": "image", "image": {"link": picture}}
+        return self._post(phone_number_id, to, {"type": "interactive", "interactive": box}) or self.send(phone_number_id, to, text)
 
     def typing(self, phone_number_id: str, message_id: str) -> None:
         """Mark the message read and show "typing…" while the agents work. Meta counts every message we send against a free
@@ -120,42 +131,116 @@ client = Cloud()
 
 # ---------------------------------------------------------------------------------------------------------------- words
 TEXT = {
-    "en": {"start": "Hi, I'm *CheckAm* 🛡️\n\nForward me anything that feels off (a message, a job or scholarship offer, a prize, a seller, a romance, a threat), or send a screenshot or a voice note. "
-                    "I compare it with real scam reports and official messages, then tell you what it is, why, and what to do. There is no sign-up and I do not keep your number.\n\n"
-                    "Try it: forward the last suspicious message you got. Send *privacy* to see how I treat your data.",
+    "en": {"start": "Got a message you are not sure about? I check it and tell you if it is real or a scam, before you pay.\n\n"
+                    "*Send me any of these*\n💬 the message, a link or a phone number\n📷 a screenshot or a photo\n🎙️ a voice note\n\n"
+                    "*You get back*\n✅ a clear answer\n✅ the reasons\n✅ what to do now",
+           "foot": "Free. No sign-up. Your number is never kept.",
+           "b_paid": "I already paid", "b_privacy": "My privacy", "b_right": "👍 Good answer", "b_wrong": "👎 It is wrong",
            "busy": "Too many checks from this chat. Try again in {s} s.", "error": "The check failed. Please try again in a minute.",
-           "ask": "To decide, I need to know:", "reply": "Reply to this message in your own words and I'll check again with your answer.",
+           "ask": "To decide, I need to know:", "reply": "Answer here in your own words and I check again.",
            "who": "Who sent it? Reply to this message with the name or number shown at the top of the message on your phone.",
            "unsupported": "I can read text, links, screenshots, photos and voice notes, but not this kind of file. Type or paste what it says, or send a screenshot of it, and I will check it.",
            "waiting_hint": "(I am still waiting for the sender, or what the message asks, if you want me to look at it again.)",
-           "signed": "🔏 Signed answer", "privacy": "*Your privacy*\nI never keep your own phone number. Numbers in the messages you send are replaced by codes before anything is saved. "
-                                                "If a message is judged a scam, the number it asks you to call or pay is also kept encrypted so fraud teams can act on it; only the administrator can open it, "
-                                                "for a written reason that is logged. Codes and PINs you type are removed, and screenshots and voice notes are never stored. To read or hear one, it is sent as it is to an AI service. "
-                                                "I do not publish or sell messages. To have a check removed, write to groundtruth.cm@gmail.com with its signed link."},
-    "fr": {"start": "Bonjour, je suis *CheckAm* 🛡️\n\nTransférez-moi tout ce qui vous paraît louche (message, offre d'emploi ou de bourse, gain, vendeur, relation, menace), ou envoyez une capture d'écran ou un message vocal. "
-                    "Je le compare à de vrais signalements et de vrais messages officiels, puis je vous dis ce que c'est, pourquoi, et quoi faire. Aucune inscription, et je ne garde pas votre numéro.\n\n"
-                    "Essayez : transférez le dernier message suspect que vous avez reçu. Envoyez *confidentialité* pour voir comment je traite vos données.",
+           "signed": "🔏 Signed answer",
+           "privacy": "*Your privacy*\n\n"
+                      "🔒 *Your number is never kept.* I use it to answer you, nothing else.\n"
+                      "🔢 *Numbers in your messages become codes* before anything is saved. PINs and codes are removed.\n"
+                      "🖼️ *Screenshots and voice notes are not kept.* An AI service reads them once, as they are, so hide anything private first.\n"
+                      "🚨 *If it is a scam,* the number asking for money is kept locked for fraud teams. Only the administrator can open it, and must write down why.\n"
+                      "🚫 I never sell or publish your messages.\n\n"
+                      "Want a check removed? Write to groundtruth.cm@gmail.com with its signed link.\nEverything in detail: https://checkam.me/privacy",
+           "help": "*What you can send me*\n💬 a message, a link, a number, a screenshot or a voice note, and I check it\n\n"
+                   "*Or one of these words*\n*paid*: you already paid or gave a code\n*pay*: before you pay someone\n*call*: you are on a call\n*alerts*: scams going round\n"
+                   "*privacy*: how I treat your data\n*language*: change language"},
+    "fr": {"start": "Vous avez reçu un message et vous avez un doute ? Je le vérifie et je vous dis s'il est vrai ou si c'est une arnaque, avant que vous ne payiez.\n\n"
+                    "*Envoyez-moi*\n💬 le message, un lien ou un numéro\n📷 une capture d'écran ou une photo\n🎙️ un message vocal\n\n"
+                    "*Vous recevez*\n✅ une réponse claire\n✅ les raisons\n✅ quoi faire maintenant",
+           "foot": "Gratuit. Sans inscription. Numéro jamais conservé.",
+           "b_paid": "J'ai déjà payé", "b_privacy": "Ma vie privée", "b_right": "👍 Bonne réponse", "b_wrong": "👎 C'est faux",
            "busy": "Trop de vérifications depuis cette conversation. Réessayez dans {s} s.", "error": "La vérification a échoué. Réessayez dans une minute.",
-           "ask": "Pour trancher, j'ai besoin de savoir :", "reply": "Répondez à ce message avec vos mots et je vérifie à nouveau avec votre réponse.",
+           "ask": "Pour trancher, j'ai besoin de savoir :", "reply": "Répondez ici avec vos mots et je vérifie à nouveau.",
            "who": "Qui l'a envoyé ? Répondez à ce message avec le nom ou le numéro affiché en haut du message sur votre téléphone.",
            "unsupported": "Je lis les textes, les liens, les captures, les photos et les messages vocaux, mais pas ce type de fichier. Écrivez ou collez ce qu'il dit, ou envoyez-en une capture, et je vérifie.",
            "waiting_hint": "(J'attends toujours l'expéditeur, ou ce que le message demande, si vous voulez que je le regarde à nouveau.)",
-           "signed": "🔏 Réponse signée", "privacy": "*Votre vie privée*\nJe ne garde jamais votre propre numéro. Les numéros des messages que vous envoyez sont remplacés par des codes avant toute sauvegarde. "
-                                                  "Si un message est jugé arnaque, le numéro qu'il demande d'appeler ou de payer est aussi conservé chiffré pour que les équipes anti-fraude puissent agir ; "
-                                                  "seul l'administrateur peut l'ouvrir, pour une raison écrite et enregistrée. Les codes et PIN que vous tapez sont supprimés, et les captures et messages vocaux ne sont jamais conservés. Pour les lire ou les écouter, ils sont envoyés tels quels à un service d'IA. "
-                                                  "Je ne publie ni ne vends aucun message. Pour faire supprimer une vérification, écrivez à groundtruth.cm@gmail.com avec son lien signé."},
+           "signed": "🔏 Réponse signée",
+           "privacy": "*Votre vie privée*\n\n"
+                      "🔒 *Votre numéro n'est jamais conservé.* Il me sert à vous répondre, rien d'autre.\n"
+                      "🔢 *Les numéros de vos messages deviennent des codes* avant toute sauvegarde. Les codes secrets sont supprimés.\n"
+                      "🖼️ *Les captures et les messages vocaux ne sont pas conservés.* Un service d'IA les lit une fois, tels quels : cachez d'abord ce qui est privé.\n"
+                      "🚨 *Si c'est une arnaque,* le numéro qui demande l'argent est gardé sous clé pour les équipes anti-fraude. Seul l'administrateur peut l'ouvrir, et il doit écrire pourquoi.\n"
+                      "🚫 Je ne vends et ne publie jamais vos messages.\n\n"
+                      "Pour faire supprimer une vérification, écrivez à groundtruth.cm@gmail.com avec son lien signé.\nTout en détail : https://checkam.me/privacy",
+           "help": "*Ce que vous pouvez m'envoyer*\n💬 un message, un lien, un numéro, une capture ou un message vocal, et je vérifie\n\n"
+                   "*Ou un de ces mots*\n*payé* : vous avez déjà payé ou donné un code\n*payer* : avant de payer quelqu'un\n*appel* : vous êtes au téléphone\n*alertes* : les arnaques du moment\n"
+                   "*confidentialité* : comment je traite vos données\n*langue* : changer de langue"},
 }
+NAMES = {"en": "English", "fr": "Français"}  # each language is offered under its own name, whatever the chat speaks
+PICTURE = telegram.SITE + "/whatsapp-{lang}.png"
 USER_ID = re.compile(r"[A-Z]{2}\.(?:ENT\.)?[A-Za-z0-9]{1,128}")
-HELP = re.compile(r"(?i)^\W*(/?start|/?help|aide|menu|/?aide)\W*$")
-PRIVACY = re.compile(r"(?i)^\W*/?(privacy|confidentialit[ée]|vie priv[ée]e)\W*$")
+
+# A message that is only one of these words is a request to the bot. (what it opens, English, French)
+WORDS = [
+    ("start", r"start|how does checkam work|hi|hello|hey|good (?:morning|afternoon|evening)", r"bonjour|bonsoir|salut|coucou|d[ée]marrer"),
+    ("help", r"help|menu", r"aide"),
+    ("privacy", r"privacy|my privacy", r"confidentialit[ée]|(?:ma )?vie priv[ée]e"),
+    ("paid", r"paid|i (?:have )?already paid(?: or gave a code)?", r"pay[ée]|j['’]?ai d[ée]j[àa] pay[ée]"),
+    ("pay", r"pay", r"payer"),
+    ("call", r"call|i am on a call(?: with someone asking for money)?", r"appel"),
+    ("alerts", r"alerts?", r"alertes?"),
+    ("language", r"language", r"langue"),
+    ("en", r"english|anglais", r"(?!)"),
+    ("fr", r"(?!)", r"fran[çc]ais|french"),
+]
+
+
+def asked_for(text: str) -> tuple[str, str]:
+    """("privacy", "fr") when the whole message is one of our words, with the language of that word; ("", "") otherwise."""
+    said = re.sub(r"^[\W_]+|[\W_]+$", "", text.lower())
+    said = re.sub(r"[\s,]+checkam$", "", said)
+    for what, en, fr in WORDS:
+        for lang, pattern in (("en", en), ("fr", fr)):
+            if re.fullmatch(pattern, said):
+                return what, lang
+    return "", ""
+
+
+# ----------------------------------------------------------------------------------------------- one language for each person
+# Meta does not say which language the phone is set to. So: the one the person picked with the button, else the one they write in, and
+# English until they have written anything. An answer is never in two languages.
+LANG_DAYS = 90
+_langs: dict[str, tuple[str, bool]] = {}  # person -> (language, picked by them)
+
+
+def _language(person: str) -> tuple[str, bool]:
+    if person not in _langs:
+        kept = (kv.get(f"wa:lang:{person}") or "").split("|")
+        if kept[0] in TEXT:
+            _langs[person] = (kept[0], kept[-1] == "picked")
+    return _langs.get(person, ("en", False))
+
+
+def _speaks(person: str, lang: str, picked: bool = False) -> None:
+    if not picked and _language(person)[1]:
+        return  # what they picked stays until they pick again
+    if len(_langs) > 20_000:
+        _langs.clear()
+    _langs[person] = (lang, picked)
+    kv.put(f"wa:lang:{person}", f"{lang}|{'picked' if picked else ''}", LANG_DAYS * 86400)
+
+
+def _known_words(text: str) -> str:
+    """The language a text is clearly in, "" when nothing in it tells."""
+    lang = agents._guess_lang(text)
+    return "fr" if lang == "fr" else "en" if re.search(r"(?i)\b(you|your|the|is|have|received|for|please|it|this|my)\b", text) else ""
 
 
 def _clean(s: str) -> str:
-    """WhatsApp reads * and _ as formatting: remove them from text we did not write, so a reason cannot break the layout."""
-    return re.sub(r"[*_~`]", "", html.unescape(str(s or ""))).strip()
+    """WhatsApp reads * and _ as formatting: remove them from text we did not write, so a reason cannot break the layout.
+    The star of an operator's code (*126#) stays: without it the code does something else."""
+    return re.sub(r"\*(?!\d[\d*]*#)|[_~`]", "", html.unescape(str(s or ""))).strip()
 
 
-def render(card: dict, ui: str, seconds: float | None = None) -> str:
+def render(card: dict, ui: str, seconds: float | None = None, most: int = 3) -> str:
     lang = card.get("language") if card.get("language") in TEXT else ui
     t, tg = TEXT[lang], telegram.TEXT[lang]
     label = telegram.LABEL[lang]["quiet"] if card.get("quiet") else telegram.LABEL[lang].get(card["verdict"], card["verdict"])
@@ -164,9 +249,9 @@ def render(card: dict, ui: str, seconds: float | None = None) -> str:
         out.append(_clean(card["explain"]))
     out += [f"ℹ️ {_clean(card[k])}" for k in ("qr_note", "image_note") if card.get(k)]
     if card.get("why"):
-        out += ["", f"*{tg['why']}*"] + [f"• {_clean(w['text'])}" for w in card["why"][:3]]
+        out += ["", f"*{tg['why']}*"] + [f"• {_clean(w['text'])}" for w in card["why"][:most]]
     if card.get("do_now"):
-        out += ["", f"*{tg['do']}*"] + [f"✅ {_clean(d)}" for d in card["do_now"][:3]]
+        out += ["", f"*{tg['do']}*"] + [f"✅ {_clean(d)}" for d in card["do_now"][:most]]
     if card.get("dont"):
         out += ["", f"*{tg['dont']}*"] + [f"⛔ {_clean(d)}" for d in card["dont"][:2]]
     foot = []
@@ -180,6 +265,69 @@ def render(card: dict, ui: str, seconds: float | None = None) -> str:
     if foot:
         out += ["", "_" + " · ".join(foot) + "_"]
     return "\n".join(out)[:3500]
+
+
+BODY = 1024  # the longest text Meta allows above buttons
+
+
+def _answer(card: dict, ui: str, seconds: float) -> tuple[str, list[tuple[str, str]]]:
+    """The answer and its buttons. A long answer loses its third reason
+    and third step before it loses the buttons, and never anything else."""
+    lang, check_id = card.get("language") if card.get("language") in TEXT else ui, card.get("check_id", "")
+    full = render(card, ui, seconds)
+    if not check_id or card.get("quiet"):
+        return full, []
+    t = TEXT[lang]
+    buttons = ([(f"a:money:{check_id}", t["b_paid"])] if card["verdict"] in ("scam", "suspicious") else []) + [(f"f:right:{check_id}", t["b_right"]), (f"f:wrong:{check_id}", t["b_wrong"])]
+    short = next((x for x in (full, render(card, ui, seconds, most=2)) if len(x) <= BODY), "")
+    return (short, buttons) if short else (full, [])
+
+
+def _plain(text: str) -> str:
+    """A page written for Telegram (HTML, slash commands) in WhatsApp's own marks."""
+    text = "\n".join(line for line in text.split("\n") if not line.startswith("/"))
+    return html.unescape(re.sub(r"</?i>", "_", re.sub(r"</?b>", "*", text))).strip()
+
+
+def _welcome(pid: str, to: str, ui: str) -> None:
+    t, other = TEXT[ui], "fr" if ui == "en" else "en"
+    client.offer(pid, to, t["start"], [("m:paid", t["b_paid"]), ("m:privacy", t["b_privacy"]), (f"l:{other}", NAMES[other])], t["foot"], PICTURE.format(lang=ui))
+
+
+def _open(pid: str, to: str, person: str, ui: str, what: str) -> None:
+    """One of the bot's own pages: the same texts as the site and Telegram, so a number is written in one place."""
+    if what in TEXT:
+        _speaks(person, what, picked=True)
+        _welcome(pid, to, what)
+    elif what == "start":
+        _welcome(pid, to, ui)
+    elif what == "language":
+        client.offer(pid, to, "🌍", [(f"l:{k}", name) for k, name in NAMES.items()])
+    elif what in ("help", "privacy"):
+        _send(pid, to, TEXT[ui][what])
+    else:
+        _send(pid, to, _plain(telegram.INFO[what][0](ui)))
+
+
+def _pressed(pid: str, to: str, person: str, ui: str, pressed: str) -> None:
+    """A press on one of our buttons."""
+    from . import store
+    m = re.fullmatch(r"([aflm]):([a-z]+)(?::(C-[0-9a-f]{8,16}))?", pressed)
+    if not m or not security.allowed(f"wacb:{person}", "default")[0]:
+        return
+    kind, what, check_id = m.groups()
+    if kind == "l" and what in TEXT or kind == "m" and what in ("paid", "privacy"):
+        _open(pid, to, person, ui, what)
+        return
+    row = store.get_check(check_id) if check_id else None
+    lang = row["language"] if row and row.get("language") in TEXT else ui
+    said = telegram.TEXT[lang]
+    if kind == "a" and what == "money":  # the official steps go out even when the saved check is gone
+        _open(pid, to, person, lang, "paid")
+    elif kind == "f" and what in ("right", "wrong"):
+        if what == "wrong" and row and not row.get("test"):
+            store.add_flag(check_id, "", "via WhatsApp: the person says this answer is wrong")
+        _send(pid, to, said["to_analyst"] if what == "wrong" else said["noted"])
 
 
 # ----------------------------------------------------------------------------------------------- who, seen, threads
@@ -227,7 +375,8 @@ def _send(pid: str, to: str, text: str) -> str | None:
 
 
 def _check(mid: str, pid: str, to: str, person: str, ui: str, text: str, media_ids: list[str], sender: str = "", follows: str = "", context: dict | None = None) -> None:
-    lang = ui if not text else ("fr" if agents._guess_lang(text) == "fr" else ui)
+    picked = _language(person)[1]  # the language they picked wins over the language of the message
+    lang = ui if picked or not text else ("fr" if agents._guess_lang(text) == "fr" else ui)
     client.typing(pid, mid)
     started = time.monotonic()
     try:
@@ -235,16 +384,19 @@ def _check(mid: str, pid: str, to: str, person: str, ui: str, text: str, media_i
         if media_ids and not images and not text:
             _send(pid, to, TEXT[lang]["error"])
             return
-        card = agents.run_check(text, images=images, sender=sender, echo=False, follows=follows, context=context)
+        card = agents.run_check(text, images=images, sender=sender, echo=False, follows=follows, context=context, language=ui if picked else "",
+                                test=testers.active(f"wa:{person}"))
         if "verdict" not in card:
             _send(pid, to, _clean(card.get("error", TEXT[lang]["error"])))
             return
-        answer, asks = render(card, ui, time.monotonic() - started), False
+        seconds, asks, buttons = time.monotonic() - started, False, []
         if card["verdict"] in ("cant_tell", "suspicious") and text and (card.get("questions") or card.get("ask_sender")):
             lang_ = card.get("language") if card.get("language") in TEXT else ui
             asked = ([claims.GENERAL["sender"][1 if lang_ == "fr" else 0]] if card.get("ask_sender") else []) + card.get("questions", [])
-            answer, asks = "\n".join([answer, "", TEXT[lang_]["ask"]] + [f"❓ {_clean(q)}" for q in asked[:3]] + ["", TEXT[lang_]["reply"]]), True
-        sent = _send(pid, to, answer)  # one message for one check
+            answer, asks = "\n".join([render(card, ui, seconds), "", TEXT[lang_]["ask"]] + [f"❓ {_clean(q)}" for q in asked[:3]] + ["", TEXT[lang_]["reply"]]), True  # no buttons here: the question waits for words
+        else:
+            answer, buttons = _answer(card, ui, seconds)
+        sent = client.offer(pid, to, answer, buttons) if buttons else _send(pid, to, answer)  # one message for one check
         if text:
             _remember(person, [sent], text, sender, card.get("check_id", ""), asked=asks)
     except Exception:
@@ -252,9 +404,11 @@ def _check(mid: str, pid: str, to: str, person: str, ui: str, text: str, media_i
         _send(pid, to, TEXT[lang]["error"])
 
 
-def _chat(pid: str, to: str, ui: str, text: str, waiting: bool = False) -> None:
-    lang = "fr" if agents._guess_lang(text) == "fr" else ui
-    body = _clean(assistant.reply(text, lang) or TEXT[lang]["start"])
+def _chat(pid: str, to: str, lang: str, text: str, waiting: bool = False) -> None:
+    body = _clean(assistant.reply(text, lang))
+    if not body:
+        _welcome(pid, to, lang)
+        return
     _send(pid, to, body + (f"\n\n_{TEXT[lang]['waiting_hint']}_" if waiting else ""))
 
 
@@ -277,23 +431,25 @@ def _handle(payload: dict) -> None:
             pid = (value.get("metadata") or {}).get("phone_number_id", "")
             # one line per delivery, so the logs show whether Meta reaches us; never a number or a word of the message
             print(f"whatsapp delivery: {len(value.get('messages') or [])} message(s), {len(value.get('statuses') or [])} status(es)", file=sys.stderr, flush=True)
+            for s in value.get("statuses") or []:
+                if s.get("status") == "failed":  # Meta accepted the message and could not deliver it: say why, never to whom
+                    print("whatsapp not delivered: " + "; ".join(f"{e.get('code')} {e.get('title', '')}" for e in s.get("errors") or []), file=sys.stderr, flush=True)
             for msg in value.get("messages") or []:  # "statuses" (sent, delivered, read) carry no message and are ignored
                 sender = msg.get("from") or msg.get("from_user_id")  # no number when the person uses a username
                 if pid and sender and msg.get("id") and first_time(msg["id"]):
                     _on_message(pid, {**msg, "from": sender})
 
 
-def _hear(pid: str, to: str, msg: dict, media_id: str, caption: str) -> None:
+def _hear(pid: str, to: str, ui: str, msg: dict, media_id: str, caption: str) -> None:
     """Turn a voice note into words, show them, then treat them exactly like a message that was typed or forwarded."""
     raw = client.download(media_id, speech.MAX_BYTES)
     if raw is None:
-        _send(pid, to, heard.TEXT["en"]["big"] + "\n\n" + heard.TEXT["fr"]["big"])
+        _send(pid, to, heard.TEXT[ui]["big"])
         return
     result = speech.transcribe(raw)
-    if not result["text"]:  # nothing was heard, so the person's language is not known yet
-        _send(pid, to, "\n\n".join(heard.words(result, ui, speech.MAX_SECONDS) for ui in ("en", "fr")))
+    _send(pid, to, _clean(heard.words(result, ui, speech.MAX_SECONDS)))
+    if not result["text"]:
         return
-    _send(pid, to, _clean(heard.words(result, "en", speech.MAX_SECONDS)))
     said = "\n".join(x for x in (caption, result["text"]) if x)[:4000]
     _on_message(pid, {"from": msg["from"], "id": msg["id"], "context": msg.get("context"), "type": "text", "text": {"body": said}, "spoken": True})
 
@@ -302,7 +458,10 @@ def _on_message(pid: str, msg: dict) -> None:
     to = str(msg["from"])
     person = who(to)
     kind = msg.get("type")
-    ui = "en"
+    ui, picked = _language(person)
+    if kind == "interactive":
+        _pressed(pid, to, person, ui, str(((msg.get("interactive") or {}).get("button_reply") or {}).get("id", "")))
+        return
     if kind == "document":  # a photo or a recording sent "as a file"
         mime = str((msg.get("document") or {}).get("mime_type", "")).split("/")[0]
         if mime in ("image", "audio", "video"):
@@ -313,7 +472,7 @@ def _on_message(pid: str, msg: dict) -> None:
         if not ok:
             _send(pid, to, TEXT[ui]["busy"].format(s=wait))
         elif sound.get("id"):
-            threading.Thread(target=_hear, args=(pid, to, msg, sound["id"], (sound.get("caption") or "").strip()), daemon=True).start()
+            threading.Thread(target=_hear, args=(pid, to, ui, msg, sound["id"], (sound.get("caption") or "").strip()), daemon=True).start()
         return
     if kind == "text":
         text = ((msg.get("text") or {}).get("body") or "")[:4000]
@@ -324,21 +483,28 @@ def _on_message(pid: str, msg: dict) -> None:
     elif kind in ("reaction", "system", "ephemeral", "request_welcome"):
         return
     else:
-        _send(pid, to, TEXT[ui]["unsupported"] + "\n\n" + TEXT["fr"]["unsupported"])
+        _send(pid, to, TEXT[ui]["unsupported"])
         return
     media = [m for m in media if m]
     if kind == "image" and not media:
         _send(pid, to, TEXT[ui]["unsupported"])
         return
-    if text and agents._guess_lang(text) == "fr":
-        ui = "fr"
     text = text.strip()
     if not text and not media:
-        _send(pid, to, TEXT[ui]["start"])
+        _welcome(pid, to, ui)
         return
-    if (HELP.match(text) or PRIVACY.match(text)) and not media:
-        ui = "fr" if re.search(r"(?i)aide|confidentialit|vie priv", text) else ui  # a French keyword is answered in French
-        _send(pid, to, TEXT[ui]["privacy" if PRIVACY.match(text) else "start"])
+    switched = testers.command(f"wa:{person}", text)
+    if switched:
+        _send(pid, to, testers.TEXT[ui][switched])
+        return
+    what, word_lang = asked_for(text) if not media else ("", "")
+    said = word_lang or _known_words(text)
+    if said and not picked:
+        ui = said
+    if what:
+        _speaks(person, ui)
+        if security.allowed(f"wachat:{person}", "default")[0]:
+            _open(pid, to, person, ui, what)
         return
     replied_to = (msg.get("context") or {}).get("id")
     waiting = _threads.get((person, replied_to)) if replied_to else None
@@ -352,6 +518,8 @@ def _on_message(pid: str, msg: dict) -> None:
     if follow is None and not replied_to and not media and not forwarded:
         follow = telegram.answers_unprompted(asking, text, new)
         waiting = asking if follow else waiting
+    if said and (person not in _langs or not (media or forwarded or new)):
+        _speaks(person, said)  # their own words; a message they pass on says little about them
     if follow in ("sender", "answer"):
         _, held, known, check_id = waiting
         if follow == "sender":

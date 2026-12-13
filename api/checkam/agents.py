@@ -458,6 +458,7 @@ class Case:
     objections: list = field(default_factory=list)
     holdout: frozenset = frozenset()  # evaluation only: records that must stay invisible to every tool
     holdout_text: str = ""
+    test: bool = False
     hypotheses: list = field(default_factory=list)
 
 
@@ -652,7 +653,7 @@ def _guess_lang(t: str) -> str:
 # ======================= Planner =======================
 def plan(case: Case, trace: Trace) -> list[str]:
     f = case.facts
-    applicable = ["similar_scams", "genuine_twin"] + (["model_judgement"] if nvidia.enabled() else []) + ([] if case.holdout else ["campaign", "memory"])
+    applicable = ["similar_scams", "genuine_twin"] + (["model_judgement"] if nvidia.enabled() else []) + ([] if case.holdout else ["memory"] if case.test else ["campaign", "memory"])
     if f.get("sender"):
         applicable.append("sender")
     if f["numbers"]:
@@ -2447,14 +2448,15 @@ def _image_forensics(images: list[tuple[str, str]], trace: Trace) -> dict | None
 
 def run_check(text: str = "", *, image: tuple[str, str] | None = None, sender: str = "", language: str = "", run_id: str | None = None,
               holdout: tuple = (), persist: bool = True, echo: bool = True, on_line=None,
-              images: list[tuple[str, str]] | None = None, context: dict | None = None, follows: str = "") -> dict:
-    """follows: the id of the check this one continues, when the person added who sent the message or answered our question."""
+              images: list[tuple[str, str]] | None = None, context: dict | None = None, follows: str = "", test: bool = False) -> dict:
+    """follows: the id of the check this one continues, when the person added who sent the message or answered our question.
+    test: the team trying things out. The check is answered and kept as usual, and left out of the figures, the campaigns and the desk's queue."""
     images = (list(images or []) or ([image] if image else []))[:MAX_SHOTS]
     image = images[0] if images else None
     trace = Trace(run_id, echo=echo, on_line=on_line)
     check_id = ids.new_check_id()
     # the same scam reaches thousands of phones: a message checked in the last hours is answered at once
-    key = store.cache_key(text, sender, language) if persist and not holdout and not image and text.strip() and not context else None
+    key = store.cache_key(text, sender, language) if persist and not holdout and not image and text.strip() and not context and not test else None
     hit = store.cache_get(key) if key else None
     if hit:
         trace.log("Reporter", "cache_hit", output={"verdict": hit["verdict"], "earlier_checks": hit["cached"]}, target="Reporter",
@@ -2492,7 +2494,7 @@ def run_check(text: str = "", *, image: tuple[str, str] | None = None, sender: s
                     else "There is nothing here to check. Paste or forward the message you received.")
         return {"run_id": trace.run_id, "nothing": True, "language": facts["language"], "error": note}
     case = Case(trace.run_id, facts["text"], facts, facts["channel"], facts["language"], check_id,
-                holdout=frozenset(holdout), holdout_text=facts["text"] if holdout else "")
+                holdout=frozenset(holdout), holdout_text=facts["text"] if holdout else "", test=test)
     continues = store.case_of(follows, privacy.mask(facts["text"]), facts["channel"]) if persist and follows else {}
     case.case_id = continues.get("case_id") or check_id  # a follow-up is the same event: it is never evidence against itself
     while case.rounds < config.MAX_AGENT_ROUNDS:
@@ -2526,12 +2528,14 @@ def run_check(text: str = "", *, image: tuple[str, str] | None = None, sender: s
                           "operator": next((b for b in facts["brands"] if b in ("mtn", "orange", "nexttel", "camtel")), "other"),
                           "carriers": numbering.carriers(facts["numbers"]),
                           "amount_fcfa": facts.get("amount_fcfa") if isinstance(facts.get("amount_fcfa"), int) and 0 < facts["amount_fcfa"] < 50_000_000 else None,
-                          "scheme": card.get("scheme"), **continues})
-        if verdict in ("scam", "suspicious"):
+                          "scheme": card.get("scheme"), "test": "1" if test else None, **continues})
+        if verdict in ("scam", "suspicious") and not test:
             # the number a scam message tells people to call or pay is kept encrypted so a fraud team or authority can act on it
             for code, digits in privacy.raw_numbers(facts["text"]):
                 store.vault_put("NUMBER", code, digits)
-        if card.get("scheme_note") and verdict in ("scam", "suspicious"):
+        if test:
+            pass  # nothing waits on the desk for a test
+        elif card.get("scheme_note") and verdict in ("scam", "suspicious"):
             store.add_flag(check_id, "", "auto: unnamed kind of scam: " + card["scheme_note"])
         elif card.get("unfamiliar") and verdict != "scam":
             # wording nothing we hold resembles: it waits on the analyst desk, the place the next learning comes from

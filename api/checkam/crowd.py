@@ -39,6 +39,8 @@ def subjects(check_id: str) -> list[tuple[str, str]]:
 
 def report_check(check_id: str, raw_reporter: str) -> int:
     """A person says this check was a scam. Returns how many subjects got an event."""
+    if (store.get_check(check_id) or {}).get("test"):
+        return 0  # the team trying things out says nothing about a real number
     fp = reporter(raw_reporter)
     n = 0
     for kind, value in subjects(check_id):

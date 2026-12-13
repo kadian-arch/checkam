@@ -17,7 +17,7 @@ from urllib.parse import quote
 
 import httpx
 
-from . import agents, assistant, claims, config, heard, security
+from . import agents, assistant, claims, config, heard, kv, security, testers
 from .adapters import pictures, speech
 from .wording import typeset_fr
 
@@ -364,9 +364,21 @@ def _lang(code: str) -> str:
     return "fr" if (code or "").lower().startswith("fr") else "en"
 
 
+def _picked(chat_id: int) -> str:
+    """The language chosen with /language or the menu, "" when none was."""
+    if chat_id not in _prefs:
+        _prefs[chat_id] = kv.get(f"tg:lang:{chat_id}") or ""
+    return _prefs[chat_id]
+
+
+def _pick(chat_id: int, lang: str) -> None:
+    _prefs[chat_id] = lang
+    kv.put(f"tg:lang:{chat_id}", lang, 90 * 86400)
+
+
 def _ui(chat_id: int, code: str) -> str:
     """The language chosen with /language, else the one the phone is set to."""
-    return _prefs.get(chat_id) or _lang(code)
+    return _picked(chat_id) or _lang(code)
 
 
 def menu(ui: str) -> list:
@@ -622,14 +634,15 @@ def _progress(chat_id: int, message_id: int | None, lang: str):
 
 
 def _check(chat_id: int, ui: str, text: str, photo_id: str | list[str], sender: str = "", follows: str = "", context: dict | None = None) -> None:
-    lang = ui if not text else ("fr" if agents._guess_lang(text) == "fr" else ui)
+    picked = _picked(chat_id)  # the language picked with /language wins over the language of the message
+    lang = picked or (ui if not text else "fr" if agents._guess_lang(text) == "fr" else ui)
     mid = _send(chat_id, TEXT[lang]["wait"])
     _call("sendChatAction", chat_id=chat_id, action="typing")
     started = time.monotonic()
     try:
         ids = [photo_id] if isinstance(photo_id, str) else list(photo_id)
         images = [p for p in (_photo(i) for i in ids[:agents.MAX_SHOTS] if i) if p]
-        card = agents.run_check(text, images=images, sender=sender, echo=False, on_line=_progress(chat_id, mid, lang), follows=follows, context=context)
+        card = agents.run_check(text, images=images, sender=sender, echo=False, on_line=_progress(chat_id, mid, lang), follows=follows, context=context, language=picked, test=testers.active(f"tg:{chat_id}"))
         if "verdict" not in card:
             _edit(chat_id, mid, _e(card.get("error", TEXT[lang]["error"]), lang))
             return
@@ -714,7 +727,7 @@ def _callback(cq: dict) -> None:
     if kind == "m":
         _call("answerCallbackQuery", callback_query_id=qid)
         if what == "lang":
-            _prefs[chat_id] = "en" if ui == "fr" else "fr"
+            _pick(chat_id, "en" if ui == "fr" else "fr")
             _send(chat_id, TEXT[_prefs[chat_id]]["lang_now"], menu(_prefs[chat_id]))
         elif what in INFO:
             text, with_menu = INFO[what]
@@ -732,7 +745,7 @@ def _callback(cq: dict) -> None:
         _send(chat_id, f"<b>{_e(t['after_title'].format(did=t['did'].get(what, what)), lang)}</b>\n" + "\n".join([f"✅ {_e(x, lang)}" for x in steps] + more))
         _mark(cq, "a:", [{"text": t["sent_steps"], "callback_data": "m:noop"}])
     elif kind == "f" and what in ("right", "wrong"):
-        if what == "wrong" and row:
+        if what == "wrong" and row and not row.get("test"):
             store.add_flag(check_id, "", "via Telegram: the person says this answer is wrong")
         _call("answerCallbackQuery", callback_query_id=qid, text=t["to_analyst"] if what == "wrong" else t["noted"], show_alert=(what == "wrong"))
         _mark(cq, "f:", [{"text": t["thanks_row"], "callback_data": "m:noop"}])
@@ -795,8 +808,11 @@ def _command(chat_id: int, ui: str, text: str) -> bool:
         _send(chat_id, ALERTME[ui]["off" if store.tg_sub_del(chat_id) else "none"])
     elif name == "language":
         arg = text.split(None, 1)[1].strip().lower()[:2] if len(text.split(None, 1)) > 1 else ""
-        _prefs[chat_id] = arg if arg in ("en", "fr") else ("en" if ui == "fr" else "fr")
+        _pick(chat_id, arg if arg in ("en", "fr") else ("en" if ui == "fr" else "fr"))
         _send(chat_id, TEXT[_prefs[chat_id]]["lang_now"], menu(_prefs[chat_id]))
+    elif name == "test":
+        did = testers.command(f"tg:{chat_id}", text.lstrip("/"))
+        _send(chat_id, testers.TEXT[ui][did or ("on" if testers.active(f"tg:{chat_id}") else "off")])
     elif name == "check":
         return False
     else:

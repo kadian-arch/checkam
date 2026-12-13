@@ -1166,9 +1166,14 @@ function AdminView({ token, guard, notify }: { token: string; guard: G; notify: 
     if (!window.confirm(`Remove the account ${email}? They will no longer be able to sign in.`)) return;
     guard(api.adminRemoveAnalyst(token, email)).then(() => { say(`Removed ${email}.`); load(); }).catch((e) => say(e.message));
   };
-  const download = async (name: string) => {
-    const r = await fetch(`/admin/archive/${name}`, { headers: { Authorization: `Bearer ${token}` } });
-    if (!r.ok) return say("Could not download that archive.");
+  const [backing, setBacking] = useState(false);
+  const backupNow = () => {
+    setBacking(true);
+    guard(api.adminBackup(token)).then((r) => { say(`Copy made: ${r.checks ?? 0} checks, opened again and whole.`); load(); }).catch((e) => say(e.message)).finally(() => setBacking(false));
+  };
+  const download = async (name: string, from = "archive") => {
+    const r = await fetch(`/admin/${from}/${name}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!r.ok) return say("Could not download that file.");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(await r.blob());
     a.download = name;
@@ -1216,6 +1221,17 @@ function AdminView({ token, guard, notify }: { token: string; guard: G; notify: 
             <li key={f.name}><span className="mono">{f.name}</span><span className="muted small">{(f.bytes / 1024).toFixed(1)} KB</span><button className="link small" onClick={() => download(f.name)}>Download</button></li>
           ))}</ul>
         )}
+      </section>
+
+      <section className="card wide">
+        <h3>Backups</h3>
+        <p className="muted small">A locked copy of everything is made every day, opened again to prove it works, and kept 14 days. Download one now and then: a copy on the same server does not survive the loss of that server. It opens only with CHECKAM_SECRET, so keep that in a password manager.</p>
+        {!ov.backups.secret_set && <p className="error" role="alert">CHECKAM_SECRET is not set on this server. The key is then kept on the same disk as the copies, and is lost with it.</p>}
+        {ov.backups.last && <p className="small">Last copy {ov.backups.last.at.slice(0, 16).replace("T", " ")} UTC: {ov.backups.last.checks ?? "no"} checks, {ov.backups.last.files} files, opened and whole{ov.backups.last.cloud ? ", also in the cloud store" : ""}.</p>}
+        <div className="row"><button className="ghost" disabled={backing} title="Make one copy now and open it again to prove it works" onClick={backupNow}>{backing ? "Making a copy…" : "Back up now"}</button></div>
+        {ov.backups.copies.length > 0 && <ul className="adm-list">{ov.backups.copies.map((f: any) => (
+          <li key={f.name}><span className="mono">{f.name}</span><span className="muted small">{(f.bytes / 1048576).toFixed(2)} MB</span><button className="link small" onClick={() => download(f.name, "backup")}>Download</button></li>
+        ))}</ul>}
       </section>
 
       <section className="card wide">
