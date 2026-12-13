@@ -4,6 +4,7 @@ import re
 import json
 import queue
 import threading
+import time
 
 from fastapi.exceptions import RequestValidationError
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
@@ -18,7 +19,7 @@ from .trace import public_line
 from .access import Account, Perm, EXTERNAL, ROLES, valid_role
 from . import access, agents, reports, config, dossier, ledger, privacy, retention, security, seed, store, telegram, totp
 from . import notifier, crowd, reputation, forensics, notedraft, samestory
-from . import merchant, whatsapp
+from . import merchant, sealed, whatsapp
 from .adapters import memory, nvidia, pictures, scout, speech, world
 from .adapters.data import data
 
@@ -26,6 +27,7 @@ from .adapters.data import data
 _docs = config.flag("CHECKAM_DOCS", False)
 app = FastAPI(title="CheckAm", version="0.1.0", description="Before you send, CheckAm.",
               docs_url="/docs" if _docs else None, redoc_url=None, openapi_url="/openapi.json" if _docs else None)
+app.add_middleware(sealed.Sealed)  # first added is innermost: limits and headers are applied around it
 # the web app is served from the same origin; other origins only when listed in CHECKAM_ORIGINS
 origins = [o.strip() for o in config.env("CHECKAM_ORIGINS").split(",") if o.strip()]
 if origins:
@@ -161,6 +163,12 @@ def need(perm: Perm):
 @app.get("/analyst/me")
 def me(acc: Account = Depends(account)):
     return {"email": acc.email, "role": acc.role, "label": access.LABEL.get(acc.role, acc.role), "org": acc.org, "operator": acc.operator, "permissions": acc.permissions()}
+
+
+@app.get("/sealed/key")
+def sealed_key():
+    """The public key the phone seals its messages with (sealed.py)."""
+    return sealed.public()
 
 
 @app.get("/health")
@@ -1386,6 +1394,13 @@ if WEB.exists():
         title = json.loads((I18N / f"{lang}.json").read_text(encoding="utf-8"))[f"{name}_title"]
         page = re.sub(r"<title>.*?</title>", lambda m: f"<title>{title} · CheckAm</title>", page, count=1, flags=re.S)
         return HTMLResponse(page)
+
+    @app.get("/.well-known/security.txt", include_in_schema=False)
+    def security_txt():
+        """Where to report a weakness (RFC 9116). The date moves with the calendar, so it never goes stale."""
+        until = time.strftime("%Y-%m-%dT00:00:00Z", time.gmtime(time.time() + 180 * 86400))
+        return Response(f"Contact: mailto:groundtruth.cm@gmail.com\nExpires: {until}\nPreferred-Languages: en, fr\nCanonical: https://checkam.me/.well-known/security.txt\n"
+                        "Policy: https://github.com/kadian-arch/checkam/blob/main/SECURITY.md\n", media_type="text/plain")
 
     # HEAD as well as GET: link checkers (Meta's app review among them) ask HEAD first and read 405 as a broken URL
     @app.api_route("/{path:path}", methods=["GET", "HEAD"])

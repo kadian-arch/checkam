@@ -8,7 +8,13 @@ Safety of the server itself, since the address comes from a stranger:
   - an address that looks like a personal action (confirm, unsubscribe, reset, a token) is not opened: opening it could act for the reader
 
 Who owns a Microsoft Form can be proven: the id in its address starts with the id of the organisation that made it, and Microsoft
-publishes which organisation id belongs to which domain. A form made inside MTN's own organisation is MTN's."""
+publishes which organisation id belongs to which domain. A form made inside MTN's own organisation is MTN's.
+
+The same question, whose is this, has three more answers a stranger cannot fake:
+  - a file or form on SharePoint: the address starts with the organisation's own Microsoft name
+  - another site: a domain enters an organisation's Microsoft account only after its owner proves it through the domain's settings,
+    so two domains in one account have one owner
+  - anything at all (a Google form, a chat, a short link, a page): the organisation's own website links to that very address"""
 import base64
 import html
 import ipaddress
@@ -20,15 +26,17 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as Late
 from html.parser import HTMLParser
-from urllib.parse import parse_qs, urljoin, urlsplit
+from urllib.parse import parse_qs, parse_qsl, urljoin, urlsplit
 
 import httpx
 
 from .. import config
 from ..trace import Trace, timer
-from .linkcheck import is_form
+from .linkcheck import belongs, registrable
 
 HOPS, SECONDS, BYTES, MOST = 5, 6.0, 200_000, 3
+HOME_BYTES, HOME_SECONDS = 800_000, 7.0      # an organisation's own pages are long and their links sit at the bottom
+HOME_MORE = re.compile(r"(?i)career|carri[eè]re|recru|emploi|jobs?\b|vacanc|contact|promo|offre|download|telecharg")
 AGENT = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Mobile Safari/537.36"
 PERSONAL = re.compile(r"(?i)unsubscri|opt-?out|d[ée]sabonn|(?:confirm|activate|verify|reset|login|signin|magic)[^/?]*[/?=].{16,}|[?&](?:token|otp|code|auth|key|sig|signature|password|email|phone)=")
 MS_FORMS = ("forms.office.com", "forms.microsoft.com", "forms.cloud.microsoft")
@@ -54,10 +62,15 @@ class _Page(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.words, self.password, self.secret, self.fields = [], False, False, 0
+        self.title, self.links = "", []
         self._in = []
 
     def handle_starttag(self, tag, attrs):
         a = {k: v or "" for k, v in attrs}
+        if tag == "a" and a.get("href") and len(self.links) < 1500:
+            self.links.append(a["href"].strip())
+        if tag == "meta" and a.get("property", "").lower() == "og:site_name":
+            self.title += " " + a.get("content", "")[:120]
         if tag in ("script", "style", "title", "noscript", "template"):
             self._in.append(tag)
         if tag in ("input", "textarea", "select") and a.get("type", "text").lower() not in ("hidden", "submit", "button", "search", "image", "checkbox", "radio"):
@@ -74,6 +87,8 @@ class _Page(HTMLParser):
             self._in.remove(tag)
 
     def handle_data(self, data):
+        if self._in[-1:] == ["title"]:
+            self.title += " " + data.strip()[:120]
         if not self._in and data.strip() and len(self.words) < 400:
             self.words.append(data.strip())
 
@@ -87,7 +102,7 @@ def _public(host: str) -> str:
     return found[0]
 
 
-def _get(url: str, left: float) -> tuple[int, dict, bytes]:
+def _get(url: str, left: float, most: int = BYTES) -> tuple[int, dict, bytes]:
     parts = urlsplit(url)
     host = (parts.hostname or "").encode("idna").decode()
     if parts.scheme not in ("http", "https") or not host or parts.username or parts.port not in (None, 80, 443):
@@ -101,14 +116,14 @@ def _get(url: str, left: float) -> tuple[int, dict, bytes]:
             if "html" in r.headers.get("content-type", "html") and "content-encoding" not in r.headers:  # packed bytes can unpack to gigabytes
                 for chunk in r.iter_bytes():
                     body += chunk
-                    if len(body) >= BYTES or time.monotonic() > until:
+                    if len(body) >= most or time.monotonic() > until:
                         break
-            return r.status_code, dict(r.headers), body[:BYTES]
+            return r.status_code, dict(r.headers), body[:most]
 
 
 def _visit(url: str) -> dict:
-    """{"ok", "final", "hops", "text", "password", "secret", "fields", "app"}. Never raises."""
-    out = {"ok": False, "final": url, "hops": 0, "text": "", "password": False, "secret": False, "fields": 0, "app": False}
+    """{"ok", "final", "hops", "text", "title", "password", "secret", "fields", "app", "to_chat"}. Never raises."""
+    out = {"ok": False, "final": url, "hops": 0, "text": "", "password": False, "secret": False, "fields": 0, "app": False, "title": "", "to_chat": False}
     end = time.monotonic() + SECONDS
     try:
         for hop in range(HOPS + 1):
@@ -130,7 +145,8 @@ def _visit(url: str) -> dict:
                 if urlsplit(url).scheme not in ("http", "https"):
                     return out
                 continue
-            out.update(ok=status < 400, text=" ".join(page.words)[:4000], password=page.password, secret=page.secret, fields=page.fields)
+            out.update(ok=status < 400, text=" ".join(page.words)[:4000], password=page.password, secret=page.secret, fields=page.fields,
+                       title=page.title.strip()[:200], to_chat=b"api.telegram.org/bot" in body)
             return out
     except Exception:  # unreachable, refused, broken: no answer is no evidence
         pass
@@ -175,7 +191,7 @@ def visit(url: str, trace: Trace | None = None, budget: float = SECONDS + 1) -> 
                 del _seen[k]
     if trace:
         trace.log("Investigator", "open_link", input=urlsplit(url).hostname or "", latency_ms=t.ms, status="ok" if page and page["ok"] else "error",
-                  output={"ends_at": urlsplit(page["final"]).hostname, "fields": page["fields"], "asks_password": page["password"], "app_file": page["app"]} if page else "no answer",
+                  output={"ends_at": urlsplit(page["final"]).hostname, "fields": page["fields"], "asks_password": page["password"], "app_file": page["app"], "sends_to_a_chat": page.get("to_chat", False)} if page else "no answer",
                   why="where the link really ends and what the page asks for")
     return page
 
@@ -216,9 +232,21 @@ def lands_on(page: dict | None) -> str:
     return (urlsplit(page["final"]).hostname or "").lower().removeprefix("www.") if page else ""
 
 
+def same_owner(domain: str, domains: tuple[str, ...]) -> bool:
+    """This domain sits in the same Microsoft account as one of theirs. Getting in needs a change in the domain's own settings."""
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        mine, *theirs = pool.map(organisation, (domain, *domains))
+    return bool(mine) and mine in theirs
+
+
 def owned_by(url: str, domains: tuple[str, ...]) -> bool | None:
-    """True: this form was made inside the organisation that holds one of these domains. False: inside another one.
-    None: it cannot be told (not a Microsoft form, or the organisation is not on Microsoft)."""
+    """True: this form or file was made inside the organisation that holds one of these domains. False: inside another one.
+    None: it cannot be told (not a Microsoft address, or the organisation is not on Microsoft)."""
+    host = (urlsplit(_full(url)).hostname or "").lower()
+    if host.endswith(".sharepoint.com"):
+        name = host.removesuffix(".sharepoint.com").removesuffix("-my")
+        # an organisation can be renamed, so a different answer proves nothing
+        return True if re.fullmatch(r"[a-z0-9-]+", name) and same_owner(f"{name}.onmicrosoft.com", domains) else None
     owner = form_owner(url)
     if not owner:
         return None
@@ -227,3 +255,90 @@ def owned_by(url: str, domains: tuple[str, ...]) -> bool | None:
     with ThreadPoolExecutor(max_workers=4) as pool:
         known = [o for o in pool.map(organisation, domains) if o]
     return (owner in known) if known else None
+
+
+# --------------------------------------------------------------------- does their own website send people there
+_homes: dict[str, tuple[float, set[str]]] = {}
+COUNTING = re.compile(r"(?i)^(utm_\w+|fbclid|gclid|usp|ref|source|origin|lang|hl|si|igsh\w*)$")   # says where you came from, not where you go
+
+
+def _same(url: str) -> str:
+    """An address without what may differ between two copies of it: the scheme, www, the last slash and the counting parts."""
+    p = urlsplit(_full(url))
+    if (p.hostname or "").lower() in ("wa.me", "api.whatsapp.com", "www.whatsapp.com"):  # the same chat has two addresses, and a ready-made text
+        number = re.sub(r"\D", "", (parse_qs(p.query).get("phone") or [p.path])[0])
+        if number:
+            return f"wa.me/{number}"
+    path = p.path.rstrip("/")
+    path = re.sub(r"/(viewform|formResponse|edit)$", "", path) if "google.com" in (p.hostname or "") else path
+    query = sorted((k, v) for k, v in parse_qsl(p.query) if not COUNTING.match(k))
+    return f"{(p.hostname or '').lower().removeprefix('www.')}{path}" + (f"?{query}" if query else "")
+
+
+def _home_links(domain: str) -> set[str]:
+    """Every address the organisation's own website links to: its first page and, from there, its pages about jobs, offers and contact."""
+    end, found, todo, done = time.monotonic() + HOME_SECONDS, set(), [f"https://{domain}/"], set()
+    while todo and len(done) < 4 and time.monotonic() < end:
+        url = todo.pop(0)
+        if url in done:
+            continue
+        done.add(url)
+        try:
+            for _ in range(HOPS):
+                status, head, body = _get(url, end - time.monotonic(), HOME_BYTES)
+                go = head.get("location") if status in (301, 302, 303, 307, 308) else ""
+                if not go:
+                    break
+                url = urljoin(url, go)
+                if not belongs(urlsplit(url).hostname or "", (domain,)):  # the site sends visitors away: what is there is not read as theirs
+                    status = 0
+                    break
+            if status != 200:
+                continue
+        except Exception:
+            continue
+        page = _Page()
+        page.feed(body.decode("utf-8", "replace"))
+        for href in page.links:
+            full = urljoin(url, href)
+            host = (urlsplit(full).hostname or "").lower()
+            if not full.startswith("http") or not host:
+                continue
+            if not belongs(host, (domain,)):
+                found.add(_same(full))
+            elif HOME_MORE.search(urlsplit(full).path) and len(todo) < 3:
+                todo.append(full.split("#")[0])
+    return found
+
+
+def _home(domain: str) -> set[str]:
+    with _lock:
+        hit = _homes.get(domain)
+    # a site that did not answer is asked again sooner than one that did
+    if hit and time.time() - hit[0] < (6 * 3600 if hit[1] else 900):
+        return hit[1]
+    found = _home_links(domain)
+    with _lock:
+        _homes[domain] = (time.time(), found)
+    return found
+
+
+def vouched(url: str, domains: tuple[str, ...], anyone: bool) -> str:
+    """The organisation's own domain whose website links to this very address, or "". anyone: the site hosts pages by anybody (forms,
+    chats, social pages), so only the same page counts; otherwise any page of the same site does. Not finding it proves nothing."""
+    want, host = _same(url), (urlsplit(_full(url)).hostname or "").lower().removeprefix("www.")
+    if not enabled() or (anyone and want == host):  # "wa.me" alone is nobody's
+        return ""
+    pool = ThreadPoolExecutor(max_workers=3)
+    jobs = {d: pool.submit(_home, d) for d in domains[:3]}
+    end = time.monotonic() + HOME_SECONDS + 1
+    try:
+        for d, job in jobs.items():
+            links = job.result(timeout=max(0.1, end - time.monotonic()))
+            if want in links or (not anyone and any(registrable(re.split(r"[/?]", x)[0]) == registrable(host) for x in links)):
+                return d
+    except Late:
+        pass
+    finally:
+        pool.shutdown(wait=False)
+    return ""

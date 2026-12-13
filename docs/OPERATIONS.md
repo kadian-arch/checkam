@@ -125,6 +125,8 @@ Meta setup (done once by the owner):
 4. Set the three settings on Render and redeploy. Open `/health/channels` to see `on`.
 5. Add the business number in the Meta app (WhatsApp, Step 2. Production setup, Register your WhatsApp phone number) and verify it by SMS. Verifying is not registering: run `python api/scripts/whatsapp_number.py` in the Render shell. It lists the numbers the token can see, then with `--register` it connects the chosen one, links the account to the webhook and fills the business profile.
 
+If it lists no account, that is normal for a system user: copy the ID from Business settings, Messaging accounts, and add `--account ID`. A number Meta already shows as Connected needs `--link` instead of `--register`.
+
 Meta gives each number 1,000 free service messages a month (pricing page read 12 December 2026). Without a payment method, replies stop when they are used. So one check is one message: the questions are part of the answer, and "typing" replaces a "checking" message. A voice note takes two, because the words that were heard are shown first.
 
 People who use a WhatsApp username may arrive without a number. Meta then gives an id made for this business, which the service uses to reply and to count requests, hashed like a number.

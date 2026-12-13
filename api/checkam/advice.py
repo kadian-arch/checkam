@@ -315,6 +315,10 @@ def steps(verdict: str, scheme: str | None, facts: dict, lang: str, route: str =
                      "Ne payez jamais pour postuler, et n'envoyez ni pièce d'identité ni diplômes avant d'avoir confirmé l'offre")[i])
         return do, dont
     if verdict == "looks_genuine":
+        if facts.get("credit"):
+            code = facts["credit"]
+            do.append((f"Dial {code} yourself and look at your balance before you hand over goods, change or send anything back. Anyone can copy this text",
+                       f"Composez vous-même le {code} et regardez votre solde avant de donner la marchandise, la monnaie ou de renvoyer quoi que ce soit. N'importe qui peut copier ce texte")[i])
         if route:
             do.append((f"You can use it through the official route it gives ({route}), typed by you", f"Vous pouvez l'utiliser par la voie officielle indiquée ({route}), en la tapant vous-même")[i])
         do.append(("If anyone later asks for your PIN or a code about it, stop: that part would be a scam",

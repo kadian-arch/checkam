@@ -102,7 +102,7 @@ async def middleware(request: Request, call_next):
     path = request.url.path
     if path.startswith(("/analyst", "/admin", "/api/", "/whatsapp")):
         resp.headers.setdefault("X-Robots-Tag", "noindex, nofollow")  # the desk and the machine routes are never listed
-    if path.startswith(("/check", "/speech", "/advice", "/run", "/auth", "/analyst", "/admin", "/traces", "/receipts", "/health")):
+    if path.startswith(("/check", "/speech", "/advice", "/run", "/auth", "/analyst", "/admin", "/traces", "/receipts", "/health", "/sealed")):
         resp.headers.setdefault("Cache-Control", "no-store")  # a person's answer is for that person
     elif path.startswith(("/stats", "/alerts")):
         resp.headers.setdefault("Cache-Control", "public, max-age=60")

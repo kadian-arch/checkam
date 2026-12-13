@@ -1,3 +1,5 @@
+import { sealedFetch } from "./sealed";
+
 export type Evidence = { table: string; id: string; detail?: string; text?: string; operator?: string; kind?: string; only_in_yours?: string[]; similarity?: number; members?: string[]; count?: number; verdict?: string };
 export type Why = { text: string; weight: "strong" | "medium" | "weak"; evidence: Evidence[] };
 export type TraceLine = {
@@ -18,7 +20,7 @@ export type LoginResult = { token?: string; analyst?: { name: string; email: str
 
 // sign-in calls answer with their own sentence (wrong password, wrong code, too many tries), so they are read as they come
 async function authPost<T>(path: string, body: unknown): Promise<T> {
-  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const r = await sealedFetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : "Something went wrong. Try again.");
   return j as T;
@@ -28,7 +30,7 @@ async function call<T>(path: string, init: RequestInit = {}, token?: string): Pr
   const headers: Record<string, string> = { ...(init.headers as Record<string, string>) };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (init.body && !(init.body instanceof FormData)) headers["Content-Type"] = "application/json";
-  const r = await fetch(path, { ...init, headers });
+  const r = await sealedFetch(path, { ...init, headers });
   if (r.status === 401) throw Object.assign(new Error("signed-out"), { status: 401 });
   if (!r.ok) {
     // the server answers with a sentence, or with a list of what is wrong with the form: say it in words
@@ -69,7 +71,7 @@ export async function streamCheck(input: { text: string; sender: string; languag
   } else {
     init = { method: "POST", body: JSON.stringify({ text: input.text, sender: input.sender, language: input.language, context: input.context ?? {}, follows: input.follows ?? "" }), headers: { "Content-Type": "application/json" } };
   }
-  const r = await fetch(path, init);
+  const r = await sealedFetch(path, init);
   if (!r.ok || !r.body) throw new Error((await r.json().catch(() => ({}))).detail ?? r.statusText);
   const reader = r.body.getReader();
   const dec = new TextDecoder();

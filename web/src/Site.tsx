@@ -119,6 +119,7 @@ export default function Site() {
       </header>
 
       <main id="main" tabIndex={-1}>
+        {page === "home" && location.pathname !== "/" && <p className="notice" role="status">{t.page_missing}</p>}
       {page === "paid" ? <PaidPage t={t} lang={lang} /> : page === "pay" || page === "call" || page === "library" ? (
         <Suspense fallback={<p className="muted page-wait" role="status">{t.loading}</p>}>
           {page === "pay" ? <PayPage t={t} lang={lang} /> : page === "call" ? <CallPage t={t} lang={lang} /> : <Library lang={lang} />}

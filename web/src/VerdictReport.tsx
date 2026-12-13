@@ -138,7 +138,7 @@ export default function VerdictReport({ card, t, onAgain, askSender, followUp, e
 
       {twin?.text && (
         <section className="sheet twin">
-          <h2>{t.twin_title} <small>{twin.operator} · {twin.kind}</small></h2>
+          <h2>{t.twin_title} <small>{twin.operator?.toUpperCase()}</small></h2>
           <blockquote>{twin.text}</blockquote>
           {twin.only_in_yours && twin.only_in_yours.length > 0 && (
             <p className="diff"><span>{t.twin_only_yours}</span>{twin.only_in_yours.map((w) => <mark key={w}>{w}</mark>)}</p>

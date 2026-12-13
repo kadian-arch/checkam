@@ -85,7 +85,7 @@ textarea { min-height: 150px; resize: vertical; }
 .hero h1 em { font-style: italic; color: var(--signal); font-variation-settings: "opsz" 144, "SOFT" 100, "WONK" 1; }
 .lede { color: var(--muted); font-size: 19px; max-width: 34em; margin: 0; }
 
-.console { position: relative; background: linear-gradient(180deg, var(--ink-2), var(--ink-1)); border: 1px solid var(--line); border-radius: 18px; padding: 0 22px 22px;
+.console { position: relative; background: linear-gradient(180deg, var(--ink-2), var(--ink-1)); border: 1px solid var(--line); border-radius: 18px; padding: 18px 22px 22px;
   box-shadow: 0 30px 80px -30px rgba(0,0,0,.8), 0 0 0 1px rgba(255,255,255,.02) inset; animation: rise .45s .06s ease both; display: grid; gap: 16px; }
 .console::after { content: ""; position: absolute; inset: -1px; border-radius: 18px; pointer-events: none;
   background: linear-gradient(130deg, rgba(245,165,36,.35), transparent 30%, transparent 70%, rgba(90,169,255,.18)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
@@ -420,7 +420,7 @@ textarea { resize: vertical; min-height: 132px; }
   .panel { padding: 22px 18px; }
   .panel h3 { font-size: 26px; }
   .alert { padding: 18px 16px; }
-  .console { padding: 0 16px 18px; }
+  .console { padding: 16px 16px 18px; }
   .theme, .lang { min-height: 44px; }
 }
 @media (max-width: 360px) {
@@ -901,3 +901,4 @@ li.clickable:focus-within, .card.clickable:focus-within, .flag-card:focus-within
 
 /* the analyst note: three lines, not the full-size message box */
 textarea.wide-input { min-height: 84px; }
+.notice { max-width: 62rem; margin: 1rem auto 0; padding: .75rem 1rem; border: 1px solid var(--line); border-radius: 8px; }

@@ -26,6 +26,13 @@ INSTITUTIONS = [
      "the Cameroon government", "le gouvernement camerounais", ("gov.cm", "minesup.gov.cm", "minfopra.gov.cm", "prc.cm", "spm.gov.cm")),
     (r"\bmtn\b|momo|mobile ?money", "MTN", "MTN", ("mtn.cm", "mtnonline.com", "mtn.com")),
     (r"\borange\b", "Orange", "Orange", ("orange.cm", "orange.com")),
+    (r"\bcamtel\b", "Camtel", "Camtel", ("camtel.cm",)),
+    (r"\beneo\b", "Eneo", "Eneo", ("eneo.cm",)),
+    (r"\bcampost\b", "Campost", "Campost", ("campost.cm",)),
+    (r"\becobank\b", "Ecobank", "Ecobank", ("ecobank.com",)),
+    (r"(?-i:\bUBA\b)", "UBA", "UBA", ("ubacameroon.com", "ubagroup.com")),
+    (r"\bafriland\b", "Afriland First Bank", "Afriland First Bank", ("afrilandfirstbank.com",)),
+    (r"\bbicec\b", "BICEC", "BICEC", ("bicec.com",)),
     (r"\b(unicef|unesco|united nations|nations unies|world bank|banque mondiale|daad|erasmus|mastercard foundation)\b|(?-i:\b(?:UN|WHO|OMS)\b)",
      "an international organisation", "une organisation internationale", ("un.org", "unicef.org", "unesco.org", "who.int", "worldbank.org", "daad.de", "erasmus-plus.ec.europa.eu", "europa.eu", "mastercardfdn.org")),
 ]
