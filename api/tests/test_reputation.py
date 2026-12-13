@@ -9,7 +9,7 @@ FP = [fingerprint("salt", f"user{i}") for i in range(40)]
 
 
 def R(i, ago_days=0.0, ago_min=0.0, analyst=""):
-    return Report("number", "671172400", FP[i], NOW - ago_days * DAY - ago_min * 60, analyst)
+    return Report("number", "671234567", FP[i], NOW - ago_days * DAY - ago_min * 60, analyst)
 
 
 def test_fingerprint_hides_the_raw_value_and_is_stable():
@@ -18,7 +18,7 @@ def test_fingerprint_hides_the_raw_value_and_is_stable():
 
 
 def test_subject_key_one_spelling():
-    assert rep.subject_key("number", "+237 6 71 17 24 00") == rep.subject_key("number", "671172400") == "671172400"
+    assert rep.subject_key("number", "+237 6 71 23 45 67") == rep.subject_key("number", "671234567") == "671234567"
     assert rep.subject_key("link", "https://www.Foo.cm/x/") == "foo.cm/x"
 
 
@@ -48,7 +48,7 @@ def test_same_day_trickle_needs_two_days():
 
 
 def test_same_day_with_analyst_confirmation_passes():
-    s = evaluate([R(0, ago_min=300), R(1, ago_min=200), R(2, ago_min=100), Report("number", "671172400", "analyst", NOW, "confirm")], NOW)
+    s = evaluate([R(0, ago_min=300), R(1, ago_min=200), R(2, ago_min=100), Report("number", "671234567", "analyst", NOW, "confirm")], NOW)
     assert s.reported and s.analyst_confirmed
 
 
@@ -97,7 +97,7 @@ def test_mixed_crowd_and_one_spammer_counts_honest_ones_only_once_each():
 def test_protected_numbers_and_codes_cannot_become_reported():
     for kind, v in (("number", "*126#"), ("number", "#150#"), ("number", "8787"), ("number", "650528787"), ("number", "+237 698 717 171"), ("link", "https://mtn.cm/x"), ("link", "pay.orange.cm")):
         assert rep.is_protected(kind, v), v
-    assert not rep.is_protected("number", "671172400")
+    assert not rep.is_protected("number", "671234567")
     assert not rep.is_protected("link", "mtn-cm-prize.xyz")  # a lookalike is not the operator
     s = evaluate([R(0, 3), R(1, 2), R(2, 1), Report("number", "8787", "analyst", NOW, "confirm")], NOW, protected=True)
     assert s.status == "protected" and not s.reported
@@ -108,10 +108,10 @@ def test_extra_protected_list():
 
 
 def test_analyst_rejection_clears_and_sticks():
-    s = evaluate([R(0, 3), R(1, 2), R(2, 1), Report("number", "671172400", "analyst", NOW - 100, "reject")], NOW)
+    s = evaluate([R(0, 3), R(1, 2), R(2, 1), Report("number", "671234567", "analyst", NOW - 100, "reject")], NOW)
     assert s.status == "cleared" and not s.reported
     # a later confirmation reopens it
-    s = evaluate([R(0, 3), R(1, 2), R(2, 1), Report("number", "671172400", "a", NOW - 100, "reject"), Report("number", "671172400", "a", NOW - 10, "confirm")], NOW)
+    s = evaluate([R(0, 3), R(1, 2), R(2, 1), Report("number", "671234567", "a", NOW - 100, "reject"), Report("number", "671234567", "a", NOW - 10, "confirm")], NOW)
     assert s.reported
 
 
@@ -119,8 +119,8 @@ def test_sql_helper_roundtrip_and_protection():
     c = sqlite3.connect(":memory:")
     rep.ensure_schema(c)
     for i, d in ((0, 2), (1, 1), (2, 0)):
-        rep.record(c, "number", "+237 671 172 400", FP[i], NOW - d * DAY)
-    assert rep.standing(c, "number", "671172400", now=NOW).reported
+        rep.record(c, "number", "+237 671 234 567", FP[i], NOW - d * DAY)
+    assert rep.standing(c, "number", "671234567", now=NOW).reported
     assert not rep.standing(c, "number", "699999999", now=NOW).reported
     for i, d in ((0, 2), (1, 1), (2, 0)):
         rep.record(c, "number", "8787", FP[i], NOW - d * DAY)
@@ -131,7 +131,7 @@ def test_sql_helper_rejects_bad_decision():
     c = sqlite3.connect(":memory:")
     rep.ensure_schema(c)
     try:
-        rep.record(c, "number", "671172400", "x", analyst="maybe")
+        rep.record(c, "number", "671234567", "x", analyst="maybe")
     except ValueError:
         return
     raise AssertionError("expected ValueError")

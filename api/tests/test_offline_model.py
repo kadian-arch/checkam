@@ -18,7 +18,7 @@ GENUINE = ["Bonjour, on se voit demain a la maison pour le repas", "See you at c
 
 
 def test_normalise_rules():
-    assert om.normalise("Send 5000 to [PHONE:677-abc] or +237 671 17 24 00!") == " send 0000 to § or §! "
+    assert om.normalise("Send 5000 to [PHONE:677-abc] or +237 671 23 45 67!") == " send 0000 to § or §! "
     assert om.normalise("  A\n\tB ") == " a b "
 
 
@@ -70,7 +70,7 @@ def test_js_reference_matches_python(tmp_path):
     rows = [om.features(t, om.DIM) for t in SCAM + GENUINE]
     y = np.array([1] * len(SCAM) + [0] * len(GENUINE))
     w, b = om.train(rows, y, steps=60)
-    texts = SCAM + GENUINE + ["Hello éè ☃ [PHONE:671-abc] +237 671 17 24 00", "FCFA 12 500 \U0001F600 emoji", "MTN NBSP\tTab"]
+    texts = SCAM + GENUINE + ["Hello éè ☃ [PHONE:671-abc] +237 671 23 45 67", "FCFA 12 500 \U0001F600 emoji", "MTN NBSP\tTab"]
     path = tmp_path / "m.json"
     om.export(path, w, b, 0.5, {}, texts)
     js = textwrap.dedent("""

@@ -1,8 +1,9 @@
-"""Honest evaluation on the labelled Stop Arnaque 237 messages (87 scam, 180 genuine).
+"""Honest evaluation on the labelled Stop Arnaque 237 messages .
 
 Leave-one-out: each message is checked with its own source record hidden from every tool and from
 the Critic's re-counts, so a message can never be confirmed by itself. Nothing is stored and the
-campaign graph is not touched.
+campaign graph is not touched. Examples written to explain a scam were never sent to anyone: they are checked too, but
+counted apart, and the headline figures are only about messages people received or that were published as warnings.
 
   python api/scripts/evaluate.py --split all --workers 6               # whatever mode .env gives
   python api/scripts/evaluate.py --split test --workers 4 --tag full
@@ -79,7 +80,7 @@ def near_copies(r) -> tuple:
 
 
 # the meaning vectors are ready before the first message, so every message is scored the same way
-agents.warm_embeddings(data().sql(f"SELECT id, text, scam_types, channel, language FROM {config.ZETARIS_DB}.messages WHERE label = 'scam' AND text_type <> 'receipt'", why="scam wording"))
+agents.warm_embeddings(data().sql(f"SELECT id, text, scam_types, channel, language FROM {config.ZETARIS_DB}.messages WHERE label = 'scam' AND text_type <> 'receipt' AND origin <> 'example'", why="scam wording"))
 
 
 def one(r):
@@ -101,6 +102,8 @@ with ThreadPoolExecutor(max_workers=args.workers) as pool:
 elapsed = time.time() - t0
 
 POS = {"scam", "suspicious"}
+everything_checked, written = results, [r for r in results if r["origin"] == "example"]
+results = [r for r in results if r["origin"] != "example"]
 tp = sum(1 for r in results if r["label"] == "scam" and r["verdict"] in POS)
 fn = sum(1 for r in results if r["label"] == "scam" and r["verdict"] not in POS)
 fp = sum(1 for r in results if r["label"] != "scam" and r["verdict"] in POS)
@@ -123,11 +126,12 @@ rec_msgs = sum(1 for r in checkable if r["verdict"] in POS) / len(checkable) if 
 mode = f"data={data().mode}, nemotron={'on' if config.MODEL_API_KEY else 'off'}"
 summary = {"tag": args.tag, "split": args.split, "with_sender": args.with_sender, "near_copies_hidden": not args.loose, "n": len(results), "mode": mode, "seconds": round(elapsed), "precision": round(prec, 4),
            "recall": round(rec, 4), "recall_checkable_messages": round(rec_msgs, 4), "scam_records_retold": len(retold), "scam_records_receipts": len(receipts), "f1": round(f1, 4), "false_alarm_rate": round(fpr, 4), "cant_tell": cant,
+           "written_examples": {f"{k[0]}->{k[1]}": v for k, v in sorted(Counter((r["label"], r["verdict"]) for r in written).items())},
            "confusion": {f"{k[0]}->{k[1]}": v for k, v in sorted(by.items())},
            "recall_by_source": {f"{k[0]}/{k[1]}": v for k, v in sorted(origin.items(), key=str)}}
 out = ROOT / "evals" / f"results-{args.tag}-{args.split}.json"
 out.parent.mkdir(exist_ok=True)
-out.write_text(json.dumps({"summary": summary, "results": results}, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+out.write_text(json.dumps({"summary": summary, "results": everything_checked}, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
 print(json.dumps(summary, indent=2))
 print("misses:")
 for r in results:

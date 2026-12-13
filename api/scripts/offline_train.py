@@ -1,4 +1,4 @@
-"""Train and honestly evaluate the offline hint model on the labelled messages (87 scam, 180 genuine).
+"""Train and honestly evaluate the offline hint model on the labelled messages.
 
 Leave-one-out with the same hiding rules as evaluate.py: for every message the model is trained without that message's own
 record and without its near-copies (similarity >= 0.75 after masking), so a repost can never answer for itself. The reported
@@ -29,7 +29,7 @@ OUT = ROOT / "web" / "public" / "offline-model.json"
 
 
 def load_rows() -> list[dict]:
-    rows = data().sql(f"SELECT id, text, label FROM {config.ZETARIS_DB}.messages", why="offline hint training")
+    rows = data().sql(f"SELECT id, text, label, origin FROM {config.ZETARIS_DB}.messages", why="offline hint training")
     return sorted((r for r in rows if (r["text"] or "").strip()), key=lambda r: r["id"])
 
 
@@ -77,22 +77,25 @@ def main() -> None:
         idx = np.where(keep)[0]
         w, b = om.train([feats[j] for j in idx], y[idx], dim=a.dim, l2=a.l2, steps=a.steps)
         p[i] = om.predict(w, b, feats[i])
+    # examples written to explain a scam help the training, but only messages people really received are scored
+    y_all, real = y, np.array([r["origin"] != "example" for r in rows])
+    y, p = y[real], p[real]
     ths = np.unique(np.round(p, 4))
     best = max(ths, key=lambda t: (metrics(y, p, t)["precision"] * metrics(y, p, t)["recall"] * 2 / max(metrics(y, p, t)["precision"] + metrics(y, p, t)["recall"], 1e-9)))
     # an alarm that cries wolf on genuine messages costs trust: among thresholds with a false alarm rate of at most 10 percent, take the best recall
     calm = [t for t in ths if metrics(y, p, t)["false_alarm_rate"] <= 0.10]
     chosen = min(calm, key=lambda t: -metrics(y, p, t)["recall"] + 1e-6 * t) if calm else best
-    report = {"n": len(rows), "scam": int(y.sum()), "genuine": int((y == 0).sum()), "method": "leave-one-out, own record and near-copies hidden" if not a.loose else "leave-one-out, own record hidden",
+    report = {"n": int(real.sum()), "written_examples_trained_not_scored": int((~real).sum()), "scam": int(y.sum()), "genuine": int((y == 0).sum()), "method": "leave-one-out, own record and near-copies hidden" if not a.loose else "leave-one-out, own record hidden",
               "auc": round(auc(y, p), 3), "at_0.5": metrics(y, p, 0.5), "at_best_f1": metrics(y, p, best), "at_chosen_far_le_10pct": metrics(y, p, chosen),
               "dim": a.dim, "l2": a.l2, "steps": a.steps,
               "caveat": "threshold chosen on the same held-out scores, so the chosen-point numbers are slightly optimistic; messages are the project's own labelled set, not live traffic"}
     print(json.dumps(report, indent=2))
     if a.no_write:
         return
-    w, b = om.train(feats, y, dim=a.dim, l2=a.l2, steps=a.steps)
+    w, b = om.train(feats, y_all, dim=a.dim, l2=a.l2, steps=a.steps)
     probes = ["MTN: you won 5,000,000 FCFA. Send 10000 to 677 12 34 56 to claim your prize now", "Bonjour, ton colis est arrive, a demain au bureau.",
               "Orange Money: Vous avez recu 5000 FCFA de Jean. Nouveau solde 12000 FCFA.", "Cher client, votre compte sera suspendu, cliquez http://mtn-cm.top/verif",
-              "Hello éè ☃ test [PHONE:671-abc] +237 671 17 24 00"]
+              "Hello éè ☃ test [PHONE:671-abc] +237 671 23 45 67"]
     size = om.export(OUT, w, b, float(chosen), report, probes, a.dim)
     print(f"wrote {OUT} ({size} bytes)")
     sys.stdout.flush()

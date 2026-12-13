@@ -6,7 +6,7 @@ from checkam import agents
 from checkam.adapters import linkcheck
 
 AGES = {"campuschina.org": 5700, "cscac.cn": 4000, "scholarshipregion.com": 2500, "whatsapp.com": 6900, "bourses-cm.com": 20,
-        "docs.google.com": 9000, "google.com": 9000, "wa.me": 6000, "mtn-cadeau.com": 3000}
+        "docs.google.com": 9000, "google.com": 9000, "wa.me": 6000, "mtn-cadeau.com": 3000, "obcpay.cm": 2600}
 
 NOTICE = ("REPUBLIQUE DU CAMEROUN\nMINISTERE DE L'ENSEIGNEMENT SUPERIEUR\nCOMMUNIQUE INTERNE\nLe Ministre d'Etat, Ministre de l'Enseignement Supérieur communique : "
           "la République Populaire de Chine offre 06 bourses de licence. Les candidats passent l'examen CSCA. Informations : {}")
@@ -75,3 +75,34 @@ def test_site_age_comes_from_the_older_registry_where_the_new_one_has_no_answer(
     assert linkcheck._born_whois("mtn.cm").year == 2019 and asked == ["whois.iana.org", "whois.nic.cm"]
     for line in ("Registration Time: 2015-12-24 11:04:38", "created:     2011-03-02", "Registered on: 2020-01-05"):
         assert linkcheck.CREATED.search("Registrar: x\n" + line), line
+
+
+def with_model_demand(monkeypatch, *asks):
+    """The hosted model reads a demand into the notice, as it did in an evaluation."""
+    real = agents.footprint_holds
+    monkeypatch.setattr(agents.nvidia, "chat_json", lambda *a, **k: {"language": "en", "asks": list(asks), "promise": False} if k.get("action") == "extract" else None)
+    monkeypatch.setattr(agents, "footprint_holds", lambda ask, text: ask in asks or real(ask, text))
+
+
+def test_a_partners_old_site_is_doubt_and_never_proof(monkeypatch):
+    with_model_demand(monkeypatch, "send_money", "click_link")
+    assert verdict("No need to queue. Pay your Baccalaureat exam fees simply with MoMo on obcpay.cm. MoMo Got You !") != "scam"
+    assert verdict(NOTICE.format("https://www.campuschina.org")) != "scam"
+
+
+def test_a_new_or_copied_address_is_still_proof(monkeypatch):
+    with_model_demand(monkeypatch, "send_money", "click_link")
+    assert verdict("MTN MoMo: pay your exam fees on https://mtn-cadeau.com today") == "scam"
+
+
+def test_an_operators_facebook_page_is_not_called_a_wrong_site():
+    assert verdict("Attention! The only official MoMo Facebook page is MoMo from MTNC CM: https://facebook.com/momocm") not in ("scam", "suspicious")
+
+
+def test_an_old_site_does_not_excuse_a_number_to_pay_or_a_prize():
+    """The same site, but the money goes to a person or buys a prize: the accusation stands."""
+    assert verdict("No need to queue. Pay your Baccalaureat exam fees of 15000 FCFA by MoMo to 671234567 then confirm on obcpay.cm") in ("scam", "suspicious")
+    facts = {"links": ["obcpay.cm"], "old_sites": ["obcpay.cm"], "numbers": [], "text": "Pay your exam fees on obcpay.cm", "asks": ["send_money"]}
+    assert agents.pays_on_old_site(facts)
+    for extra in ({"promise": True}, {"body_numbers": 1}, {"old_sites": []}, {"windfall": True}):
+        assert not agents.pays_on_old_site({**facts, **extra})

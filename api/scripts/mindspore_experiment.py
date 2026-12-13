@@ -1,7 +1,8 @@
 """Step 2 of the MindSpore experiment (run with the MindSpore environment): trains a small text classifier with MindSpore on
 CPU and measures it by grouped 5-fold cross validation, so a message and its near copies never sit on both sides.
-  D:\ms_env\Scripts\python.exe scripts\mindspore_experiment.py"""
+  python api/scripts/mindspore_experiment.py"""
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -10,8 +11,9 @@ from mindspore import nn, Tensor
 
 ms.set_context(device_target="CPU")
 ROOT = Path(__file__).resolve().parents[2]
-D = np.load(ROOT.parent / "_private" / "tmp" / "ms" / "features.npz")
+D = np.load(Path(tempfile.gettempdir()) / "checkam_ms" / "features.npz")
 X, y, g = D["X"], D["y"], D["g"]
+real = D["real"]
 n, dim = X.shape
 print("MindSpore", ms.__version__, "| messages", n, "| features", dim, "| scam", int(y.sum()), "| genuine", int((y == 0).sum()))
 
@@ -56,6 +58,8 @@ for k, fold in enumerate(folds):
     score[test] = p
     print(f"fold {k + 1}/5 done, loss-free check, test messages {int(test.sum())}")
 
+y, score = y[real], score[real]
+print("scored messages people received:", len(y), "| written examples, trained on only:", int((~real).sum()))
 pred = score >= 0.5
 tp, fp = int((pred & (y == 1)).sum()), int((pred & (y == 0)).sum())
 fn, tn = int((~pred & (y == 1)).sum()), int((~pred & (y == 0)).sum())

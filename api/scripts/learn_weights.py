@@ -8,8 +8,8 @@ cross-validation picks the threshold. The weights are then exported to JSON, so 
 them with one dot product and needs no ML library.
 
   pip install -r api/requirements-dev.txt
-  python api/scripts/learn_weights.py evals/results-v4-all-all.json            # report only
-  python api/scripts/learn_weights.py evals/results-v4-all-all.json --save     # also write the weights
+  python api/scripts/learn_weights.py evals/results-NAME-all.json            # report only
+  python api/scripts/learn_weights.py evals/results-NAME-all.json --save     # also write the weights
 """
 import json
 import sys
@@ -67,7 +67,11 @@ def main():
         m = model().fit(X[train], y[train])
         learned[test] = m.predict_proba(X[test])[:, 1] >= t
 
-    report = {"messages": len(rows), "scams": int(y.sum()),
+    # written examples take part in the training folds, but only messages people really received are scored
+    real = np.array([r.get("origin") != "example" for r in rows])
+    y_all = y
+    rule, learned, unsure, y = rule[real], learned[real], unsure[real], y[real]
+    report = {"messages": int(real.sum()), "written examples, trained on and not scored": int((~real).sum()), "scams": int(y.sum()),
               "rules (hand-set weights)": metrics(rule, y),
               "learned weights (nested 10-fold cross-validation)": metrics(learned, y),
               "learned OR rules": metrics(learned | rule, y),
@@ -77,6 +81,7 @@ def main():
               "unsure left after that": int((unsure & ~learned).sum())}
     print(json.dumps(report, indent=2))
     if "--save" in sys.argv:
+        y = y_all
         m = model().fit(X, y)
         best = m.best_estimator_
         t = threshold(cross_val_predict(model(), X, y, cv=StratifiedKFold(5, shuffle=True, random_state=13), method="predict_proba")[:, 1], y)

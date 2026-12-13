@@ -87,25 +87,25 @@
   "kind": "real_operator_message",
   "label": "genuine",
   "sender": "Mobile Money",
-  "text": "A transaction of 50 XAF by MTNC BUNDLES_FORFAITS   (MTN_Bundles) on your mobile money account successfully completed at 2026-11-20 07:27:11. The amount was subject to a discount of 0 and coupons worth 0. Message from debit receiver: . Your new balance:11353 XAF. Fee was 0 XAF, loyalty fee was 0 and loyalty reward was 0. Financial Transaction Id: 19828148227. External Transaction Id: 7896143776699143752.  Borrow up to 100,000 FCFA in advance in just seconds for your transactions. Dial *126*6# or access the new MoMo App here:link.mtn.cm/NewMoMoAppRef."
+  "text": "A transaction of 50 XAF by MTNC BUNDLES_FORFAITS   (MTN_Bundles) on your mobile money account successfully completed at 2026-11-20 07:27:11. The amount was subject to a discount of 0 and coupons worth 0. Message from debit receiver: . Your new balance:11353 XAF. Fee was 0 XAF, loyalty fee was 0 and loyalty reward was 0. Financial Transaction Id: 19800000001. External Transaction Id: 7890000000000000001.  Borrow up to 100,000 FCFA in advance in just seconds for your transactions. Dial *126*6# or access the new MoMo App here:link.mtn.cm/NewMoMoAppRef."
  },
  {
   "kind": "real_operator_message",
   "label": "genuine",
   "sender": "Mobile Money",
-  "text": "Cash in of 500 XAF on 2026-11-19 20:02:02 to JANE DOE (237600000000) has been successfully completed. Transaction ID:19824069691. Message:. Your new balance: 11403 XAF. Added commission:  ."
+  "text": "Cash in of 500 XAF on 2026-11-19 20:02:02 to JANE DOE (237600000000) has been successfully completed. Transaction ID:19800000002. Message:. Your new balance: 11403 XAF. Added commission:  ."
  },
  {
   "kind": "real_operator_message",
   "label": "genuine",
   "sender": "Mobile Money",
-  "text": "Hi Njoh! if you download and log into the New MoMoApp. Link: link.mtn.cm/NewMoMoAppRef. You have withdrawn 1000 XAF from your mobile money account on 2026-11-17 13:26:07. Your new balance:7791 XAF. Financial Transaction Id: 19784796085."
+  "text": "Hi Alex! if you download and log into the New MoMoApp. Link: link.mtn.cm/NewMoMoAppRef. You have withdrawn 1000 XAF from your mobile money account on 2026-11-17 13:26:07. Your new balance:7791 XAF. Financial Transaction Id: 19800000003."
  },
  {
   "kind": "real_operator_message",
   "label": "genuine",
   "sender": "Mobile Money",
-  "text": "You have received 2000 XAF from JOHN DOE (237600000001) on your mobile money account at 2026-11-17 12:58:30. Message from sender: 1. Your new balance:9845 XAF. Financial Transaction Id: 19784381565."
+  "text": "You have received 2000 XAF from JOHN DOE (237600000001) on your mobile money account at 2026-11-17 12:58:30. Message from sender: 1. Your new balance:9845 XAF. Financial Transaction Id: 19800000004."
  },
  {
   "kind": "real_operator_message",
@@ -183,7 +183,7 @@
   "kind": "real_operator_message",
   "label": "genuine",
   "sender": "Good DEAL",
-  "text": "You have subscribed to 1000U=2.1GB; 30Days from retailer number 237600000002. Find your GoodDeal offer at #111*10#. TXN ID : IR.1U27D7E9B2D25C6 , RC - 1000"
+  "text": "You have subscribed to 1000U=2.1GB; 30Days from retailer number 237600000002. Find your GoodDeal offer at #111*10#. TXN ID : IR.0A00A0A0A0A00A0 , RC - 1000"
  },
  {
   "kind": "real_operator_message",
@@ -201,13 +201,13 @@
   "kind": "real_operator_message",
   "label": "genuine",
   "sender": "OrangeMoney",
-  "text": "Congratulations, you have just made a payment of 250 FCFA for 250U = 500 Mb/7D. Transaction number: MP261117.1359.C39931. New balance: 150 FCFA. More service at #150#"
+  "text": "Congratulations, you have just made a payment of 250 FCFA for 250U = 500 Mb/7D. Transaction number: MP261117.1359.C00001. New balance: 150 FCFA. More service at #150#"
  },
  {
   "kind": "real_operator_message",
   "label": "genuine",
   "sender": "OrangeMoney",
-  "text": "CashIn Success by 600000003 SHOP to 600000004 DOE. The details are as follows: transaction amount: 1000 FCFA, transaction id: CI261112.1233.A70165, charges: 0 FCFA, commission: 0 FCFA, net credit amount : 1000 FCFA, new balance: 1000 FCFA."
+  "text": "CashIn Success by 600000003 SHOP to 600000004 DOE. The details are as follows: transaction amount: 1000 FCFA, transaction id: CI261112.1233.A00001, charges: 0 FCFA, commission: 0 FCFA, net credit amount : 1000 FCFA, new balance: 1000 FCFA."
  },
  {
   "kind": "real_operator_message",

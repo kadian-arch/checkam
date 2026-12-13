@@ -585,7 +585,7 @@ def contributions(limit: int = 1000) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-# the input columns of api/scripts/dataset_curate.py (huawei_ict/message_log_template.csv), in that order
+# the input columns of api/scripts/dataset_curate.py, in that order
 DATASET_FIELDS = ["date", "who", "source", "link", "text", "language", "label", "organisation_or_scam_type", "notes"]
 _DATASET_LABEL = {"scam": "scam", "genuine": "genuine", "not_sure": "unsure"}
 
