@@ -18,6 +18,7 @@ The same question, whose is this, has three more answers a stranger cannot fake:
 import base64
 import html
 import ipaddress
+import json
 import re
 import socket
 import ssl
@@ -32,7 +33,7 @@ import httpx
 
 from .. import config
 from ..trace import Trace, timer
-from .linkcheck import belongs, registrable
+from .linkcheck import belongs
 
 HOPS, SECONDS, BYTES, MOST = 5, 6.0, 200_000, 3
 HOME_BYTES, HOME_SECONDS = 800_000, 7.0      # an organisation's own pages are long and their links sit at the bottom
@@ -272,17 +273,19 @@ def _same(url: str) -> str:
     path = p.path.rstrip("/")
     path = re.sub(r"/(viewform|formResponse|edit)$", "", path) if "google.com" in (p.hostname or "") else path
     query = sorted((k, v) for k, v in parse_qsl(p.query) if not COUNTING.match(k))
-    return f"{(p.hostname or '').lower().removeprefix('www.')}{path}" + (f"?{query}" if query else "")
+    return f"{(p.hostname or '').lower().removeprefix('www.')}{path}" + ("?" + "&".join(f"{k}={v}" for k, v in query) if query else "")
 
 
-def _home_links(domain: str) -> set[str]:
+def _home_links(domain: str, seconds: float = HOME_SECONDS) -> set[str]:
     """Every address the organisation's own website links to: its first page and, from there, its pages about jobs, offers and contact."""
-    end, found, todo, done = time.monotonic() + HOME_SECONDS, set(), [f"https://{domain}/"], set()
-    while todo and len(done) < 4 and time.monotonic() < end:
+    end, found, todo, done = time.monotonic() + seconds, set(), [f"https://{domain}/", f"https://www.{domain}/"], set()
+    while todo and len(done) < 5 and time.monotonic() < end:
         url = todo.pop(0)
         if url in done:
             continue
         done.add(url)
+        if found and url == f"https://www.{domain}/":  # the second way in, for a site that only answers with www
+            continue
         try:
             for _ in range(HOPS):
                 status, head, body = _get(url, end - time.monotonic(), HOME_BYTES)
@@ -306,9 +309,26 @@ def _home_links(domain: str) -> set[str]:
                 continue
             if not belongs(host, (domain,)):
                 found.add(_same(full))
-            elif HOME_MORE.search(urlsplit(full).path) and len(todo) < 3:
+            elif HOME_MORE.search(urlsplit(full).path) and len(todo) < 4:
                 todo.append(full.split("#")[0])
     return found
+
+
+OFFICIAL = config.API / "checkam" / "data" / "official_links.json"
+
+
+def _official() -> dict:
+    """What each official site linked to when it was last read (api/scripts/read_official_sites.py), for when it does not answer now."""
+    global _read_before
+    if _read_before is None:
+        try:
+            _read_before = json.loads(OFFICIAL.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            _read_before = {}
+    return _read_before
+
+
+_read_before: dict | None = None
 
 
 def _home(domain: str) -> set[str]:
@@ -325,17 +345,23 @@ def _home(domain: str) -> set[str]:
 
 def vouched(url: str, domains: tuple[str, ...], anyone: bool) -> str:
     """The organisation's own domain whose website links to this very address, or "". anyone: the site hosts pages by anybody (forms,
-    chats, social pages), so only the same page counts; otherwise any page of the same site does. Not finding it proves nothing."""
+    chats, social pages), so only the same page counts; otherwise any page of the very site it links to does, not of its neighbours: one
+    rented address at Amazon or Oracle says nothing about the next one. Not finding it proves nothing."""
     want, host = _same(url), (urlsplit(_full(url)).hostname or "").lower().removeprefix("www.")
     if not enabled() or (anyone and want == host):  # "wa.me" alone is nobody's
         return ""
+
+    def has(links) -> bool:
+        return want in links or (not anyone and any(belongs(host, (re.split(r"[/?]", x)[0],)) for x in links))
+    for d in domains[:3]:  # what the site said when it was last read: no waiting, and it holds when the site is slow today
+        if has(_official().get(d, {}).get("links", [])):
+            return d
     pool = ThreadPoolExecutor(max_workers=3)
     jobs = {d: pool.submit(_home, d) for d in domains[:3]}
     end = time.monotonic() + HOME_SECONDS + 1
     try:
         for d, job in jobs.items():
-            links = job.result(timeout=max(0.1, end - time.monotonic()))
-            if want in links or (not anyone and any(registrable(re.split(r"[/?]", x)[0]) == registrable(host) for x in links)):
+            if has(job.result(timeout=max(0.1, end - time.monotonic()))):
                 return d
     except Late:
         pass

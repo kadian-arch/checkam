@@ -1,54 +1,42 @@
-"""Back up everything CheckAm keeps: the case database, the compressed archive of old checks, the signing key and the analyst memory.
+"""Back up everything CheckAm keeps, or open a copy. The service makes one by itself every day (checkam/backup.py); this is for doing it by hand.
 
-    python api/scripts/backup_data.py                 writes backups/checkam-YYYYMMDD-HHMM.zip
-    python api/scripts/backup_data.py D:\\safe\\place 14   writes there and keeps the 14 newest backups
+    python api/scripts/backup_data.py                              one copy now, beside the database
+    python api/scripts/backup_data.py D:\\safe\\place 14             one copy there, keeping the 14 newest
+    python api/scripts/backup_data.py --open FILE.backup FOLDER    opens a copy into an empty folder, with CHECKAM_SECRET set to the one it was made with
 
-The data is the project's long-term asset, so a copy lives somewhere other than the server. With PostgreSQL (CHECKAM_DATABASE_URL), the
-database itself is backed up by the cloud service (for example RDS automatic backups); this script then saves the files around it.
-Copy the zip to a second place: another disk, object storage (Huawei Cloud OBS) or a private cloud drive."""
-import os
-import sqlite3
+With PostgreSQL (CHECKAM_DATABASE_URL) the database itself is backed up by the cloud service; the copy then holds the files around it."""
+import io
 import sys
-import tempfile
 import zipfile
-from datetime import datetime
 from pathlib import Path
 
-sys.path.insert(0, "api")
-from checkam import config  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from checkam import backup  # noqa: E402
 
-target = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("backups")
-keep = int(sys.argv[2]) if len(sys.argv) > 2 else 30
-target.mkdir(parents=True, exist_ok=True)
-name = target / f"checkam-{datetime.now().strftime('%Y%m%d-%H%M')}.zip"
 
-with zipfile.ZipFile(name, "w", zipfile.ZIP_DEFLATED) as z:
-    if not config.DATABASE_URL and config.DB_PATH.exists():
-        # the SQLite backup call copies a consistent snapshot even while the service is writing
-        with tempfile.TemporaryDirectory() as tmp:
-            snap = Path(tmp) / "checkam.db"
-            src, dst = sqlite3.connect(config.DB_PATH), sqlite3.connect(snap)
-            src.backup(dst)
-            src.close()
-            dst.close()
-            z.write(snap, "checkam.db")
-    for folder, label in ((config.ARCHIVE_DIR, "archive"), (config.DATA_DIR / "hmem", "hmem")):
-        if folder.exists():
-            for f in folder.rglob("*"):
-                if f.is_file():
-                    z.write(f, f"{label}/{f.relative_to(folder)}")
-    for key in ("signing_key", "world.json"):  # the key that signs answers, and the campaign graph
-        f = config.DATA_DIR / key
-        if f.exists():
-            z.write(f, key)
+def main(argv: list[str]) -> int:
+    if argv[:1] == ["--open"]:
+        if len(argv) != 3:
+            print(__doc__)
+            return 1
+        blob, to = Path(argv[1]).read_bytes(), Path(argv[2])
+        if to.exists() and any(to.iterdir()):
+            print(f"{to} is not empty. Give an empty folder, so nothing is overwritten.")
+            return 1
+        try:
+            found = backup.prove(blob)
+        except ValueError as e:
+            print(f"Not opened: {e}")
+            return 1
+        with zipfile.ZipFile(io.BytesIO(backup.unlock(blob))) as z:
+            z.extractall(to)
+        print(f"opened into {to}: {found['files']} files, {found['checks']} checks")
+        return 0
+    where = Path(argv[0]) if argv else None
+    out = backup.make(where, int(argv[1]) if len(argv) > 1 else backup.KEEP)
+    print(f"wrote {out['name']} ({out['bytes'] / 1024:.0f} KB, {out['checks']} checks), opened it again and it is whole" + (f"; copied to {out['cloud']}" if out["cloud"] else ""))
+    return 0
 
-from checkam import storage  # noqa: E402
 
-cloud = storage.cloud_store()
-if cloud:
-    cloud.put_file(f"backups/{name.name}", name)  # a second place that is not this machine: for example Huawei Cloud OBS
-    print(f"copied to {cloud.where}")
-backups = sorted(target.glob("checkam-*.zip"))
-for old in backups[:-keep]:
-    old.unlink()
-print(f"wrote {name} ({name.stat().st_size / 1024:.0f} KB); {min(len(backups), keep)} backups kept")
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

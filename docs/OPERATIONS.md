@@ -95,19 +95,42 @@ from them and entities nothing refers to any more. The open dataset is never tou
 
 ## Backups and long-term data
 
-The masked checks are the project's long-term asset: they are kept live for 24 months, then in a compressed archive for up to 6 years (both periods can be changed by the administrator; a longer archive needs legal review and a clear notice first). A copy must also live somewhere other than the server.
+The masked checks are the project's long-term asset: they are kept live for 24 months, then in a compressed archive for up to 6 years (both periods can be changed by the administrator; a longer archive needs legal review and a clear notice first).
 
-| What | How |
+The service makes one backup a day by itself (`api/checkam/backup.py`): the database, the archive, the campaign graph, the analyst memory and the signing key, in one file. The file is encrypted with AES-256-GCM, with a key made from `CHECKAM_SECRET`. Right after writing, it is opened again and SQLite checks the database inside. A copy that fails is thrown away and the administrator gets a notification. The newest 14 are kept in the `backups` folder beside the database.
+
+| To do | How |
 |---|---|
-| Database, archive, campaign graph, analyst memory and signing key | `python api/scripts/backup_data.py <folder> <how many to keep>` writes one zip; copy it to a second place (another disk, a private cloud drive, or Huawei Cloud OBS) |
-| Case store in PostgreSQL | Use the cloud database's own automatic backups (for example RDS); the script then saves the files around it |
-| How often | Weekly at the start, daily once the service has real users |
+| See the copies, make one now, download one | Analyst desk, Administration, Backups |
+| Keep one outside the server | Download one each week, or set the `CHECKAM_OBS_*` settings so every copy also goes to cloud storage. A copy on the server's own disk is lost with that disk |
+| Make one by hand | `python api/scripts/backup_data.py` |
+| Open one | `python api/scripts/backup_data.py --open FILE.backup EMPTY_FOLDER`, with `CHECKAM_SECRET` set to the value it was made with |
+| Put the data back | Stop the service, open the copy into an empty folder, put `checkam.db` where `CHECKAM_DB` points and the other files in the data folder, start the service, then compare the number of checks in Administration with the number the script printed |
+| Keep the key | `CHECKAM_SECRET` must be set on the host and saved in a password manager. Without it no copy can be opened, and changing it makes the earlier copies unreadable |
+
+With PostgreSQL, use the cloud database's own automatic backups (for example RDS); the daily copy then holds the files around it.
+
+## The team's own tests
+
+Tests must not be counted as public use. There are three ways to switch test mode on:
+
+| Where | On | Off |
+|---|---|---|
+| Website, once on each phone or computer | open `https://checkam.me/?test=on` | open `https://checkam.me/?test=off` |
+| WhatsApp, for 24 hours | send `test on` | send `test off` |
+| Telegram, for 24 hours | send `/test on` | send `/test off` |
+
+A check in test mode is answered as usual and left out of the public figures, the campaigns, the reputation of numbers and the review queue. Checks made before, or by someone who forgot, are marked with `python api/scripts/mark_tests.py`: with nothing after it, it lists the last 40 checks with their ids; `--between FROM TO` shows a period (UTC); adding `--mark` leaves them out; `--unmark ID` counts one again. Nothing is deleted.
+
+## Official sites
+
+To find out whose link it is, the service looks at the organisation's own website. When that site is slow, down or refuses programs, it falls back on `api/checkam/data/official_links.json`, the links read earlier with their date. Refresh it every few months from a computer: `python api/scripts/read_official_sites.py`. Campost's certificate was expired on 13 December 2026, so its site is not trusted until it is renewed.
 
 Shared cache and database: set `CHECKAM_REDIS_URL` (for example `redis://:password@host:6379/0`) to share repeat answers and request limits across instances, and `CHECKAM_DATABASE_URL` (for example `postgresql://user:password@host:5432/checkam`) to keep the case store in PostgreSQL. Both are optional. On Render, add them under Environment for the service and redeploy.
 
 ## WhatsApp channel
 
-CheckAm answers on WhatsApp through Meta's WhatsApp Cloud API: a person forwards a message or sends a screenshot and gets the same verdict as in the app and on Telegram, in English or French, in a short format with the reasons, what to do and the signed link. The channel is off until all three settings below exist. `GET /health/channels` shows `"whatsapp": "on"` or `"off"` (and Telegram the same way).
+CheckAm answers on WhatsApp through Meta's WhatsApp Cloud API: a person forwards a message or sends a screenshot and gets the same verdict as in the app and on Telegram, in English or French, in a short format with the reasons, what to do, the signed link and buttons. The number is +237 640 95 12 02, live since 13 December 2026. The channel is off until all three settings below exist. `GET /health/channels` shows `"whatsapp": "on"` or `"off"` (and Telegram the same way).
 
 | Setting (Render, Environment) | What it is |
 |---|---|
@@ -125,13 +148,15 @@ Meta setup (done once by the owner):
 4. Set the three settings on Render and redeploy. Open `/health/channels` to see `on`.
 5. Add the business number in the Meta app (WhatsApp, Step 2. Production setup, Register your WhatsApp phone number) and verify it by SMS. Verifying is not registering: run `python api/scripts/whatsapp_number.py` in the Render shell. It lists the numbers the token can see, then with `--register` it connects the chosen one, links the account to the webhook and fills the business profile.
 
-If it lists no account, that is normal for a system user: copy the ID from Business settings, Messaging accounts, and add `--account ID`. A number Meta already shows as Connected needs `--link` instead of `--register`.
+If it lists no account, that is normal for a system user: copy the ID from Business settings, Messaging accounts, and add `--account ID`. A number Meta already shows as Connected needs `--link` instead of `--register`. `--link` can be run again at any time: it also puts up the logo, the profile text and the suggestions shown in a new chat, so run it after changing `PROFILE` or `SUGGESTIONS` in the script.
+
+Meta shows the number at the top of a chat, not the name, until it has verified the business (Business settings, Security centre). A name saved in someone's contacts always wins. The profile has one description for everybody, so it is in English; the chat itself answers each person in one language: the one they picked with the button, else the one they write in.
 
 Meta gives each number 1,000 free service messages a month (pricing page read 12 December 2026). Without a payment method, replies stop when they are used. So one check is one message: the questions are part of the answer, and "typing" replaces a "checking" message. A voice note takes two, because the words that were heard are shown first.
 
 People who use a WhatsApp username may arrive without a number. Meta then gives an id made for this business, which the service uses to reply and to count requests, hashed like a number.
 
-How it treats people, the same rules as Telegram: the sender's number is used to send the reply and, as a one-way hash held only in memory, to count requests (8 checks a minute and 60 an hour for each person; chat is limited separately). It is never written to the database, a log or a trace. A message id is answered once, so Meta's repeat deliveries do nothing. Status callbacks (sent, delivered, read) and reactions are ignored. Voice notes are heard and checked; other files get a short explanation. A reply to one of CheckAm's questions goes back to the same case. Screenshots are read and never stored.
+How it treats people, the same rules as Telegram: the sender's number is used to send the reply and, as a one-way code, to count requests and remember the language for at most 90 days, in memory or in the shared cache (8 checks a minute and 60 an hour for each person; chat is limited separately). It is never written to the database, a log or a trace. A message id is answered once, so Meta's repeat deliveries do nothing. Status callbacks (sent, delivered, read) and reactions are ignored. Voice notes are heard and checked; other files get a short explanation. A reply to one of CheckAm's questions goes back to the same case. Screenshots are read and never stored.
 
 ## Merchant and fintech risk API
 

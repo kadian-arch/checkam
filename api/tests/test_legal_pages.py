@@ -24,6 +24,6 @@ def test_server_and_site_show_the_same_sections():
         assert len(shown.split(",")) == n, f"{fn} shows {shown}, server renders {n}"
 
 
-def test_terms_never_claim_a_channel_that_is_not_open():
-    for lang in ("en", "fr"):
-        assert "WhatsApp" not in appmod.legal_html("terms", lang)
+def test_terms_name_the_open_channels_by_their_own_address():
+    for lang in ("en", "fr"):  # WhatsApp opened on 13 December 2026
+        assert all(x in appmod.legal_html("terms", lang) for x in ("checkam.me", "+237 640 95 12 02", "@checkam_bot"))

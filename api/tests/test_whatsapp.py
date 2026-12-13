@@ -1,11 +1,12 @@
 import hashlib
 import hmac
 import json
+import re
 
 import pytest
 from fastapi.testclient import TestClient
 
-from checkam import security, whatsapp
+from checkam import security, store, testers, whatsapp
 from checkam.app import app
 
 client = TestClient(app)
@@ -17,7 +18,7 @@ class FakeCloud:
     """Stands in for Meta: records what would be sent, serves a fixed image."""
 
     def __init__(self):
-        self.sent, self.media_asked, self.typed = [], [], []
+        self.sent, self.media_asked, self.typed, self.offers = [], [], [], []
 
     def typing(self, phone_number_id, message_id):
         self.typed.append(message_id)
@@ -25,6 +26,12 @@ class FakeCloud:
     def send(self, phone_number_id, to, text):
         self.sent.append((phone_number_id, to, text))
         return f"wamid.OUT{len(self.sent)}"
+
+    def offer(self, phone_number_id, to, text, buttons, foot="", picture=""):
+        assert 1 <= len(buttons) <= 3 and all(0 < len(title) <= 20 and len(i) <= 256 for i, title in buttons)  # Meta's limits
+        assert len(text) <= 1024 and len(foot) <= 60
+        self.offers.append({"text": text, "buttons": buttons, "foot": foot, "picture": picture})
+        return self.send(phone_number_id, to, text)
 
     def media(self, media_id):
         self.media_asked.append(media_id)
@@ -60,6 +67,8 @@ def wa(monkeypatch):
     monkeypatch.setattr(whatsapp.threading, "Thread", lambda target, args, daemon: type("T", (), {"start": lambda self: target(*args)})())
     whatsapp._seen.clear()
     whatsapp._threads.clear()
+    whatsapp._langs.clear()
+    testers._until.clear()
     security._hits.clear()
     return fake
 
@@ -163,11 +172,11 @@ def test_start_and_privacy_need_no_check_and_the_number_is_never_kept(wa, monkey
     ran = []
     monkeypatch.setattr(whatsapp.agents, "run_check", lambda *a, **k: ran.append(1) or {})
     post(payload(text_msg("start", mid="wamid.S")))
-    assert "Forward me" in wa.sent[-1][2] and "*CheckAm*" in wa.sent[-1][2]
+    assert "real or a scam" in wa.sent[-1][2] and wa.offers[-1]["picture"].endswith("/whatsapp-en.png") and "never kept" in wa.offers[-1]["foot"]
     post(payload(text_msg("confidentialité", mid="wamid.P")))
     assert "Votre vie privée" in wa.sent[-1][2] and ran == []
     # what the channel keeps in memory is hashed: the number appears in no key
-    held = " ".join(str(k) for k in list(whatsapp._threads) + list(whatsapp._seen) + [k for k in security._hits])
+    held = " ".join(str(k) for k in list(whatsapp._threads) + list(whatsapp._seen) + list(whatsapp._langs) + [k for k in security._hits])
     assert "237671000001" not in held and "671000001" not in held
     assert whatsapp.who("237671000001") != "237671000001" and len(whatsapp.who("237671000001")) == 20
 
@@ -247,7 +256,93 @@ def test_the_number_script_registers_links_and_never_prints_the_token_or_the_pin
     assert script.main(["--account", "A1", "--register", "N1"]) == 1 and asked == []
     monkeypatch.setattr(script.getpass, "getpass", lambda prompt: "135790")
     assert script.main(["--account", "A1", "--register", "N1"]) == 0
-    assert [p for _, p, _ in asked][:3] == ["N1/register", "A1/subscribed_apps", "N1/whatsapp_business_profile"]
+    assert [p for _, p, _ in asked if p != "debug_token"][:4] == ["N1/register", "A1/subscribed_apps", "N1/whatsapp_business_profile", "N1/conversational_automation"]
     out = capsys.readouterr().out
     assert "135790" not in out and "tok-secret" not in out
     assert len(script.PROFILE["about"]) <= 139 and len(script.PROFILE["description"]) <= 512
+
+
+def press(button_id, mid, sender="237671000001"):
+    return {"from": sender, "id": mid, "type": "interactive", "context": {"id": "wamid.OUT1"}, "interactive": {"type": "button_reply", "button_reply": {"id": button_id, "title": "x"}}}
+
+
+FRENCH = re.compile(r"(?i)\b(vous|votre|je|les|une|pour|envoyez|réponse)\b")
+ENGLISH = re.compile(r"(?i)\b(you|your|the|and|send|answer|this)\b")
+
+
+def test_each_person_gets_one_language_and_their_choice_stays(wa, monkeypatch):
+    seen = []
+    monkeypatch.setattr(whatsapp.agents, "run_check", lambda text, **k: seen.append(k["language"]) or {"verdict": "cant_tell", "language": k["language"] or "en", "headline": "x"})
+    post(payload(text_msg("Bonjour", mid="wamid.L1")))
+    assert wa.offers[-1]["picture"].endswith("/whatsapp-fr.png") and ("l:en", "English") in wa.offers[-1]["buttons"]
+    contact = {"from": "237671000001", "id": "wamid.L2", "type": "contacts", "contacts": []}
+    post(payload(contact))
+    assert FRENCH.search(wa.sent[-1][2]) and not ENGLISH.search(wa.sent[-1][2])
+    post(payload(press("l:en", "wamid.L3")))
+    assert ENGLISH.search(wa.sent[-1][2]) and not FRENCH.search(wa.sent[-1][2])
+    # a French message passed on by somebody who picked English is answered in English
+    post(payload(text_msg("Vous avez gagné 500000 FCFA, envoyez 5000 au 677000000", mid="wamid.L4", context={"forwarded": True})))
+    assert seen == ["en"]
+    post(payload({**contact, "id": "wamid.L5"}))
+    assert not FRENCH.search(wa.sent[-1][2])
+
+
+def test_no_text_of_the_channel_mixes_two_languages():
+    for words, other in ((whatsapp.TEXT["en"], FRENCH), (whatsapp.TEXT["fr"], ENGLISH)):
+        assert [k for k, v in words.items() if other.search(v)] == []
+    assert set(whatsapp.TEXT["en"]) == set(whatsapp.TEXT["fr"])
+
+
+@pytest.mark.parametrize("said, opens", [("paid", "8787"), ("J'ai déjà payé", "8787"), ("privacy", "Your privacy"), ("aide", "Ou un de ces mots"), ("alertes", "Alertes"),
+                                         ("I already paid or gave a code", "8787"), ("How does CheckAm work?", "real or a scam"), ("Bonjour CheckAm", "doute"), ("payer", "Avant de payer"), ("call", "I am on a call")])
+def test_one_word_opens_a_page_in_whatsapp_marks(wa, said, opens):
+    post(payload(text_msg(said, mid="wamid.W")))
+    out = wa.sent[-1][2]
+    assert opens in out and "<b>" not in out and "&" not in out and "\n/" not in out
+
+
+def test_a_verdict_carries_buttons_and_each_press_is_answered(wa, monkeypatch):
+    card = {"verdict": "scam", "language": "en", "evidence_level": "strong", "headline": "Known scam", "explain": "Do not pay.", "why": [{"text": "Reported 4 times"}],
+            "do_now": ["Do not pay"], "dont": ["Do not share your PIN"], "check_id": "C-1a2b3c4d", "receipt": {"url": "https://checkam.me/v/C-1a2b3c4d"}}
+    monkeypatch.setattr(whatsapp.agents, "run_check", lambda text, **k: card)
+    flags = []
+    monkeypatch.setattr(store, "get_check", lambda cid: {"id": cid, "language": "en", "operator": "mtn", "test": None})
+    monkeypatch.setattr(store, "add_flag", lambda *a: flags.append(a))
+    post(payload(text_msg("You won 500000, send 5000 to 677000000", mid="wamid.B1")))
+    assert len(wa.sent) == 1 and [i for i, _ in wa.offers[-1]["buttons"]] == ["a:money:C-1a2b3c4d", "f:right:C-1a2b3c4d", "f:wrong:C-1a2b3c4d"]
+    post(payload(press("a:money:C-1a2b3c4d", "wamid.B2")))
+    assert "8787" in wa.sent[-1][2] and "/paid" in wa.sent[-1][2]
+    post(payload(press("f:wrong:C-1a2b3c4d", "wamid.B3")))
+    assert len(flags) == 1 and "analyst" in wa.sent[-1][2]
+    before = len(wa.sent)
+    post(payload(press("x:drop", "wamid.B4"), press("", "wamid.B5")))
+    assert len(wa.sent) == before and len(flags) == 1
+
+
+def test_an_answer_too_long_for_buttons_is_still_sent_whole(wa, monkeypatch):
+    card = {"verdict": "scam", "language": "en", "evidence_level": "strong", "headline": "Known scam", "explain": "x" * 900, "why": [{"text": "y" * 300}], "check_id": "C-1a2b3c4d"}
+    monkeypatch.setattr(whatsapp.agents, "run_check", lambda text, **k: card)
+    post(payload(text_msg("You won 500000, send 5000 to 677000000", mid="wamid.LONG")))
+    assert wa.offers == [] and "x" * 900 in wa.sent[-1][2] and "y" * 300 in wa.sent[-1][2]
+
+
+def test_a_refused_button_message_goes_out_as_text(monkeypatch):
+    c, tried = whatsapp.Cloud(), []
+    monkeypatch.setattr(c, "_post", lambda pid, to, what: tried.append(what["type"]) or (None if what["type"] == "interactive" else "wamid.T"))
+    assert c.offer("P", "2376", "hello", [("m:paid", "Paid")]) == "wamid.T" and tried == ["interactive", "text"]
+
+
+def test_the_suggestions_and_the_profile_fit_metas_limits_and_every_suggestion_opens_something():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("whatsapp_number", Path(__file__).resolve().parents[1] / "scripts" / "whatsapp_number.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    assert len(script.PROFILE["description"]) <= 512 and not FRENCH.search(script.PROFILE["description"])
+    assert len(script.SUGGESTIONS["prompts"]) <= 4 and all(len(p) <= 80 and whatsapp.asked_for(p)[0] for p in script.SUGGESTIONS["prompts"])
+    for c in script.SUGGESTIONS["commands"]:
+        assert len(c["command_name"]) <= 32 and len(c["command_description"]) <= 256 and whatsapp.asked_for("/" + c["command_name"])[0]
+
+
+def test_an_operator_code_keeps_its_star_and_nothing_else_does():
+    assert whatsapp._clean("Dial *126# or *126*1#, *now* and _read_") == "Dial *126# or *126*1#, now and read"

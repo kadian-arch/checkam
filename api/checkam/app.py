@@ -18,8 +18,8 @@ from .timeline import Timeline
 from .trace import public_line
 from .access import Account, Perm, EXTERNAL, ROLES, valid_role
 from . import access, agents, reports, config, dossier, ledger, privacy, retention, security, seed, store, telegram, totp
-from . import notifier, crowd, reputation, forensics, notedraft, samestory
-from . import merchant, sealed, whatsapp
+from . import notifier, storage, crowd, reputation, forensics, notedraft, samestory
+from . import backup, merchant, testers, whatsapp
 from .adapters import memory, nvidia, pictures, scout, speech, world
 from .adapters.data import data
 
@@ -27,7 +27,6 @@ from .adapters.data import data
 _docs = config.flag("CHECKAM_DOCS", False)
 app = FastAPI(title="CheckAm", version="0.1.0", description="Before you send, CheckAm.",
               docs_url="/docs" if _docs else None, redoc_url=None, openapi_url="/openapi.json" if _docs else None)
-app.add_middleware(sealed.Sealed)  # first added is innermost: limits and headers are applied around it
 # the web app is served from the same origin; other origins only when listed in CHECKAM_ORIGINS
 origins = [o.strip() for o in config.env("CHECKAM_ORIGINS").split(",") if o.strip()]
 if origins:
@@ -74,6 +73,7 @@ def _startup():
                 retention.run(who="schedule")
             except Exception:
                 pass  # tidying never takes the service down
+            backup.daily()
             try:
                 backfill_titles()
             except Exception:
@@ -165,21 +165,19 @@ def me(acc: Account = Depends(account)):
     return {"email": acc.email, "role": acc.role, "label": access.LABEL.get(acc.role, acc.role), "org": acc.org, "operator": acc.operator, "permissions": acc.permissions()}
 
 
-@app.get("/sealed/key")
-def sealed_key():
-    """The public key the phone seals its messages with (sealed.py)."""
-    return sealed.public()
-
-
 @app.get("/health")
 def health():
     """Alive or not. Counts and engine details are analyst-only (/analyst/stats)."""
     return {"ok": True}
 
 
+def _is_test(request: Request) -> bool:
+    return request.headers.get(testers.HEADER) == "1"
+
+
 @app.post("/check")
-def check(body: CheckIn):
-    return agents.run_check(body.text, sender=body.sender, language=body.language, context=body.context, follows=body.follows)
+def check(body: CheckIn, request: Request):
+    return agents.run_check(body.text, sender=body.sender, language=body.language, context=body.context, follows=body.follows, test=_is_test(request))
 
 
 def _ctx(raw: str) -> dict:
@@ -218,8 +216,9 @@ def _stream(run):
 
 
 @app.post("/check/stream")
-def check_stream(body: CheckIn):
-    return _stream(lambda on_line: agents.run_check(body.text, sender=body.sender, language=body.language, on_line=on_line, context=body.context, follows=body.follows))
+def check_stream(body: CheckIn, request: Request):
+    test = _is_test(request)
+    return _stream(lambda on_line: agents.run_check(body.text, sender=body.sender, language=body.language, on_line=on_line, context=body.context, follows=body.follows, test=test))
 
 
 async def _image(upload: UploadFile) -> tuple[str, str]:
@@ -241,16 +240,16 @@ async def _images(uploads: list[UploadFile]) -> list[tuple[str, str]]:
 
 
 @app.post("/check/image/stream")
-async def check_image_stream(image: list[UploadFile] = File(...), text: str = Form("", max_length=4000), sender: str = Form("", max_length=80),
+async def check_image_stream(request: Request, image: list[UploadFile] = File(...), text: str = Form("", max_length=4000), sender: str = Form("", max_length=80),
                              language: str = Form("", max_length=5), context: str = Form("", max_length=600), follows: str = Form("", max_length=20)):
-    imgs = await _images(image)
-    return _stream(lambda on_line: agents.run_check(text, images=imgs, sender=sender, language=language, on_line=on_line, context=_ctx(context), follows=follows))
+    imgs, test = await _images(image), _is_test(request)
+    return _stream(lambda on_line: agents.run_check(text, images=imgs, sender=sender, language=language, on_line=on_line, context=_ctx(context), follows=follows, test=test))
 
 
 @app.post("/check/image")
-async def check_image(image: list[UploadFile] = File(...), text: str = Form("", max_length=4000), sender: str = Form("", max_length=80),
+async def check_image(request: Request, image: list[UploadFile] = File(...), text: str = Form("", max_length=4000), sender: str = Form("", max_length=80),
                       language: str = Form("", max_length=5), context: str = Form("", max_length=600)):
-    return agents.run_check(text, images=await _images(image), sender=sender, language=language, context=_ctx(context))
+    return agents.run_check(text, images=await _images(image), sender=sender, language=language, context=_ctx(context), test=_is_test(request))
 
 
 @app.post("/speech")
@@ -968,7 +967,7 @@ def admin(authorization: str = Header(default="")) -> str:
 
 @app.get("/admin/overview")
 def admin_overview(_: str = Depends(admin)):
-    return {"settings": store.settings(), "counts": store.counts(), "archive": retention.archive_files(), "last_retention": retention.last_run(),
+    return {"settings": store.settings(), "counts": store.counts(), "archive": retention.archive_files(), "backups": {"last": backup.last(), "copies": backup.copies(), "secret_set": bool(config.env("CHECKAM_SECRET")), "cloud": bool(storage.cloud_store())}, "last_retention": retention.last_run(),
             "engine": world.health(), "audit": store.admin_audit(20), "retention_preview": store.purge_preview(),
             "warnings": _host_problems}
 
@@ -1182,6 +1181,26 @@ def admin_update_analyst(body: UpdateAnalyst, who: str = Depends(admin)):
         raise HTTPException(404, "No such account")
     store.admin_log(who, "update_analyst", body.email.lower() + (" (password changed)" if body.password else ""))
     return {"ok": True}
+
+
+@app.post("/admin/backup")
+def admin_backup(who: str = Depends(admin)):
+    """One copy now, opened again to prove it."""
+    try:
+        out = backup.make()
+    except Exception as e:
+        raise HTTPException(500, f"The backup failed: {type(e).__name__}. Nothing was changed.")
+    store.admin_log(who, "backup", out["name"])
+    return out
+
+
+@app.get("/admin/backup/{name}")
+def admin_backup_file(name: str, who: str = Depends(admin)):
+    f = backup.folder() / name
+    if not backup.NAME.fullmatch(name) or not f.is_file():
+        raise HTTPException(404, "No such backup")
+    store.admin_log(who, "download_backup", name)
+    return FileResponse(f, media_type="application/octet-stream", filename=name)  # locked: useless without CHECKAM_SECRET
 
 
 @app.get("/admin/archive/{name}")

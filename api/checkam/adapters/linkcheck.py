@@ -22,12 +22,18 @@ INSTITUTIONS = [
     (r"\b(usa|u\.s\.|united states|[ée]tats[- ]unis|american|am[ée]ricain|us embassy|dv ?lottery|green card)\b", "the US government", "le gouvernement américain", ("state.gov", "usembassy.gov", "usa.gov", "uscis.gov")),
     (r"\b(uk|united kingdom|royaume[- ]uni|british|britannique|chevening)\b", "the UK government", "le gouvernement britannique", ("gov.uk", "chevening.org")),
     (r"\b(campus ?france|ambassade de france|france)\b", "the French government", "le gouvernement français", ("campusfrance.org", "gouv.fr", "france-visas.gouv.fr")),
-    (r"\b(minesup|minfopra|minesec|minsant|gouvernement camerounais|government of cameroon|r[ée]publique du cameroun|prime minister|premier ministre|pr[ée]sidence)\b",
+    (r"\b(cnps|caisse nationale de pr[ée]voyance sociale)\b", "CNPS", "la CNPS", ("cnps.cm",)),
+    (r"\b(dgi|direction g[ée]n[ée]rale des imp[ôo]ts|directorate general of taxation)\b", "the tax office (DGI)", "les impôts (DGI)", ("impots.cm", "dgi.cm")),
+    (r"(?-i:\bANTIC\b)", "ANTIC", "l'ANTIC", ("antic.cm",)),
+    (r"\b(minesup|minfopra|minesec|minsant|minefop|minpostel|minproff|minjec|gouvernement camerounais|government of cameroon|r[ée]publique du cameroun|prime minister|premier ministre|pr[ée]sidence)\b",
      "the Cameroon government", "le gouvernement camerounais", ("gov.cm", "minesup.gov.cm", "minfopra.gov.cm", "prc.cm", "spm.gov.cm")),
     (r"\bmtn\b|momo|mobile ?money", "MTN", "MTN", ("mtn.cm", "mtnonline.com", "mtn.com")),
     (r"\borange\b", "Orange", "Orange", ("orange.cm", "orange.com")),
     (r"\bcamtel\b", "Camtel", "Camtel", ("camtel.cm",)),
-    (r"\beneo\b", "Eneo", "Eneo", ("eneo.cm",)),
+    (r"\beneo\b", "Eneo", "Eneo", ("eneo.cm", "eneocameroon.cm")),
+    (r"\bcamwater\b", "Camwater", "Camwater", ("camwater.cm",)),
+    (r"\bexpress ?union\b", "Express Union", "Express Union", ("expressunion.net",)),
+    (r"\bsoci[ée]t[ée] g[ée]n[ée]rale\b", "Société Générale", "Société Générale", ("societegenerale.cm", "societegenerale.com")),
     (r"\bcampost\b", "Campost", "Campost", ("campost.cm",)),
     (r"\becobank\b", "Ecobank", "Ecobank", ("ecobank.com",)),
     (r"(?-i:\bUBA\b)", "UBA", "UBA", ("ubacameroon.com", "ubagroup.com")),
@@ -36,6 +42,9 @@ INSTITUTIONS = [
     (r"\b(unicef|unesco|united nations|nations unies|world bank|banque mondiale|daad|erasmus|mastercard foundation)\b|(?-i:\b(?:UN|WHO|OMS)\b)",
      "an international organisation", "une organisation internationale", ("un.org", "unicef.org", "unesco.org", "who.int", "worldbank.org", "daad.de", "erasmus-plus.ec.europa.eu", "europa.eu", "mastercardfdn.org")),
 ]
+
+
+LOCAL_SITES = ("ubacameroon.com", "afrilandfirstbank.com", "bicec.com", "expressunion.net", "ecobank.com")  # used here, with an address that does not end in .cm
 
 
 def enabled() -> bool:
@@ -161,7 +170,7 @@ def belongs(host: str, domains: tuple[str, ...]) -> bool:
 # What the address itself gives away, before any lookup: a look-alike of a known name, foreign letters made to look
 # like ours, a bare number instead of a name, a free page builder, an ending scam sites buy because it costs nothing.
 BRANDS = {"mtn": ("mtn.cm", "mtnonline.com", "mtn.com"), "momo": ("mtn.cm", "mtnonline.com", "mtn.com"), "orange": ("orange.cm", "orange.com"),
-          "campost": ("campost.cm",), "eneo": ("eneo.cm",), "camtel": ("camtel.cm",), "nexttel": ("nexttel.cm",), "canada": ("canada.ca", "gc.ca"),
+          "campost": ("campost.cm",), "eneo": ("eneo.cm", "eneocameroon.cm"), "camtel": ("camtel.cm",), "nexttel": ("nexttel.cm",), "canada": ("canada.ca", "gc.ca"),
           "minesup": ("minesup.gov.cm",), "unicef": ("unicef.org",), "whatsapp": ("whatsapp.com", "wa.me"), "facebook": ("facebook.com", "fb.com"),
           "paypal": ("paypal.com",), "afriland": ("afrilandfirstbank.com",), "ecobank": ("ecobank.com",), "uba": ("ubagroup.com",), "bicec": ("bicec.com",)}
 CHEAP_ENDINGS = {"xyz", "top", "click", "icu", "buzz", "sbs", "cyou", "monster", "tk", "ml", "ga", "cf", "gq", "rest", "cfd", "lol", "work", "shop", "site", "online", "live", "vip"}

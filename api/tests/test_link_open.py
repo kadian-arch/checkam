@@ -178,3 +178,36 @@ def test_the_full_address_is_kept_out_of_the_facts():
     a = form(MTN)
     assert list(privacy.addresses("Apply: " + a)) == ["forms.cloud.microsoft"]
     assert a not in str(privacy.extract("Apply: " + a)["links"])
+
+
+def test_a_neighbour_at_the_same_hosting_company_is_not_vouched_for(monkeypatch):
+    """MTN's jobs are on an Oracle address. Anybody can rent the next one."""
+    monkeypatch.setattr(linkopen, "_home", lambda d: {"ehle.fa.em2.oraclecloud.com/hcmUI/jobs", "orange.com"})
+    monkeypatch.setattr(linkopen, "enabled", lambda: True)
+    assert linkopen.vouched("https://ehle.fa.em2.oraclecloud.com/other", ("mtn.cm",), False) == "mtn.cm"
+    assert linkopen.vouched("https://careers.orange.com/x", ("mtn.cm",), False) == "mtn.cm"
+    assert linkopen.vouched("https://evil.oraclecloud.com/hcmUI/jobs", ("mtn.cm",), False) == ""
+
+
+def test_a_site_that_does_not_answer_is_known_from_its_last_reading(monkeypatch):
+    def never(d):
+        raise AssertionError("the site itself is not needed")
+    monkeypatch.setattr(linkopen, "_home", never)
+    monkeypatch.setattr(linkopen, "enabled", lambda: True)
+    assert linkopen.vouched("https://wa.me/237650528787", ("mtn.cm",), True) == "mtn.cm"
+    assert linkopen.vouched("https://www.facebook.com/afrilandfirstbank", ("afrilandfirstbank.com",), True) == "afrilandfirstbank.com"
+    for domain, was in linkopen._official().items():
+        assert was["read"] in ("program", "browser") and was["on"] >= "2026-12-13" and was["links"], domain
+        assert all(x == linkopen._same("https://" + x) for x in was["links"]), domain
+
+
+def test_a_site_that_only_answers_with_www_is_read(monkeypatch):
+    asked = []
+
+    def get(url, left, most=0):
+        asked.append(url)
+        if "://www." not in url:
+            raise OSError("the certificate is for www")
+        return 200, {}, b'<a href="https://www.facebook.com/OrangeCameroun">x</a>'
+    monkeypatch.setattr(linkopen, "_get", get)
+    assert linkopen._home_links("orange.cm") == {"facebook.com/OrangeCameroun"} and asked == ["https://orange.cm/", "https://www.orange.cm/"]

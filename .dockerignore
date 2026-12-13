@@ -8,6 +8,8 @@ web/dist
 logs
 data/world.json
 data/checkam.db
+data/checkam.db-*
+data/backups/
 engines/*/data
 .git
 .github

@@ -75,7 +75,7 @@
   },
   {
    "kind": "para",
-   "text": "Version 2.7   |   12 December 2026",
+   "text": "Version 2.8   |   13 December 2026",
    "fmt": {
     "spacing": {
      "after": "360"
@@ -366,10 +366,9 @@
       "Checking pasted text, links, phone numbers, screenshots, QR codes, voice notes, speech or a described call, from any channel, for any kind of fraud",
       "Messages in English, French, Pidgin English and mixtures of them (Pidgin is understood, not a display language)",
       "A verdict with evidence, advice and a signed record of the answer",
-      "A web app, a Telegram bot, a REST interface and a merchant and fintech risk interface",
+      "A web app, a Telegram bot, a WhatsApp number, a REST interface and a merchant and fintech risk interface",
       "Campaign detection, a number and link reputation rule and screenshot tamper hints",
-      "An analyst desk with roles for administrators, analysts, authorities and operators, and signed public alerts",
-      "A WhatsApp channel (built, not yet live)",
+      "An analyst desk with roles for administrators, analysts, authorities and operators, and signed public alerts",
       "The open dataset the system is built on"
      ],
      [
@@ -552,6 +551,17 @@
      ],
      [
       "Voice notes are heard on the server and checked, on the site, Telegram and WhatsApp; speaking works the same on every browser; QR codes are read on the server, so no phone is left out; iPhone photos are accepted; site age is also read from the older registry service, which .cm sites answer; a link to somebody else's long-standing site is no longer read as a pretence; a password set on the host is applied once and never undoes a change made in the app; the page behind a link is opened and examined, the organisation behind a form, a file or a site is identified from Microsoft's records or from its own website, and what a browser sends is sealed a second time under HTTPS"
+     ]
+    ],
+    [
+     [
+      "2.8"
+     ],
+     [
+      "13 December 2026"
+     ],
+     [
+      "The WhatsApp channel is live, with a welcome, buttons under each answer and one language for each person; the team's own tests are left out of every figure; a locked copy of all records is made each day and proven by opening it; official sites that cannot be read on the spot are known from an earlier reading; the second seal under HTTPS is removed, because the page that applied it arrived over the same HTTPS and so added little"
      ]
     ]
    ]
@@ -1068,7 +1078,7 @@
       "Say what you already did"
      ],
      [
-      "After an answer the citizen presses \"I paid\", \"I gave a code\" or \"I sent my ID\", on the website or in Telegram, and receives the steps for that situation."
+      "After an answer the citizen presses \"I paid\", \"I gave a code\" or \"I sent my ID\", on the website, in Telegram or in WhatsApp, and receives the steps for that situation."
      ],
      [
       "Steps for the situation"
@@ -1173,7 +1183,7 @@
       "FR-4"
      ],
      [
-      "The system shall accept messages forwarded to the Telegram bot, photos and photo albums, and text shared from other apps."
+      "The system shall accept messages forwarded to the Telegram bot, photos and photo albums, and text shared from other apps. The WhatsApp number shall accept the same messages, photos and voice notes."
      ],
      [
       "test_telegram, test_screenshots"
@@ -2176,6 +2186,39 @@
      [
       "test_receipts_and_wording"
      ]
+    ],
+    [
+     [
+      "FR-78"
+     ],
+     [
+      "A chat shall speak one language to each person: the one they picked, else the one they write in. A choice shall stay until it is changed, and shall decide the language of the answer to a message in another language."
+     ],
+     [
+      "test_whatsapp"
+     ]
+    ],
+    [
+     [
+      "FR-79"
+     ],
+     [
+      "On WhatsApp, an answer that needs no further detail shall carry buttons to say it was right or wrong and, for a scam or a warning, that the person already paid. Each press shall be answered."
+     ],
+     [
+      "test_whatsapp"
+     ]
+    ],
+    [
+     [
+      "FR-80"
+     ],
+     [
+      "A check made in test mode shall be answered as usual and left out of the public figures, the campaigns, the reputation of numbers and the analyst queue. Earlier checks can be marked the same way, with nothing deleted."
+     ],
+     [
+      "test_testers_and_backup"
+     ]
     ]
    ]
   },
@@ -2498,7 +2541,7 @@
       "Masked checks are kept for the long term: 24 months live and an archive of up to 6 years, extended only after a legal review; step logs are deleted after 90 days; copies go to a second place such as object storage."
      ],
      [
-      "Retention settings; backup script; test_admin, test_storage"
+      "Retention settings; daily backup; test_admin, test_storage, test_testers_and_backup"
      ]
     ],
     [
@@ -2520,13 +2563,13 @@
       "NFR-14"
      ],
      [
-      "Protection in transit"
+      "Confidentiality, integrity and availability of the records"
      ],
      [
-      "What a browser sends shall travel over HTTPS and, where the browser supports it, also be sealed with a key held only in the server's memory and replaced daily, so that a company carrying the traffic cannot read it. The answer shall return under the same seal. This is not end-to-end encryption: the server opens a message in order to check it."
+      "What people send shall travel over HTTPS only. Each day the service shall copy everything it keeps, encrypt the copy with AES-256-GCM, open it again and check the database inside. A copy that was changed shall refuse to open, one that fails the check shall be thrown away and reported to the administrator, and copies shall be deleted after 14 days. This is not end-to-end encryption: the server opens a message in order to check it."
      ],
      [
-      "test_sealed, sealed-selftest"
+      "test_testers_and_backup"
      ]
     ]
    ]
@@ -2543,7 +2586,7 @@
   },
   {
    "kind": "para",
-   "text": "A message enters through the web app, the Telegram bot, the WhatsApp channel (built, not yet live) or the REST interface, and a shop, wallet or bank can ask the risk interface. Five agents process it in turn, using the data, three supporting engines and hosted language models, and the Reporter returns a signed answer.",
+   "text": "A message enters through the web app, the Telegram bot, the WhatsApp channel or the REST interface, and a shop, wallet or bank can ask the risk interface. Five agents process it in turn, using the data, three supporting engines and hosted language models, and the Reporter returns a signed answer.",
    "fmt": {
     "spacing": {
      "after": "140"
@@ -2722,7 +2765,7 @@
       "WhatsApp channel"
      ],
      [
-      "Chat interface on the WhatsApp Cloud API; built, not yet live"
+      "Chat interface on the WhatsApp Cloud API"
      ],
      [
       "api/checkam/whatsapp.py"
@@ -3010,7 +3053,7 @@
       "Users"
      ],
      [
-      "Installable web app, Telegram bot"
+      "Installable web app, Telegram bot, WhatsApp number"
      ],
      [
       "DNS and ELB in front"
@@ -3800,7 +3843,7 @@
    "style": "List Paragraph",
    "text": [
     {
-     "t": "Retention: checks are kept for 24 months, then moved to a compressed archive on the server's persistent disk for up to 6 years, because the masked checks are the project's long-term data asset. Messages people give for the dataset and analysts' decisions keep their own masked copy for 3 years, then move to the archive; they are never simply deleted. Backups copy the database, the archive, the campaign graph and the signing key to a second place. The public counter of checks and the figures behind \"Going round this week\" survive both. A person's data can be removed on request.",
+     "t": "Retention: checks are kept for 24 months, then moved to a compressed archive on the server's persistent disk for up to 6 years, because the masked checks are the project's long-term data asset. Messages people give for the dataset and analysts' decisions keep their own masked copy for 3 years, then move to the archive; they are never simply deleted. An encrypted backup of the database, the archive, the campaign graph and the signing key is made each day and kept 14 days; the administrator can download it, and it is also sent to cloud storage when one is set. The public counter of checks and the figures behind \"Going round this week\" survive both. A person's data can be removed on request.",
      "b": true
     }
    ],
@@ -4039,7 +4082,7 @@
       "GET, POST /whatsapp/webhook"
      ],
      [
-      "WhatsApp webhook (built; off until its settings are set; the channel is not live)"
+      "WhatsApp webhook (off until its settings are set)"
      ]
     ]
    ]
@@ -4188,7 +4231,7 @@
   },
   {
    "kind": "para",
-   "text": "WhatsApp channel. It is built on the WhatsApp Cloud API: a person forwards a message or sends a screenshot and receives the same verdict as in the app and the Telegram bot, in the language of the message, in a compact format. The webhook runs inside the API process and the channel stays off until its settings are set. It is tested against a stand-in for Meta's service and it is not yet live. The sender's number is used to send the reply and, as a one-way hash held in memory only, to count requests; it is never written to the database, a log or a trace.",
+   "text": "WhatsApp channel. It is built on the WhatsApp Cloud API: a person forwards a message or sends a screenshot and receives the same verdict as in the app and the Telegram bot, in a compact format with buttons. The answer is in the language the person picked, else in the language of the message. The number is +237 640 95 12 02 and it answers since 13 December 2026. The webhook runs inside the API process and the channel stays off until its settings are set. The sender's number is used to send the reply. A one-way code made from it counts requests and remembers the language, in memory or in the shared cache, for 90 days at most. The number is never written to the database, a log or a trace.",
    "fmt": {
     "spacing": {
      "after": "140"
@@ -4723,7 +4766,7 @@
       "Keeping data longer than needed"
      ],
      [
-      "24 months live, then an archive for up to 6 years; backups to a second place; the public counter is kept; deletion on request."
+      "24 months live, then an archive for up to 6 years; encrypted daily backups kept 14 days; the public counter is kept; deletion on request."
      ]
     ],
     [
@@ -5202,10 +5245,10 @@
       "Channels"
      ],
      [
-      "WhatsApp channel built and tested against a stand-in for Meta's service; not live. The web app and the Telegram bot are live."
+      "The web app, the WhatsApp number and the Telegram bot are live. Meta allows 1,000 free WhatsApp replies a month, and shows the name in place of the number only once it has verified the business."
      ],
      [
-      "Go live once its settings and its business account are in place."
+      "Business verification with Meta, then a payment method before the free replies run out."
      ]
     ],
     [
@@ -6178,7 +6221,7 @@
    "style": "List Paragraph",
    "text": [
     {
-     "t": "Data. Retention of 24 months live and an archive of up to 6 years, with a backup script for the database, archive, campaign graph and signing key.",
+     "t": "Data. Retention of 24 months live and an archive of up to 6 years, with an encrypted daily backup of the database, archive, campaign graph and signing key.",
      "b": true
     }
    ],
@@ -6287,7 +6330,7 @@
   {
    "kind": "list",
    "style": "List Paragraph",
-   "text": "Platform. The product moved from a message checker to a fraud protection and intelligence platform: any channel and any kind of fraud, links, numbers and described calls, a number and link reputation rule, screenshot tamper hints, an offline quick check, four kinds of desk account, a risk interface for shops, wallets and banks, and a WhatsApp channel that is built and not yet live.",
+   "text": "Platform. The product moved from a message checker to a fraud protection and intelligence platform: any channel and any kind of fraud, links, numbers and described calls, a number and link reputation rule, screenshot tamper hints, an offline quick check, four kinds of desk account, a risk interface for shops, wallets and banks, and a WhatsApp channel.",
    "list": [
     3,
     0
