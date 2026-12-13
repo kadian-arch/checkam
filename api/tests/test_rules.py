@@ -216,7 +216,9 @@ def test_a_credit_notice_with_no_sender_is_checked_against_the_balance_not_left_
     card = agents.run_check(bare, persist=False)
     assert card["verdict"] in ("suspicious", "scam")
     assert any("126" in w["text"] for w in card["why"])
-    assert agents.run_check(bare, sender="MobileMoney", persist=False)["verdict"] == "looks_genuine"
+    # the name is only what the reader typed: a receipt with no moment of payment is sent to the balance, not called genuine
+    named = agents.run_check(bare, sender="MobileMoney", persist=False)
+    assert named["verdict"] == "cant_tell" and any("126" in w["text"] for w in named["why"])
 
 
 def test_a_cached_answer_belongs_to_the_rules_that_gave_it():

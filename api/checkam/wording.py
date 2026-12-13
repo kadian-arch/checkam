@@ -101,6 +101,9 @@ _FR_OPEN = re.compile(r"(«)[   ]*")
 _URLISH = re.compile(r"https?://\S+|\b\d{1,2}:\d{2}\b|\*\d[\d*#]*#")
 
 
+_ELIDE = re.compile(r"\b([Qq]u|[Jj]usqu|[Ll]orsqu|[Pp]uisqu)e (?=(?:aucune?|ils?|elles?|on|une?|à)\b)")  # "ce que aucun" is how a model writes "ce qu'aucun"
+
+
 def typeset_fr(s: str) -> str:
     """French puts a non-breaking space before : ; ? ! and inside « », so the mark never starts a new line.
     Links, times (10:30) and USSD codes are left as they are."""
@@ -112,6 +115,7 @@ def typeset_fr(s: str) -> str:
         keep[f"\x00{len(keep)}\x00"] = m.group(0)
         return f"\x00{len(keep) - 1}\x00"
     t = _URLISH.sub(hold, s)
+    t = _ELIDE.sub(r"\1'", t)
     t = _FR_SPACE.sub(lambda m: " " + m.group(1) if m.start() > 0 else m.group(1), t)
     t = _FR_OPEN.sub(lambda m: m.group(1) + " ", t)
     for k, v in keep.items():

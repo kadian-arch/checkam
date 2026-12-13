@@ -551,7 +551,7 @@
       "12 December 2026"
      ],
      [
-      "Voice notes are heard on the server and checked, on the site, Telegram and WhatsApp; speaking works the same on every browser; QR codes are read on the server, so no phone is left out; iPhone photos are accepted; site age is also read from the older registry service, which .cm sites answer; a link to somebody else's long-standing site is no longer read as a pretence; a password set on the host is applied once and never undoes a change made in the app; the page behind a link is opened and examined, and the organisation that made a Microsoft form is identified"
+      "Voice notes are heard on the server and checked, on the site, Telegram and WhatsApp; speaking works the same on every browser; QR codes are read on the server, so no phone is left out; iPhone photos are accepted; site age is also read from the older registry service, which .cm sites answer; a link to somebody else's long-standing site is no longer read as a pretence; a password set on the host is applied once and never undoes a change made in the app; the page behind a link is opened and examined, the organisation behind a form, a file or a site is identified from Microsoft's records or from its own website, and what a browser sends is sealed a second time under HTTPS"
      ]
     ]
    ]
@@ -2154,6 +2154,28 @@
      [
       "test_link_open"
      ]
+    ],
+    [
+     [
+      "FR-76"
+     ],
+     [
+      "When a message speaks for an organisation the system knows, it shall look for proof that a link outside that organisation's sites is still theirs: the same Microsoft account behind both domains or behind a SharePoint address, or the organisation's own website linking to the very same form, chat, page or short link. A site the organisation only links to shall count as context, never as proof. Finding no proof shall not be presented as proof of fraud."
+     ],
+     [
+      "test_link_open"
+     ]
+    ],
+    [
+     [
+      "FR-77"
+     ],
+     [
+      "A receipt for money received shall never be called genuine on a sender name or a model's reading alone. It shall carry the moment of payment, and every receipt, genuine ones included, shall tell the reader to look at their own balance first. A receipt that says the money waits for somebody to confirm shall be flagged."
+     ],
+     [
+      "test_receipts_and_wording"
+     ]
     ]
    ]
   },
@@ -2491,6 +2513,20 @@
      ],
      [
       "Computed from the style tokens"
+     ]
+    ],
+    [
+     [
+      "NFR-14"
+     ],
+     [
+      "Protection in transit"
+     ],
+     [
+      "What a browser sends shall travel over HTTPS and, where the browser supports it, also be sealed with a key held only in the server's memory and replaced daily, so that a company carrying the traffic cannot read it. The answer shall return under the same seal. This is not end-to-end encryption: the server opens a message in order to check it."
+     ],
+     [
+      "test_sealed, sealed-selftest"
      ]
     ]
    ]
