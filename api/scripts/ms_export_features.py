@@ -1,8 +1,9 @@
 """Step 1 of the MindSpore experiment (run with the project venv): writes the hashed character n-gram features of the
 labelled messages, their labels and near-copy groups to one file that the MindSpore step reads.
-  .\.venv\Scripts\python.exe scripts\ms_export_features.py"""
+  python api/scripts/ms_export_features.py"""
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -15,7 +16,7 @@ from checkam import offline_model as om  # noqa: E402
 import offline_train as ot  # noqa: E402
 
 DIM = 4096
-OUT = ROOT.parent / "_private" / "tmp" / "ms" / "features.npz"
+OUT = Path(tempfile.gettempdir()) / "checkam_ms" / "features.npz"
 
 
 def groups_from(hide: np.ndarray) -> np.ndarray:
@@ -45,7 +46,8 @@ for i, r in enumerate(rows):
         X[i, k] = v
 g = groups_from(ot.near_copy_matrix(rows))
 OUT.parent.mkdir(parents=True, exist_ok=True)
-np.savez(OUT, X=X, y=y, g=g)
+real = np.array([r["origin"] != "example" for r in rows])  # written examples help the training and are never scored
+np.savez(OUT, X=X, y=y, g=g, real=real)
 print("wrote", OUT, "messages", len(rows), "scam", int(y.sum()), "genuine", int((y == 0).sum()), "near-copy groups", int(g.max()) + 1)
 sys.stdout.flush()
 os._exit(0)

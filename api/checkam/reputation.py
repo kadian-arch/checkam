@@ -89,7 +89,7 @@ def fingerprint(salt: str, raw: str) -> str:
 
 
 def subject_key(kind: str, value: str) -> str:
-    """One spelling per number or link, so +237 6 71 17 24 00 and 671172400 are the same subject."""
+    """One spelling per number or link, so +237 6 71 23 45 67 and 671234567 are the same subject."""
     v = (value or "").strip().lower()
     if kind == "number" and CODE.fullmatch(v):
         return v  # a CheckAm number code (the form the case store keeps) is already one spelling

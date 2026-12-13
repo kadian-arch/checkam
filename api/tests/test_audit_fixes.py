@@ -32,15 +32,15 @@ def test_only_the_desk_reads_full_step_logs_and_the_public_route_does_not_crash(
 
 
 def test_a_phone_number_written_with_a_leading_zero_is_masked():
-    for written in ("0671172400", "0 671 17 24 00", "+237 6 71 17 24 00", "671172400"):
-        assert "671172400" not in privacy.mask(f"call {written} now").replace(" ", "").replace(".", "").replace("-", ""), written
-    assert privacy.extract("call 0671172400")["numbers"] == privacy.extract("call 671172400")["numbers"]
+    for written in ("0671234567", "0 671 23 45 67", "+237 6 71 23 45 67", "671234567"):
+        assert "671234567" not in privacy.mask(f"call {written} now").replace(" ", "").replace(".", "").replace("-", ""), written
+    assert privacy.extract("call 0671234567")["numbers"] == privacy.extract("call 671234567")["numbers"]
 
 
 def test_a_watch_note_is_masked_and_a_deleted_account_leaves_no_phone_behind():
     h = sign_in("op3@audit.example", "operator", "MTN")
-    client.post("/analyst/watchlist", json={"kind": "number", "code": "zzau01", "status": "new", "note": "owner is 671172400"}, headers=h)
-    assert "671172400" not in client.get("/analyst/watchlist", headers=h).text
+    client.post("/analyst/watchlist", json={"kind": "number", "code": "zzau01", "status": "new", "note": "owner is 671234567"}, headers=h)
+    assert "671234567" not in client.get("/analyst/watchlist", headers=h).text
     store.twofa_start("gone@audit.example", "sealed")
     store.add_analyst("gone@audit.example", PW, "g", "MTN", role="operator")
     store.delete_analyst("gone@audit.example")

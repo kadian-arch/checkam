@@ -87,6 +87,36 @@ PAY_ON_DELIVERY = re.compile(r"(?i)\b(pay(?:ment)? on delivery|cash on delivery|
 # a warning passed on to others: it names the trick to refuse it, it does not make the claim
 WARNING = re.compile(r"(?i)\b(scammers?|fraudsters?|arnaqueurs?|escrocs?|brouteurs?|beware|m[ée]fiez[- ]vous|attention aux|watch out for|be careful of|"
                      r"never send|n'envoyez jamais|ne renvoyez jamais|never give|ne donnez jamais|share this with|partagez ce message|faites passer)\b")
+# an organisation saying that a notice going round in its name is not its own
+DENIAL = re.compile(r"(?i)(?<!pas un )(?<!pas de )(?<!not a )\b(?:faux|fausses?|fake|forged)\s+(?:avis|communiqu\w+|recrutements?|documents?|annonces?|concours|notices?|recruitments?|press release|adverts?)\b"
+                    r"|\bn['’](?:est|ont|a|avons)\s+(?:ni|en aucun cas|en rien|nullement|jamais)\b[^.\n]{0,80}\b(?:origine|organis\w+|promoteurs?|initi\w+|lanc\w+|publi\w+|auteurs?|partenaires?)\b"
+                    r"|\b(?:sans|aucun) fondement\b|\bd[ée]ment(?:ir|ons|ent)?\b|\b(?:denies|disclaims?|has (?:not|never) (?:launched|issued|published|organi[sz]ed)|(?:did|does) not (?:issue|come) (?:this|from))\b")
+
+
+def denies(f: dict) -> bool:
+    """A public denial: it says a notice is false and gives the reader nothing to pay, open, call or apply to. A fake that
+    borrows the tone ("ignore the false notices, we are recruiting 900 people") makes an offer of its own in another sentence."""
+    others = [s for s in re.split(r"(?<=[.!?…])\s+|\n+", f["text"]) if not DENIAL.search(s)]
+    return bool(DENIAL.search(f["text"])) and not any(PROMISE.search(s) or FREE_CASH.search(s) for s in others) and not f["asks"] and not f["links"] and not f.get("body_numbers", len(f["numbers"])) \
+        and not f.get("email_domains") and not f.get("windfall") and not missing_route(f["text"])
+
+
+# "send it to this number", "click the link below": the reader is sent somewhere the text we were given does not show
+_PLACE = r"(?:number|link|address|account|num[ée]ro|lien|adresse|compte)"
+ROUTE_MENTIONED = re.compile(
+    rf"(?i)\b(?:the following|this|that)\s+(?:\w+\s+){{0,2}}{_PLACE}\b|\b{_PLACE}\s+(?:below|above|here)\b"
+    rf"|\bce(?:t|tte)?\s+{_PLACE}\b|\b{_PLACE}\s+(?:suivante?|ci-dessous|ci-apr[èe]s|ci\b|l[àa]\b)|\[(?:NUMBER|LINK)\]")
+SENT_THERE = re.compile(r"(?i)\b(?:send|pay|deposit|transfer|call|contact|whatsapp|write|click|tap|open|reply|envo[iy]\w*|pay[ez]\w*|paie\w*|vers\w+|d[ée]pos\w+|appel\w*|[ée]criv\w*|contact\w*|cliqu\w*|ouvr\w*|joindre)\b")
+
+
+def missing_route(text: str) -> bool:
+    """The message orders something done with a number or a link that is not in the text. People type out a message and leave
+    that part aside, so its absence shows nothing: it must never count as "no number to pay"."""
+    return any(SENT_THERE.search(text[max(0, m.start() - 70):m.end() + 40]) for m in ROUTE_MENTIONED.finditer(text))
+
+
+REWARD = re.compile(r"(?i)\b(win|won|winner|prize|bonus|reward|claim(?:ing)?|gagn\w+|gains?|lots?|prime|r[ée]compense)\b")
+CREDENTIALS = re.compile(r"(?i)\b(?:enter|type|confirm|provide|entre[rz]|saisi\w+|confirme[rz]|fourni\w+|renseigne[rz])\b(?:\W+\w+){0,2}\W+(?:credentials|log ?in|password|identifiants?|mot de passe)\b")
 # the opener of a scam that comes in the next message: "it's urgent, call me", "check your MoMo"
 PRIMER = re.compile(r"(?i)\b(urgent|urgence|urgently|vite|quickly|asap|imm[ée]diatement|right away|tout de suite)\b"
                     r"|\b(check|v[ée]rifie[rz]?|regarde[rz]?|look at)\b\W+(?:\w+\W+){0,3}(momo|om|mobile money|orange money|balance|solde|account|compte|phone|t[ée]l[ée]phone)\b")
@@ -712,8 +742,8 @@ EMBED_FILE = config.DB_PATH.parent / "embeddings.json"
 def _scam_messages(trace: Trace) -> list[dict]:
     """Known scam wording. A check never waits for the meaning vectors: until they are ready it compares
     wording only, and the vectors are built once, in the background, and kept on disk across restarts."""
-    # a receipt for money already sent is the operator's own wording, not the scammer's: resembling it proves nothing
-    rows = data().sql(f"SELECT id, text, scam_types, channel, language FROM {DB}.messages WHERE label = 'scam' AND text_type <> 'receipt'", trace,
+    # an example written to explain a scam was never sent to anyone, so resembling it is not "a scam already reported"
+    rows = data().sql(f"SELECT id, text, scam_types, channel, language FROM {DB}.messages WHERE label = 'scam' AND text_type <> 'receipt' AND origin <> 'example'", trace,
                       why="known scam wording")
     if "scam_vecs" not in _cache and nvidia.enabled() and not _warming.locked():
         threading.Thread(target=warm_embeddings, args=(rows,), daemon=True).start()
@@ -1074,7 +1104,8 @@ def _vet_site(case: Case, host: str, age: int | None, established: bool) -> list
     # a ministry's notice names its partner's site, a newsletter names the university's: pointing to someone else's site is
     # not pretending to be on it. With nothing asked and a site that has been there for years it is context; a look-alike
     # address, a new site or any demand still counts in full below
-    shares = not harm_path(f) and age is not None and age > 730 and not linkcheck.built_free(host) and not any(s == "strong" for s, *_ in linkcheck.shape(host))
+    ordinary = age is not None and age > 730 and not linkcheck.built_free(host) and not any(s == "strong" for s, *_ in linkcheck.shape(host))
+    shares = not harm_path(f) and ordinary
     claim = _claim(case)
     if host in f.get("own_forms", []):
         return out  # whose form it is has been settled
@@ -1098,12 +1129,19 @@ def _vet_site(case: Case, host: str, age: int | None, established: bool) -> list
         out.append(Finding(_fid(), "link_check", L(case, f"The link opens a chat ({host}). Operators run chats there too, so whose chat it is depends on who sent the message",
                              f"Le lien ouvre une discussion ({host}). Les opérateurs en ont aussi, donc à qui elle appartient dépend de qui a envoyé le message"),
                            "context", "weak", [{"table": "message", "id": host, "detail": "chat link"}]))
+    elif claim and linkcheck.registrable(host) in SOCIAL_SITES:
+        out.append(Finding(_fid(), "link_check", L(case, f"The link opens a page on {host}. {claim[0]} may have one there, but so can anybody: look for the verified badge before you trust it",
+                             f"Le lien ouvre une page sur {host}. {claim[0]} peut en avoir une, mais n'importe qui aussi : cherchez le badge vérifié avant de lui faire confiance"),
+                           "scam" if pushed and harm_path(f) else "context", "medium" if pushed and harm_path(f) else "weak", [{"table": "message", "id": host, "detail": "social page"}]))
     elif claim and not linkcheck.belongs(host, claim[1]):
-        if pushed and not shares:
+        if pushed and not shares and not ordinary:
             f.setdefault("wrong_site", []).append(host)
         out.append(Finding(_fid(), "link_check", L(case, f"It claims to come from {claim[0]}, but the link goes to {host}, which is not one of their sites (theirs end in {claim[1][0]})",
                              f"Il prétend venir {_de(_claim(case, 'fr')[0])}, mais le lien mène à {host}, qui n'est pas l'un de leurs sites (les leurs finissent par {claim[1][0]})"),
-                           "scam" if pushed and not shares else "context", "strong" if pushed and not shares else "weak", [{"table": "message", "id": host, "detail": f"{claim[0]}: {', '.join(claim[1][:3])}"}]))
+                           "scam" if pushed and not shares else "context",
+                           # a site that has been somebody's for years and copies no name is a reason to check, not proof of a trap:
+                           # companies and ministries send people to partners ("pay your exam fees with MoMo on ...")
+                           ("medium" if ordinary else "strong") if pushed and not shares else "weak", [{"table": "message", "id": host, "detail": f"{claim[0]}: {', '.join(claim[1][:3])}"}]))
     for strength, en, fr in linkcheck.shape(host):
         if strength == "strong" and pushed:
             f.setdefault("wrong_site", []).append(host)
@@ -1123,6 +1161,7 @@ def _vet_site(case: Case, host: str, age: int | None, established: bool) -> list
     return out
 
 
+SOCIAL_SITES = {"facebook.com", "fb.com", "instagram.com", "tiktok.com", "youtube.com", "x.com", "twitter.com", "linkedin.com"}
 BALANCE_LINE = re.compile(r"(?i)\b(new balance|nouveau solde|solde (?:actuel|disponible|apr[èe]s)?)\s*:?\s*\d")
 
 
@@ -1573,6 +1612,14 @@ def plain_old_link(f: dict) -> bool:
         and not risky_asks(f) and not THREAT.search(f["text"]) and not f.get("body_numbers", len(f["numbers"]))
 
 
+def pays_on_old_site(f: dict) -> bool:
+    """'Pay your exam fees on <site>': the money goes through a site that has existed for years and to no person. That is how
+    bills are paid, and a hacked or rented site is still possible, so it earns a warning and never the word 'scam' alone."""
+    return bool(f["links"]) and all(h in f.get("old_sites", []) and h not in SHORTENERS and h not in CHAT_LINKS for h in f["links"]) \
+        and not f.get("promise") and not f.get("windfall") and not private_contact(f) and not THREAT.search(f["text"]) \
+        and not f.get("body_numbers", len(f["numbers"]))
+
+
 def known_page(f: dict) -> bool:
     """plain_old_link, and it opens a page: a link that opens a chat puts the reader in a stranger's hands."""
     return plain_old_link(f) and not any(h in CHAT_LINKS for h in f["links"])
@@ -1711,6 +1758,16 @@ def arbitrate(case: Case, trace: Trace) -> None:
     # an awareness message names the trick ("never send money back") and gives nobody to pay or call
     warns = bool(WARNING.search(case.facts["text"])) and not risky_asks(case.facts) and not case.facts["links"] \
         and not case.facts.get("body_numbers", len(case.facts["numbers"]))
+    if denies(case.facts):
+        warns = True
+        case.facts["promise"] = False  # the offer it names is the one it denies
+    unseen = missing_route(case.facts["text"]) and not case.facts["links"] and not case.facts.get("body_numbers", len(case.facts["numbers"])) and not warns
+    if unseen and not trusted and not any(f.tool == "missing_route" for f in case.findings):
+        pays = bool(AMOUNT.search(case.facts["text"]) and PAYMENT_WORDS.search(case.facts["text"])) or bool(REWARD.search(case.facts["text"]) or case.facts.get("promise") or CREDENTIALS.search(case.facts["text"]))
+        case.findings.append(Finding(_fid(), "missing_route", L(case,
+            "It sends you to a number or a link that is not in the text you gave us. That number or link is where the risk is: do not use it, and paste the whole message so we can check it",
+            "Il vous envoie vers un numéro ou un lien qui n'est pas dans le texte que vous nous avez donné. C'est là que se trouve le risque : ne l'utilisez pas et collez le message entier pour que nous puissions le vérifier"),
+            "scam" if pays else "context", "medium" if pays else "weak", [{"table": "message", "id": "route", "detail": "a number or link is mentioned but not shown"}], status="accepted"))
     credit = unverified_credit(case.facts) and not warns
     if credit and not any(f.tool == "unverified_credit" for f in case.findings):
         op = next((b for b in case.facts["brands"] if b in ("mtn", "orange")), "mtn")
@@ -1824,7 +1881,7 @@ def arbitrate(case: Case, trace: Trace) -> None:
     quiet = (not f_["asks"] and not f_.get("promise") and all(h in f_.get("old_sites", []) and h not in SHORTENERS for h in f_["links"]) and not f_.get("body_numbers", len(f_["numbers"]))
              and not pay_to_private(f_) and not scam_story(f_["text"])
              and not (f_["brands"] and THREAT.search(f_["text"]))
-             and not claimed_any and not f_.get("retold") and not PRIMER.search(f_["text"]) and not f_.get("known_copy")
+             and not unseen and not claimed_any and not f_.get("retold") and not PRIMER.search(f_["text"]) and not f_.get("known_copy")
              and not re.search(r"(?i)erreur|mistake|wrong number|mauvais num", f_["text"]))
     harmless = harmless or (quiet and not f_.get("receipt_flaw") and not undated_credit(f_))
     if not (strong_twin or official_only or harmless):
@@ -2005,6 +2062,10 @@ class SenderHinge:
             return False  # a sender was given: the rules already weighed it
         if not (self.operator() or f.get("official_links") or OFFICIAL_ROUTE.search(f["text"])):
             return False  # it does not speak as an operator, so no sender name could settle it
+        if any(d in FREE_MAIL for d in f.get("email_domains", [])):
+            return False  # no operator answers from Gmail or Yahoo, whatever sender name sits above the message
+        if missing_route(f["text"]) and not f["links"] and (REWARD.search(f["text"]) or f.get("promise") or CREDENTIALS.search(f["text"])):
+            return False  # a reward claimed at a number we were not shown: the operator's own name would not settle where it leads
         # the same message under the operator's own name: what it still asks is what it asks of anyone
         as_operator = {**f, "sender_kind": "official"}
         if risky_asks(as_operator) or "pin" in f["asks"] or private_contact(f) or USSD_TO_PERSON.search(f["text"]):
@@ -2093,7 +2154,7 @@ def hard_evidence(case: Case) -> bool:
         # Without a sender and with nowhere of its own to send you, the same words are also how real promotions read
         return True
     asks = risky_asks(f)
-    return bool(("send_money" in asks and firm_money_demand(f)) or "pin" in asks)  # an explicit demand to hand over money or a code
+    return bool(("send_money" in asks and firm_money_demand(f) and not pays_on_old_site(f)) or "pin" in asks)  # an explicit demand to hand over money or a code
 
 
 def rule_verdict(case: Case) -> tuple[str, float, int]:
@@ -2277,8 +2338,8 @@ def report(case: Case, verdict: str, confidence: float, trace: Trace) -> dict:
     p = case.facts.get("learned_probability")
     if verdict == "suspicious" and not why and p is not None:
         # the learned weights raised it: say so, with their number, and that nothing in it proves it yet
-        why.append({"text": L(case, f"Nothing in it proves a scam yet, but it shares signs with scams we have already checked. Compared with our 267 labelled messages, the estimated chance of a scam is {round(p * 100)}%. Answer the questions below before you do anything.",
-                              f"Rien dedans ne prouve encore une arnaque, mais il partage des signes avec des arnaques que nous avons déjà vérifiées. Comparé à nos 267 messages étiquetés, le risque estimé est de {round(p * 100)} %. Répondez aux questions ci-dessous avant de faire quoi que ce soit."),
+        why.append({"text": L(case, f"Nothing in it proves a scam yet, but it shares signs with scams we have already checked. Compared with our {learned.trained_on()} labelled messages, the estimated chance of a scam is {round(p * 100)}%. Answer the questions below before you do anything.",
+                              f"Rien dedans ne prouve encore une arnaque, mais il partage des signes avec des arnaques que nous avons déjà vérifiées. Comparé à nos {learned.trained_on()} messages étiquetés, le risque estimé est de {round(p * 100)} %. Répondez aux questions ci-dessous avant de faire quoi que ce soit."),
                     "weight": "weak", "evidence": [{"table": "learned_weights", "id": "probability", "detail": f"{p:.2f}"}]})
     headline = TEXT[verdict][lang]
     scheme = advice.scheme_of(case.facts["text"], case.facts.get("scam_types", []), case.facts.get("scheme", "")) if verdict in ("scam", "suspicious") else None

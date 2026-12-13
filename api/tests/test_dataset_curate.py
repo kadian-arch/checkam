@@ -16,7 +16,7 @@ def row(text, language="en", label="scam", who="a", date="2026-12-01", **kw):
 
 
 def test_phones_in_every_written_form_are_masked_and_amounts_are_kept():
-    for raw in ["+237 671 172 400", "671172400", "6 71 17 24 00", "00237-671-172-400", "237671172400", "+44 7700 900123"]:
+    for raw in ["+237 671 234 567", "671234567", "6 71 23 45 67", "00237-671-234-567", "237671234567", "+44 7700 900123"]:
         out = dc.mask(f"Send 5000 FCFA to {raw} now")
         assert "[PHONE]" in out and "5000 FCFA" in out and "671" not in out and "7700" not in out, raw
 
@@ -96,8 +96,8 @@ def test_command_line_writes_clean_held_and_report_files(tmp_path):
     with src.open("w", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, fieldnames=HEAD)
         w.writeheader()
-        w.writerow(row("Send 2000 FCFA to 671172400 from Paul Ndi to get your reward"))
-        w.writerow(row("Send 2000 FCFA to 671172400 from Paul Ndi to get your reward"))
+        w.writerow(row("Send 2000 FCFA to 671234567 from Paul Ndi to get your reward"))
+        w.writerow(row("Send 2000 FCFA to 671234567 from Paul Ndi to get your reward"))
     out = tmp_path / "clean.csv"
     assert dc.main([str(src), "--out", str(out)]) == 0
     rows = list(csv.DictReader(out.open(encoding="utf-8")))

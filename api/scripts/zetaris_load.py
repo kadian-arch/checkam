@@ -17,7 +17,7 @@ TABLES = {"messages": "messages.parquet", "reports": "reports.parquet", "public_
 z = ZetarisJDBC()
 have = {r["name"] for r in z.query("SHOW LIGHTNING DATABASES")}
 if config.ZETARIS_DB not in have:
-    z.query(f'CREATE LIGHTNING DATABASE {config.ZETARIS_DB} DESCRIBE BY "Stop Arnaque 237 v1.0, local files"')
+    z.query(f'CREATE LIGHTNING DATABASE {config.ZETARIS_DB} DESCRIBE BY "Stop Arnaque 237, local files"')
 for table, file in TABLES.items():
     try:
         z.query(f"SELECT 1 FROM {config.ZETARIS_DB}.{table} LIMIT 1")

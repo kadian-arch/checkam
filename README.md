@@ -124,16 +124,16 @@ CI runs all three on every push and pull request.
 ## Evaluation
 "Flagged" means scam or suspicious. Precision is the share of flagged messages that are scams; recall is the share of scams that are flagged.
 
-**The system as it is today** (8 December 2026), on the 267 labelled messages of the Stop Arnaque 237 data (87 scams, 180 genuine). Each message is checked with its own record and every near copy of it hidden from every tool, once with the sender name and once as text only.
+**The system as it is today** (13 December 2026), on the 267 labelled messages of Stop Arnaque 237 version 1.0 (87 scams, 180 genuine). Each message is checked with its own record and every near copy of it hidden from every tool, once with the sender name and once as text only.
 
 | Setting | Precision | Recall | Genuine flagged | "Can't tell" |
 |---|---|---|---|---|
 | Rules only, sender name given | 1.00 (84 of 84) | 0.97 (84 of 87) | 0 of 180 | 17 |
-| Rules only, text only | 0.85 (83 of 98) | 0.95 (83 of 87) | 15 of 180 | 106 |
+| Rules only, text only | 0.85 (83 of 98) | 0.95 (83 of 87) | 15 of 180 | 104 |
 | Rules and hosted model, sender name given | 1.00 (87 of 87) | 1.00 (87 of 87) | 0 of 180 | 7 |
-| Rules and hosted model, text only | 0.87 (86 of 99) | 0.99 (86 of 87) | 13 of 180 | 38 |
+| Rules and hosted model, text only | 0.86 (85 of 99) | 0.98 (85 of 87) | 14 of 180 | 34 |
 
-No genuine message in any row was called "scam": every genuine message flagged was answered "be careful". In the model run on text only, 10 of the 13 are real Mobile Money notices of money received, which use the same words as the fakes and are told apart only by the sender or the balance. The one scam missed on text only is a victim's own transfer receipt, which proves a loss but carries no scam wording.
+No genuine message in any row was called "scam": every genuine message flagged was answered "be careful". In the model run on text only, 10 of the 14 are MTN notices of money, credit or a bonus received, which use the same words as the fakes and are told apart only by the sender or the balance. Two scam records are missed there: a victim's own transfer receipt, which proves a loss but carries no scam wording, and a person's account of a call that does not say what the caller wanted.
 
 Read these with four facts beside them:
 - We built the rules by studying mistakes on these same messages, so every row is optimistic for messages CheckAm has never seen.
@@ -141,11 +141,13 @@ Read these with four facts beside them:
 - The sender change (6 December): a missing sender is now treated as missing evidence, not as evidence against a message. When a message speaks as an operator and nothing in it can cost money except who sent it, CheckAm answers "can't tell" and says exactly what to look for on the phone: the operator's own sender name, or an ordinary phone number, which means a copy. The fakes' own openers stay warnings whoever sent them: a "you received money" notice, money asked for, a private number, cash given for nothing or for a survey. On text only this cut genuine messages flagged from 43 to 17 and recall moved from 0.95 to 0.93. We checked it on the same studied messages, so it too needs the independent set below.
 - Until 5 December the check that hides near copies missed long copies (a setting in Python's `difflib`), so some template messages could see their twins. It is fixed and tested (`api/tests/test_near_copy.py`); every row above uses the fixed check.
 
+**Newer messages.** Before the latest changes we ran the system as it stood, rules only and text only, on messages collected since version 1.0 of the dataset and not published yet. It flagged 18 of 21 scams and 5 of 65 genuine messages. Three public scams were cleared because the number to pay was missing from the text, and official denials of fake recruitments were flagged as fakes. Both causes are now fixed and tested. Some of these messages had been seen while building the rules, so this is not a blind figure. (`api/tests/test_missing_route_and_denials.py`)
+
 **The one run nobody had studied before scoring**: on 26 October 2026, 148 labelled messages (46 scams, 102 genuine) with the hosted model on and the sender given: precision 0.90 (36 of 40 flagged), recall 0.78 (36 of 46), 4 false alarms. We then fixed the rules from its misses, so that set is no longer blind.
 
 - Sets re-run on every change: the 267 messages above, a red team of 65 messages and a Pidgin, spoken and elder set of 31 (5 of them written by an outside contributor).
 - The next independent figure will come from a new set of messages collected from outside the team and frozen before anyone studies it. It will be published whatever it is, text only first.
-- Every verdict and reason of every run is kept in `evals/` (`results-rcpt-rules--with-sender-all.json`, `results-rcpt-rules-all.json`, `results-model-final2-sender-all.json`, `results-model-final2-nosender-all.json`).
+- Every verdict and reason of these four runs is in `evals/` (`results-v1-13dec-rules-sender-all.json`, `results-v1-13dec-rules-nosender-all.json`, `results-v1-13dec-model-sender-all.json`, `results-v1-13dec-model-nosender-all.json`).
 
 ### Messages nobody has studied
 The figures above come from messages that were in view while the rules were written, so they are optimistic. A set of unseen messages is scored with `python api/scripts/score_blind.py file.csv`. It prints totals with their 95% range, never a message or which one was missed, drops copies of anything already held, and records the file's fingerprint and how many times it was scored. Only the first run counts.
@@ -174,11 +176,11 @@ Report a vulnerability privately: [SECURITY.md](SECURITY.md).
 - The dataset is small (60 reports, 160 alerts, 267 messages) and skews to the South West and Littoral. New checks grow it.
 - With a hosted model a new message takes about 10 to 40 seconds; the verdict shows the moment the agents decide it. Repeats answer in about a second.
 - A receipt or bank notice with no sender shown can be impossible to judge; CheckAm then asks who sent it.
-- Speech recognition runs in the person's browser and quality depends on the phone and language; Pidgin has no dedicated recogniser, so it is heard as the nearest English.
+- Speech is written down on the server and its quality depends on the recording and the language; Pidgin has no dedicated recogniser, so it is heard as the nearest English.
 - Answers are advice to confirm through official channels, not a guarantee.
 - The WhatsApp number answers since 13 December 2026. Meta allows it 1,000 free replies a month, and shows the name CheckAm at the top of a chat only after it has verified the business. Until then a person sees the number.
 - Some official sites refuse automated readers or have an expired certificate. For those CheckAm uses the links it read earlier, with their date, or says it found no proof.
-- Screenshot tamper hints are statistical signs only, measured on synthetic images (40 per class). No genuine image was flagged: 0 of 80 clean JPEGs, 0 of 40 clean PNGs, and 0 of 80 screenshots that show the same message twice. Caught: a pasted flat patch 37 of 40 (40 of 40 after a re-save), a copied region 40 of 40 in JPEG and in a grainy PNG, an editor tag 40 of 40. Missed: a patch given matching grain (0 of 40) and a number typed over a flat PNG in the same font (0 of 40), which leaves no pixel trace at all; for that case CheckAm relies on content, never trusting a receipt by its words and telling the person to dial the operator's balance code. A screenshot of a screenshot also passes. The offline quick check sees only the words of one message and is far weaker than the full check.
+- Screenshot tamper hints are statistical signs, measured on synthetic images (40 per class). None of the 200 untouched images was flagged. Simple edits were caught (a pasted patch 37 of 40, a copied region 40 of 40, an editor tag 40 of 40). Careful edits can pass, so a clean result proves nothing: CheckAm never trusts a receipt by its words and tells the person to dial the operator's balance code. The offline quick check sees only the words of one message and is far weaker than the full check.
 - CheckAm checks what a person sends it. It does not watch a phone, block anything or protect against fraud nobody shows it. See the plan below.
 - Another project elsewhere (an anti-fraud tool from Nigeria) also uses the name CheckAm. This one is an independent student project for Cameroon, with its own code and data.
 

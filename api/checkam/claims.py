@@ -115,6 +115,8 @@ CLAIMS = {
         "Vous demande-t-on de payer quelque chose avant de recevoir le prêt ?"),
     "official_document": (
         r"\b(communiqu[ée] (?:officiel|de presse|du minist)|note de service|arr[êe]t[ée] (?:minist[ée]riel|n°)|d[ée]cision n°|official (?:notice|communiqu)|press release)"
+        # "on the very high instructions of the Head of State": the words an announcement borrows authority with
+        r"|\bhautes? instructions? (?:du|de la|de)\b|\bhigh instructions? (?:of|from)\b"
         # a notice that opens in an office-holder's voice for a named organisation ("Le directeur général de la Cameroon
         # Civil Aviation Authority ..."): the head of a communiqué, whoever typed it
         r"|(?m:^)\W*(?:le |la |l['’]|the |notre |our )?(?:directeur|directrice|director|ministre|minister|pr[ée]sident|president|secr[ée]taire|secretary|recteur|rector|doyen|dean|"

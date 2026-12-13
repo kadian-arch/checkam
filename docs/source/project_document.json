@@ -75,7 +75,7 @@
   },
   {
    "kind": "para",
-   "text": "Version 2.8   |   13 December 2026",
+   "text": "Version 2.9   |   14 December 2026",
    "fmt": {
     "spacing": {
      "after": "360"
@@ -368,7 +368,7 @@
       "A verdict with evidence, advice and a signed record of the answer",
       "A web app, a Telegram bot, a WhatsApp number, a REST interface and a merchant and fintech risk interface",
       "Campaign detection, a number and link reputation rule and screenshot tamper hints",
-      "An analyst desk with roles for administrators, analysts, authorities and operators, and signed public alerts",
+      "An analyst desk with roles for administrators, analysts, authorities and operators, and signed public alerts",
       "The open dataset the system is built on"
      ],
      [
@@ -562,6 +562,17 @@
      ],
      [
       "The WhatsApp channel is live, with a welcome, buttons under each answer and one language for each person; the team's own tests are left out of every figure; a locked copy of all records is made each day and proven by opening it; official sites that cannot be read on the spot are known from an earlier reading; the second seal under HTTPS is removed, because the page that applied it arrived over the same HTTPS and so added little"
+     ]
+    ],
+    [
+     [
+      "2.9"
+     ],
+     [
+      "14 December 2026"
+     ],
+     [
+      "A number or link that is mentioned but missing from the text is asked for instead of being read as harmless; official denials of fake notices are recognised; a partner's long-standing site is a reason to check and no longer proof of a trap; one command loads a dataset release and checks its checksums; all figures measured again on 13 December"
      ]
     ]
    ]
@@ -2485,7 +2496,7 @@
       "Automated tests and continuous integration on every push."
      ],
      [
-      "More than 700 tests; three required jobs"
+      "More than 900 tests; three required jobs"
      ]
     ],
     [
@@ -3006,7 +3017,7 @@
   },
   {
    "kind": "para",
-   "text": "CheckAm is being moved to Huawei Cloud for the Huawei ICT Competition. Each row names the layer, what runs today and the Huawei Cloud service that takes it over or adds to it. Rows are marked as planned until the service is in use, and this section is updated as each one goes live.",
+   "text": "The target deployment is Huawei Cloud. Each row names the layer, what runs today and the Huawei Cloud service that takes it over or adds to it. Rows are marked as planned until the service is in use, and this section is updated as each one goes live.",
    "fmt": {
     "spacing": {
      "after": "140"
@@ -4263,7 +4274,7 @@
   },
   {
    "kind": "para",
-   "text": "Screenshot tamper hints. The server measures editor tags in the file, error level, noise, duplicated regions and compression traces. Each is a statistical observation. None proves a forgery and a clean result proves nothing. A person is shown a note only when two independent signals are both strong, worded as signs of editing and never as fake, and analysts see the signals. The verdict is the same with and without them. Measured on synthetic images only (40 per class), no genuine image was flagged: 0 of 80 clean JPEGs, 0 of 40 clean PNGs and 0 of 80 screenshots showing the same message twice. A pasted flat patch was caught in 37 of 40, a copied region and an editor tag in 40 of 40. A patch given matching grain and a number typed over a flat PNG in the same font were missed in all 40; the second leaves no pixel trace, so CheckAm checks the content instead and tells the person to confirm the balance with the operator's own code.",
+   "text": "Screenshot tamper hints. The server measures editor tags in the file, error level, noise, duplicated regions and compression traces. Each is a statistical observation. None proves a forgery and a clean result proves nothing. A person is shown a note only when two independent signals are both strong, worded as signs of editing and never as fake, and analysts see the signals. The verdict is the same with and without them. Measured on synthetic images only (40 per class), no genuine image was flagged: 0 of 80 clean JPEGs, 0 of 40 clean PNGs and 0 of 80 screenshots showing the same message twice. A pasted flat patch was caught in 37 of 40, a copied region and an editor tag in 40 of 40. Careful edits can pass, so CheckAm checks the content too and tells the person to confirm the balance with the operator's own code.",
    "fmt": {
     "spacing": {
      "after": "140"
@@ -4291,7 +4302,7 @@
   },
   {
    "kind": "para",
-   "text": "More than 700 tests run on every push, offline and without keys.",
+   "text": "More than 900 tests run on every push, offline and without keys.",
    "fmt": {
     "spacing": {
      "after": "140"
@@ -4474,13 +4485,13 @@
     ],
     [
      [
-      "Today's system, rules only, sender given (6 Dec 2026)"
+      "Today's system, rules only, sender given (13 Dec 2026)"
      ],
      [
       "1.00"
      ],
      [
-      "0.94"
+      "0.97"
      ],
      [
       "0"
@@ -4488,44 +4499,44 @@
     ],
     [
      [
-      "Today's system, rules only, text only (6 Dec 2026)"
+      "Today's system, rules only, text only (13 Dec 2026)"
      ],
      [
-      "0.83"
+      "0.85"
      ],
      [
-      "0.93"
+      "0.95"
      ],
      [
-      "17"
+      "15"
      ]
     ],
     [
      [
-      "Rules and hosted model, sender given (6 Dec 2026, before the sender change)"
-     ],
-     [
-      "0.97"
+      "Today's system, rules and hosted model, sender given (13 Dec 2026)"
      ],
      [
       "1.00"
      ],
      [
-      "3"
+      "1.00"
+     ],
+     [
+      "0"
      ]
     ],
     [
      [
-      "Rules and hosted model, text only (6 Dec 2026, before the sender change)"
+      "Today's system, rules and hosted model, text only (13 Dec 2026)"
      ],
      [
-      "0.69"
+      "0.86"
      ],
      [
-      "0.99"
+      "0.98"
      ],
      [
-      "39"
+      "14"
      ]
     ],
     [
@@ -4569,7 +4580,7 @@
   },
   {
    "kind": "para",
-   "text": "The two rows for today's system were measured on messages we had studied while building the rules, so they are optimistic for messages CheckAm has never seen. Until 5 December 2026 the check that hides near copies missed long copies because of a default setting in Python's difflib; it is fixed and covered by a test, and the rows above use the fixed check. The first blind run is the only figure measured on messages nobody had studied; its misses were then used to improve the rules, so that set is no longer blind. The next independent figure will come from new messages collected from outside the team and frozen before anyone studies them.",
+   "text": "The four rows for today's system were measured on messages we had studied while building the rules, so they are optimistic for messages CheckAm has never seen. Until 5 December 2026 the check that hides near copies missed long copies because of a default setting in Python's difflib; it is fixed and covered by a test, and the rows above use the fixed check. The first blind run is the only figure measured on messages nobody had studied; its misses were then used to improve the rules, so that set is no longer blind. The next independent figure will come from new messages collected from outside the team and frozen before anyone studies them. Before the latest changes we ran the system as it stood, rules only and text only, on messages collected since version 1.0 of the dataset and not published yet. It flagged 18 of 21 scams and 5 of 65 genuine messages. Three public scams were cleared because the number to pay was missing from the text, and official denials of fake recruitments were flagged as fakes. Both causes are now fixed and tested. Some of these messages had been seen while building the rules, so this is not a blind figure. As a separate experiment, a small classifier was trained with MindSpore 2.11 on the word fragments of the same 267 messages and scored by five-fold cross validation, with near copies kept on one side: precision 0.87, recall 0.89, 12 of 180 genuine messages flagged. It is weaker than the full system and is not part of the verdict.",
    "fmt": {
     "spacing": {
      "after": "140"
@@ -4634,7 +4645,7 @@
   {
    "kind": "list",
    "style": "List Paragraph",
-   "text": "The 9 scams not flagged in the latest rules-only run are 6 victims' retellings with no scam content, one single sentence naming an authority, one notice naming an organisation only through an intermediary and one opening line of a romance approach.",
+   "text": "The 3 scam records the rules alone leave at \"can't tell\" with the sender given are two people's own accounts that do not say what was asked and the opening line of a conversation that had not yet reached a request.",
    "fmt": {
     "spacing": {
      "after": "80"
@@ -5066,7 +5077,7 @@
   },
   {
    "kind": "para",
-   "text": "The system is developed in releases. The table shows what version 2.0 already addresses and what comes next, with what each next step depends on. Items that depend on more data wait for the next release of the dataset; the others are built.",
+   "text": "The system is developed in releases. The table shows what the current version already addresses and what comes next, with what each next step depends on. Items that depend on more data wait for the next release of the dataset; the others are built.",
    "fmt": {
     "spacing": {
      "after": "140"
@@ -5094,7 +5105,7 @@
      [
       [
        {
-        "t": "State in version 2.0",
+        "t": "State today",
         "b": true
        }
       ]
@@ -5182,7 +5193,7 @@
       "60 reports, 160 alerts, 267 labelled messages, regional skew."
      ],
      [
-      "Stop Arnaque 237 release 2.0 (target 1,000 records, including genuine everyday messages and Pidgin) from online sources and field collection."
+      "Load the next release of Stop Arnaque 237 when it is published, and measure every figure again on it."
      ]
     ],
     [

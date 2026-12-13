@@ -49,5 +49,10 @@ def probability(signals: list[dict], profile: dict) -> float | None:
     return 1 / (1 + math.exp(-max(-30, min(30, z))))
 
 
+def trained_on() -> int:
+    """How many labelled messages the weights in use were learned from, so the sentence on the card always tells the truth."""
+    return (_model() or {}).get("trained_on", 0)
+
+
 def threshold() -> float:
     return (_model() or {}).get("threshold", 0.5)

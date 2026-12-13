@@ -56,10 +56,10 @@ def test_the_watchlist_keeps_a_status_and_a_note_and_exports_them():
 def test_lookup_turns_a_real_number_into_a_code_and_refuses_what_is_not_a_number():
     desk = headers("desk2@example.org", "a long enough passphrase", "analyst", "Desk")
     assert client.post("/analyst/lookup", json={"number": "hello there"}, headers=desk).status_code == 400
-    r = client.post("/analyst/lookup", json={"number": "6 71 17 24 00"}, headers=desk)
+    r = client.post("/analyst/lookup", json={"number": "6 71 23 45 67"}, headers=desk)
     assert r.status_code == 200 and r.json()["code"]
-    assert "671172400" not in r.text
-    assert client.post("/analyst/lookup", json={"number": "671172400"}).status_code == 401
+    assert "671234567" not in r.text
+    assert client.post("/analyst/lookup", json={"number": "671234567"}).status_code == 401
 
 
 def test_only_an_administrator_can_make_operator_accounts():

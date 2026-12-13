@@ -61,6 +61,8 @@ def scheme_of(r) -> str:
         return "fake_seller"
     if "threat_extortion" in t:
         return "threat"
+    if {"hacked_account_money", "family_emergency"} <= t:
+        return "friend_request"  # the account was taken earlier; what reaches the reader is a friend in trouble asking for money
     if t & {"credential_request", "fake_agent_support", "hacked_account_money"}:
         return "code_theft"
     if "wrong_number_reversal" in t:
@@ -75,6 +77,8 @@ def scheme_of(r) -> str:
         return "gov_handout" if GOV.search(r["text"]) else "fake_prize"
     if t & {"advance_fee", "loan_scam"}:
         return "pay_first"
+    if "official_impersonation" in t:
+        return "gov_handout"  # a minister's or the head of state's name on an announcement nobody made
     raise SystemExit(f"no scheme for {r['id']} {sorted(t)}: add a rule or an override")
 
 
@@ -344,9 +348,9 @@ def main():
     con = duckdb.connect()
     asks_of = load_asks(con)
     rows = [dict(zip(["id", "text", "scam_types", "language", "channel", "text_type", "origin"], r)) for r in con.execute(
-        "SELECT id, text, scam_types, language, channel, text_type, origin FROM read_parquet(?) WHERE label = 'scam' ORDER BY id",
+        "SELECT id, text, scam_types, language, channel, text_type, origin FROM read_parquet(?) WHERE label = 'scam' AND origin <> 'example' ORDER BY id",
         [str(SRC)]).fetchall()]
-    total_labelled = con.execute("SELECT count(*) FROM read_parquet(?)", [str(SRC)]).fetchone()[0]
+    total_labelled = con.execute("SELECT count(*) FROM read_parquet(?) WHERE origin <> 'example'", [str(SRC)]).fetchone()[0]
     by_id = {r["id"]: r for r in rows}
     placed = {r["id"]: scheme_of(r) for r in rows}
     counts = Counter(placed.values())
