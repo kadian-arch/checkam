@@ -881,6 +881,10 @@ def _tool_link_history(case: Case, trace: Trace) -> list[Finding]:
     ages = {host: _site_age(case, host, trace) for host in case.facts["links"]}
     case.facts.setdefault("old_sites", []).extend(h for h, days in ages.items()
                                                   if linkcheck.closed(h) or h in case.facts["own_forms"] or (days is not None and days > 730 and not linkcheck.built_free(h)))
+    if relayed_offer(case.facts, _claim(case)):
+        case.facts["relayed"] = True
+        case.facts["promise"] = case.facts["windfall"] = False  # what it offers is the scholarship or the post itself
+        case.facts["asks"] = [a for a in case.facts["asks"] if a != "click_link"]  # "click here to apply" opens the listing
     out += _page_findings(case)
     for host in case.facts["links"]:
         reps = data().sql(f"SELECT id, submitted_month FROM {DB}.reports WHERE array_contains(domains, {_q(host)}){_not_held(case)}", trace, why=f"reports with {host}")
@@ -912,8 +916,12 @@ def _tool_link_history(case: Case, trace: Trace) -> list[Finding]:
             # whatsapp.com is WhatsApp's own site (channels): the address itself says nothing against the message
             calm = host == "whatsapp.com" or (sender_ok and ("click_link" not in case.facts["asks"] and not case.facts.get("promise") or host in SHORTENERS)) or established \
                 or not harm_path(case.facts) or plain_old_link(case.facts)
+            # "not an operator website" answers a message that speaks as one; said of an article or a listing it means nothing
+            unknown_site = (L(case, f"The link {host} is not an operator website, and nobody has reported it yet", f"Le lien {host} n'est pas un site d'opérateur, et personne ne l'a encore signalé")
+                            if case.facts["brands"] or _claim(case) else
+                            L(case, f"We do not know the site {host}, and nobody has reported it yet", f"Nous ne connaissons pas le site {host}, et personne ne l'a encore signalé"))
             heard = None if calm else _crowd_finding(case, "link", host, f"The link {host}", f"Le lien {host}", trace)
-            out.append(heard or Finding(_fid(), "link_history", L(case, f"The link {host} is not an operator website, and nobody has reported it yet", f"Le lien {host} n'est pas un site d'opérateur, et personne ne l'a encore signalé"),
+            out.append(heard or Finding(_fid(), "link_history", unknown_site,
                                         "context" if calm else "scam", "weak" if calm else "medium", [{"table": "message", "id": host}]))
         out += _vet_site(case, host, age, established)
     return out
@@ -1161,7 +1169,7 @@ def _vet_site(case: Case, host: str, age: int | None, established: bool) -> list
     return out
 
 
-SOCIAL_SITES = {"facebook.com", "fb.com", "instagram.com", "tiktok.com", "youtube.com", "x.com", "twitter.com", "linkedin.com"}
+SOCIAL_SITES = {"whatsapp.com", "facebook.com", "fb.com", "instagram.com", "tiktok.com", "youtube.com", "x.com", "twitter.com", "linkedin.com"}
 BALANCE_LINE = re.compile(r"(?i)\b(new balance|nouveau solde|solde (?:actuel|disponible|apr[èe]s)?)\s*:?\s*\d")
 
 
@@ -1625,6 +1633,26 @@ def known_page(f: dict) -> bool:
     return plain_old_link(f) and not any(h in CHAT_LINKS for h in f["links"])
 
 
+STUDY_MONEY = re.compile(r"(?i)\b(?:grants?|subventions?|financements?|aides? financi[èe]res?)\b")  # what a scholarship is made of
+
+
+def relayed_offer(f: dict, claim: tuple | None) -> bool:
+    """A scholarship, internship or job passed on from a listing site: "fully funded, click here to apply" on a site that has
+    existed for years. Listing sites live from sharing real offers, so neither the offer nor the push to open it accuses anyone.
+    It stays unproven, since the site is not the organiser. Anything a fake needs takes it out of here: money, a code, documents,
+    a private number, a free mailbox, a chat, a threat, posts by the hundred, a new, short or rented address, or the voice of a
+    government or an operator."""
+    pages = [h for h in f["links"] if linkcheck.registrable(h) not in SOCIAL_SITES]
+    return bool(pages) and advice.announcement(f["text"]) and (claim is None or claim[0] == linkcheck.INTERNATIONAL) \
+        and all(h in f.get("old_sites", []) and h not in SHORTENERS and h not in CHAT_LINKS and not linkcheck.is_form(h)
+                and not any(s == "strong" for s, *_ in linkcheck.shape(h)) for h in pages) \
+        and not any(h in CHAT_LINKS for h in f["links"]) and not risky_asks(f) and not f.get("stake_return") \
+        and not notices.grants_something(f["text"]) and not FREE_CASH.search(f["text"]) and not PROMISE.search(STUDY_MONEY.sub(" ", RECRUITING.sub(" ", f["text"]))) \
+        and not f.get("body_numbers", len(f["numbers"])) and not payment_mechanics(f["text"]) and not THREAT.search(f["text"]) \
+        and not any(d in FREE_MAIL for d in f.get("email_domains", [])) \
+        and not any(int(re.sub(r"\D", "", m.group(1))) >= 30 for m in MASS_HIRING.finditer(f["text"])) and not MASS_WORDS.search(f["text"])
+
+
 def announcement_bait(f: dict) -> list[str]:
     """What turns a job, concours or scholarship notice from 'check it at the source' into 'this is how the fakes work'."""
     bait = []
@@ -1793,7 +1821,12 @@ def arbitrate(case: Case, trace: Trace) -> None:
         if not (claim and any(linkcheck.belongs(urlparse(u if "://" in u else "http://" + u).hostname or "", claim[1]) for u in case.facts["links"])):
             bait = announcement_bait(case.facts)
             case.facts["announcement"] = True
-            if bait:
+            if case.facts.get("relayed") and not bait:
+                case.findings.append(Finding(_fid(), "opportunity", L(case,
+                    "It passes on an offer from a listing site, not from the organiser. Nothing in it asks for money, a code or your documents, but only the organiser's own website can confirm the offer and the deadline. Search for it there and apply there. If anybody asks you for a fee, stop",
+                    "Le message relaie une offre depuis un site d'annonces, pas depuis l'organisateur. Rien n'y demande d'argent, de code ni de documents, mais seul le site officiel de l'organisateur peut confirmer l'offre et la date limite. Cherchez-la là-bas et postulez là-bas. Si quelqu'un vous demande des frais, arrêtez"),
+                    "context", "weak", [{"table": "message", "id": "scheme", "detail": "offer relayed by a listing site"}], status="accepted"))
+            elif bait:
                 case.findings.append(Finding(_fid(), "opportunity", L(case,
                     "Job, training and scholarship announcements are the most common bait in Cameroon. Real ones are published on the employer's or ministry's own website and never ask for a fee. Check there before you apply or pay anything",
                     "Les annonces d'emploi, de formation et de bourse sont l'appât le plus courant au Cameroun. Les vraies sont publiées sur le site de l'employeur ou du ministère et ne demandent jamais de frais. Vérifiez là-bas avant de postuler ou de payer quoi que ce soit"),
@@ -2251,6 +2284,8 @@ ANNOUNCEMENT_HEADLINE = {
                    "fr": "Nous ne pouvons pas confirmer cette offre. Vérifiez-la avant de répondre, de vous déplacer ou de payer quoi que ce soit."},
     "looks_genuine": {"en": "This looks like a real notice. Still confirm it on the organisation's own website before you apply.",
                       "fr": "Cela ressemble à une vraie annonce. Confirmez-la quand même sur le site de l'organisme avant de postuler."},
+    "cant_tell": {"en": "No sign of a scam in it, but it is not confirmed. Look for this offer on the organiser's own website before you apply.",
+                  "fr": "Aucun signe d'arnaque, mais rien ne le confirme. Cherchez cette offre sur le site officiel de l'organisateur avant de postuler."},
 }
 SAYS_SCAM = re.compile(r"(?i)\b(scams?|scammers?|fake|fraud\w*|arnaques?|arnaqueurs?|faux|fausses?|frauduleu\w+|phishing|hoax)\b")
 SAYS_SAFE = re.compile(r"(?i)\b(genuine|legit\w*|authentic\w*|authentiques?|safe|trustworthy|fiable|s[û]re?)\b")
@@ -2420,6 +2455,9 @@ def report(case: Case, verdict: str, confidence: float, trace: Trace) -> dict:
             for w, p in zip(why, plain):
                 if p == said_free and not case.facts["links"]:
                     w["text"] = L(case, *PRICED_WHY)
+    elif verdict == "cant_tell" and case.facts.get("relayed"):
+        headline = ANNOUNCEMENT_HEADLINE["cant_tell"][lang]
+        explain = next((f.claim.rstrip(".") + "." for f in case.findings if f.tool == "opportunity" and f.status == "accepted"), explain)
     elif verdict == "cant_tell" and undated_credit(case.facts):
         headline, explain = UNDATED_HEADLINE[lang], why[0]["text"].rstrip(".") + "."
     elif verdict == "looks_genuine" and credit_notice(case.facts):
@@ -2451,7 +2489,7 @@ def report(case: Case, verdict: str, confidence: float, trace: Trace) -> dict:
         "headline": headline, "explain": explain, "why": why, "language": lang,
         "do_now": do_now, "dont": dont, "scheme": scheme, "scheme_note": scheme_note,
         # when the agents cannot decide yet, the questions that would let them
-        "questions": claims.questions(case.facts, lang) if verdict in ("cant_tell", "suspicious") else [],
+        "questions": claims.questions(case.facts, lang) if verdict in ("cant_tell", "suspicious") and not case.facts.get("relayed") else [],
         "ask_sender": verdict in ("cant_tell", "suspicious") and not (case.facts.get("sender") or "").strip(),
         "genuine_twin": next((e for f in case.findings if f.tool == "genuine_twin" for e in f.evidence if "text" in e), None) if verdict != "looks_genuine" else None,  # nothing is being imitated
         "campaign": {"id": case.campaign["id"], "size": len(case.campaign["members"])}
