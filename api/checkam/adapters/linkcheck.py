@@ -16,12 +16,24 @@ _cache: dict[str, tuple[float, dict]] = {}
 _lock = threading.Lock()
 TWO_LEVEL = {"co.uk", "org.uk", "ac.uk", "gov.uk", "com.ng", "gov.ng", "co.za", "gov.cm", "com.cm", "co.cm", "gouv.fr", "gc.ca", "com.au", "gov.au", "co.ke", "go.ke"}
 
+# A country named as a place ("Host Country: Canada", "study in France") is not its government speaking. It is when an office
+# of that country stands within a few words of the name: "Canada visa lottery", "ambassade du Canada", "the British government"
+_OFFICE = r"(?:govern\w+|gouvernement\w*|gov'?t|embass\w+|ambassade|consul\w+|immigration|high commission|haut[- ]commissariat|visas?|ircc|minist\w+)"
+
+
+def _state(country: str, *always: str) -> str:
+    near = rf"\b{country}\W+(?:\w+\W+){{0,3}}{_OFFICE}\b|\b{_OFFICE}\W+(?:\w+\W+){{0,3}}{country}"
+    return "|".join((near, *always))
+
+
+INTERNATIONAL = "an international organisation"
+
 # who a message may claim to be, and the only places their links can point to
 INSTITUTIONS = [
-    (r"canad", "the Canadian government", "le gouvernement canadien", ("canada.ca", "gc.ca")),
-    (r"\b(usa|u\.s\.|united states|[ée]tats[- ]unis|american|am[ée]ricain|us embassy|dv ?lottery|green card)\b", "the US government", "le gouvernement américain", ("state.gov", "usembassy.gov", "usa.gov", "uscis.gov")),
-    (r"\b(uk|united kingdom|royaume[- ]uni|british|britannique|chevening)\b", "the UK government", "le gouvernement britannique", ("gov.uk", "chevening.org")),
-    (r"\b(campus ?france|ambassade de france|france)\b", "the French government", "le gouvernement français", ("campusfrance.org", "gouv.fr", "france-visas.gouv.fr")),
+    (_state(r"canad\w*"), "the Canadian government", "le gouvernement canadien", ("canada.ca", "gc.ca")),
+    (_state(r"(?:usa|(?-i:US)|u\.s\.|united states|[ée]tats[- ]unis|american|am[ée]ricaine?)", r"\b(?:us embassy|dv ?lottery|green card)\b"), "the US government", "le gouvernement américain", ("state.gov", "usembassy.gov", "usa.gov", "uscis.gov")),
+    (_state(r"(?:uk|united kingdom|royaume[- ]uni|british|britannique)", r"\bchevening\b"), "the UK government", "le gouvernement britannique", ("gov.uk", "chevening.org")),
+    (_state(r"(?:france|fran[çc]aise?)", r"\bcampus ?france\b"), "the French government", "le gouvernement français", ("campusfrance.org", "gouv.fr", "france-visas.gouv.fr")),
     (r"\b(cnps|caisse nationale de pr[ée]voyance sociale)\b", "CNPS", "la CNPS", ("cnps.cm",)),
     (r"\b(dgi|direction g[ée]n[ée]rale des imp[ôo]ts|directorate general of taxation)\b", "the tax office (DGI)", "les impôts (DGI)", ("impots.cm", "dgi.cm")),
     (r"(?-i:\bANTIC\b)", "ANTIC", "l'ANTIC", ("antic.cm",)),
@@ -40,7 +52,7 @@ INSTITUTIONS = [
     (r"\bafriland\b", "Afriland First Bank", "Afriland First Bank", ("afrilandfirstbank.com",)),
     (r"\bbicec\b", "BICEC", "BICEC", ("bicec.com",)),
     (r"\b(unicef|unesco|united nations|nations unies|world bank|banque mondiale|daad|erasmus|mastercard foundation)\b|(?-i:\b(?:UN|WHO|OMS)\b)",
-     "an international organisation", "une organisation internationale", ("un.org", "unicef.org", "unesco.org", "who.int", "worldbank.org", "daad.de", "erasmus-plus.ec.europa.eu", "europa.eu", "mastercardfdn.org")),
+     INTERNATIONAL, "une organisation internationale", ("un.org", "unicef.org", "unesco.org", "who.int", "worldbank.org", "daad.de", "erasmus-plus.ec.europa.eu", "europa.eu", "mastercardfdn.org")),
 ]
 
 

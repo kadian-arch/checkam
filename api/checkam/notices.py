@@ -14,10 +14,11 @@ import re
 from dataclasses import dataclass, field
 
 # what a windfall actually says: the reader wins, is chosen, may claim, is owed something they did not buy
+# "eligible" grants something only when it is said of the reader: "Eligible: all countries" is the condition of a notice
 GRANT = re.compile(
     r"(?i)\byou (?:have |'ve )?(?:just )?(?:won|been (?:selected|chosen|picked|awarded)|are (?:selected|chosen|eligible|entitled|the winner)|qualify)\b"
     r"|\b(?:winner|jackpot|lottery|loterie|lucky draw|tirage au sort)\b|\bprize\b|\bprix\b|\bclaim (?:your|the|it|now)\b|\bto claim\b"
-    r"|\bvous avez (?:gagn|[ée]t[ée] (?:s[ée]lectionn|choisi|tir[ée]))\w*|\bgagnant\b|\br[ée]clam\w*|\bavez droit\b|\b[ée]ligible\b|\bentitled\b"
+    r"|\bvous avez (?:gagn|[ée]t[ée] (?:s[ée]lectionn|choisi|tir[ée]))\w*|\bgagnant\b|\br[ée]clam\w*|\bavez droit\b|\b(?:vous|tu|votre|your)\b\W+(?:\w+\W+){1,4}[ée]ligible\b|\bentitled\b"
     r"|\bcongratulations\b[^.!?\n]{0,80}\b(?:won|winner|selected|chosen|awarded|award|prize|reward|lucky|lottery|receive|eligible|entitled|free gift)\b"
     r"|\bf[ée]licitations\b[^.!?\n]{0,80}\b(?:gagn\w*|gagnant|s[ée]lectionn\w*|prix|cadeau|r[ée]compense|chanceux|loterie|recevoir|[ée]ligible)\b")
 

@@ -12,7 +12,7 @@ Notes for whoever runs the live site. Everything here is enforced by the code an
 - The administrator creates and removes analyst accounts from the Administration tab (password of at least 12
   characters). The administrator account cannot be created or removed from the screen.
 
-One person, one account: an analyst's name goes in the log beside each decision, so a shared password makes the log useless. The judge account is for assessors only. Change its password in Administration (People, Edit, New password).
+One person, one account: an analyst's name goes in the log beside each decision, so a shared password makes the log useless. The optional read-only account is for assessors.
 
 `CHECKAM_ADMIN_PASSWORD` and `CHECKAM_JUDGE_PASSWORD` on the host give these two accounts their first password. A host value is applied once: when the account is new, or when that value changes. A password changed in Administration therefore stays after a restart or a new version. A host value under 12 characters is refused, the old password keeps working, and the reason shows in the log and in Administration.
 
@@ -59,7 +59,7 @@ To read an archive: download it from the Administration tab, then `gzip -dc chec
 record per line.
 
 ## What counts as a check
-One message is one check. When a person answers a question, names the sender or adds a detail, the new row continues the earlier one (`superseded_by`) and the database view `cases` leaves the earlier row out. Every figure reads `cases`. Both rows keep their signed answers. On Telegram and WhatsApp a reply to the bot's answer is a follow-up; a message sent on its own is a new check unless it plainly answers a question asked in the last 15 minutes. Follow-ups made before 12 December 2026 were counted as checks and stay so.
+One message is one check. When a person answers a question, names the sender or adds a detail, the new row continues the earlier one (`superseded_by`) and the database view `cases` leaves the earlier row out. Every figure reads `cases`. Both rows keep their signed answers. On Telegram and WhatsApp a reply to the bot's answer is a follow-up; a message sent on its own is a new check unless it plainly answers a question asked in the last 15 minutes.
 
 ## Taking things down
 
@@ -124,7 +124,7 @@ A check in test mode is answered as usual and left out of the public figures, th
 
 ## Official sites
 
-To find out whose link it is, the service looks at the organisation's own website. When that site is slow, down or refuses programs, it falls back on `api/checkam/data/official_links.json`, the links read earlier with their date. Refresh it every few months from a computer: `python api/scripts/read_official_sites.py`. Campost's certificate was expired on 13 December 2026, so its site is not trusted until it is renewed.
+To find out whose link it is, the service looks at the organisation's own website. When that site is slow, down or refuses programs, it falls back on `api/checkam/data/official_links.json`, the links read earlier with their date. Refresh it every few months from a computer: `python api/scripts/read_official_sites.py`. A site whose certificate has expired is not trusted until it is renewed.
 
 Shared cache and database: set `CHECKAM_REDIS_URL` (for example `redis://:password@host:6379/0`) to share repeat answers and request limits across instances, and `CHECKAM_DATABASE_URL` (for example `postgresql://user:password@host:5432/checkam`) to keep the case store in PostgreSQL. Both are optional. On Render, add them under Environment for the service and redeploy.
 
@@ -152,7 +152,7 @@ If it lists no account, that is normal for a system user: copy the ID from Busin
 
 Meta shows the number at the top of a chat, not the name, until it has verified the business (Business settings, Security centre). A name saved in someone's contacts always wins. The profile has one description for everybody, so it is in English; the chat itself answers each person in one language: the one they picked with the button, else the one they write in.
 
-Meta gives each number 1,000 free service messages a month (pricing page read 12 December 2026). Without a payment method, replies stop when they are used. So one check is one message: the questions are part of the answer, and "typing" replaces a "checking" message. A voice note takes two, because the words that were heard are shown first.
+Meta limits the free replies a number can send each month, so one check is one message: the questions are part of the answer, and "typing" replaces a "checking" message. A voice note takes two, because the words that were heard are shown first.
 
 People who use a WhatsApp username may arrive without a number. Meta then gives an id made for this business, which the service uses to reply and to count requests, hashed like a number.
 
