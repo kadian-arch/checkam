@@ -36,7 +36,7 @@ SCHEMES = {
                "une fausse urgence d'un proche"),
     "romance": (r"romance|my love|mon amour|darling|sweetheart|i love you|je t'aime|soulmate|[âa]me s[œo]e?ur|marry|[ée]pouser|dating|site de rencontres?|fianc[ée]",
                 "a romance scam", "une arnaque sentimentale"),
-    "extortion": (r"threat_extortion|blackmail|chantage|sextortion|nudes?\b|intimate (?:photo|video|image)|(?:photo|vid[ée]o|image)s? intimes?|"
+    "extortion": (r"threat_extortion|ce qui (?:va|vas) (?:t'|vous )arriver|(?:tu vas|vous allez) (?:le )?regretter|what (?:will|is going to) happen to you|you will regret|blackmail|chantage|sextortion|nudes?\b|intimate (?:photo|video|image)|(?:photo|vid[ée]o|image)s? intimes?|"
                   r"we will (?:kill|kidnap|publish|expose|leak)|nous allons (?:tuer|publier|enlever|diffuser)|kidnap|enl[èe]vement|ran[çc]on|ransom|expose you|vous exposer",
                   "blackmail or a threat", "un chantage ou une menace"),
     "official": (r"official_impersonation|police|gendarme|imp[ôo]ts|tax office|tribunal|convocation|amende|commissariat|magistrat|procureur|customs officer|agent des douanes",

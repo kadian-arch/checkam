@@ -142,7 +142,14 @@ def _age(domain: str) -> int | None:
             return hit[1].get("age")
     age = None
     try:
-        r = _client.get(f"{_registry_for(domain)}domain/{domain}")
+        for last in (False, True):  # a busy registry gets one more chance: an old site must not look unknown because of one refusal
+            r = _client.get(f"{_registry_for(domain)}domain/{domain}")
+            busy = r.status_code == 429 or r.status_code >= 500
+            if not busy or last:
+                break
+            time.sleep(0.5)
+        if busy:
+            return None  # a refusal is not an answer, so it is not remembered
         if r.status_code == 200:
             for e in r.json().get("events", []):
                 if e.get("eventAction") == "registration":

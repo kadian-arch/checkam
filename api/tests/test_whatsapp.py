@@ -313,7 +313,7 @@ def test_a_verdict_carries_buttons_and_each_press_is_answered(wa, monkeypatch):
     post(payload(press("a:money:C-1a2b3c4d", "wamid.B2")))
     assert "8787" in wa.sent[-1][2] and "/paid" in wa.sent[-1][2]
     post(payload(press("f:wrong:C-1a2b3c4d", "wamid.B3")))
-    assert len(flags) == 1 and "analyst" in wa.sent[-1][2]
+    assert len(flags) == 1 and "CheckAm team" in wa.sent[-1][2]
     before = len(wa.sent)
     post(payload(press("x:drop", "wamid.B4"), press("", "wamid.B5")))
     assert len(wa.sent) == before and len(flags) == 1

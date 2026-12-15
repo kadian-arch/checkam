@@ -226,14 +226,26 @@ def recent_checks(limit: int = 50) -> list[dict]:
 OPERATORS = ("mtn", "orange", "nexttel", "camtel", "other")
 
 
-def analytics(days: int = 14, operator: str = "") -> dict:
-    """Desk figures, for one operator or all. Every number is counted from stored checks; nothing is estimated."""
+def day_before(days: int, until: str = "") -> str:
+    """The date that many days before a date (today by default), as stored in the records."""
+    last = datetime.fromisoformat(until[:10]) if until else datetime.now(timezone.utc)
+    return (last - timedelta(days=days)).strftime("%Y-%m-%d")
+
+
+def analytics(days: int = 14, operator: str = "", since: str = "", until: str = "") -> dict:
+    """Desk figures, for one operator or all. Every number is counted from stored checks; nothing is estimated.
+    since and until (dates, the second not included) limit every figure to that period; without them the figures cover everything."""
     c = conn()
     where, args = _scope_sql(operator)
+    for word, day in ((">=", since), ("<", until)):
+        if day:
+            where, args = f"{where} {'AND' if where else 'WHERE'} created {word} ?", (*args, day)
+    period = " AND ".join(x for x in ("created >= ?" if since else "", "created < ?" if until else "") if x)
     by_day = [dict(r) for r in c.execute(
         f"SELECT substr(created,1,10) AS day, verdict, count(*) AS n FROM cases {where} GROUP BY day, verdict ORDER BY day DESC LIMIT ?", (*args, days * 4))]
     by_operator = {r[0] or "other": {"checks": r[1], "flagged": r[2]} for r in c.execute(
-        "SELECT operator, count(*), sum(CASE WHEN verdict IN ('scam','suspicious') THEN 1 ELSE 0 END) FROM cases GROUP BY operator")}
+        f"SELECT operator, count(*), sum(CASE WHEN verdict IN ('scam','suspicious') THEN 1 ELSE 0 END) FROM cases {'WHERE ' + period if period else ''} GROUP BY operator",
+        tuple(d for d in (since, until) if d))}
     if operator in OPERATORS:
         # the others' totals are not this account's to see: its own figure counts every check in its scope
         n_all = c.execute(f"SELECT count(*), sum(CASE WHEN verdict IN ('scam','suspicious') THEN 1 ELSE 0 END) FROM cases {where}", args).fetchone()
@@ -244,8 +256,14 @@ def analytics(days: int = 14, operator: str = "") -> dict:
     numbers: dict[str, int] = {}
     types: dict[str, int] = {}
     channels: dict[str, int] = {}
-    for r in c.execute(f"SELECT numbers, scam_types, channel, verdict FROM cases {where}", args):
+    links: dict[str, int] = {}
+    schemes: dict[str, int] = {}  # what each message itself says, one per message; scam_types come from similar old reports
+    for r in c.execute(f"SELECT numbers, links, scam_types, scheme, channel, verdict FROM cases {where}", args):
         if r["verdict"] in ("scam", "suspicious"):
+            if r["scheme"]:
+                schemes[r["scheme"]] = schemes.get(r["scheme"], 0) + 1
+            for h in set(json.loads(r["links"] or "[]")):
+                links[h] = links.get(h, 0) + 1
             for n in json.loads(r["numbers"] or "[]"):
                 numbers[n] = numbers.get(n, 0) + 1
             for t in json.loads(r["scam_types"] or "[]"):
@@ -254,7 +272,7 @@ def analytics(days: int = 14, operator: str = "") -> dict:
     top = lambda d, k=8: sorted(({"key": a, "n": b} for a, b in d.items()), key=lambda x: -x["n"])[:k]
     total = c.execute(f"SELECT count(*) FROM cases {where}", args).fetchone()[0]
     by = {r[0]: r[1] for r in c.execute(f"SELECT verdict, count(*) FROM cases {where} GROUP BY verdict", args)}
-    return {"by_day": by_day, "top_numbers": top(numbers), "top_types": top(types), "channels": channels, "by_operator": by_operator,
+    return {"by_day": by_day, "top_numbers": top(numbers), "top_types": top(types), "top_links": top(links), "top_schemes": top(schemes), "channels": channels, "by_operator": by_operator,
             "kept_fcfa": int(kept or 0), "flagged": flagged, "operator": operator if operator in OPERATORS else "",
             "alerts": visible_alert_count(operator), "total": total, "by_verdict": by}
 
