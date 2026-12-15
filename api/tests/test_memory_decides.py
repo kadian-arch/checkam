@@ -31,7 +31,7 @@ def test_an_analyst_who_cleared_this_message_is_heard_next_time(monkeypatch):
     remembers(monkeypatch, "looks_genuine")
     card = agents.run_check(TEXT, sender=SENDER, persist=False, echo=False)
     assert card["verdict"] not in ("scam", "suspicious")
-    assert any("analyst" in str(w).lower() for w in card["why"])
+    assert any("checkam team" in str(w).lower() for w in card["why"])
 
 
 def test_an_analyst_who_confirmed_a_scam_is_heard_next_time(monkeypatch):

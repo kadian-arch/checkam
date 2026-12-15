@@ -91,7 +91,7 @@ TEXT = {
            "seconds": "checked in {s} s", "more": "(What I can add:", "unsupported": "I can read text, links, screenshots, photos and voice notes, but not this kind of file. Type or paste what it says, or send a screenshot of it, and I will check it.", "again": "Seen before: same answer as {n} earlier check(s)",
            "stage": {"Intake": "📖 Reading your message", "Planner": "🧭 Choosing what to check", "Investigator": "🔍 Checking it against known scams",
                      "Critic": "⚖️ Weighing the evidence", "Reporter": "✍️ Writing your answer"},
-           "after_title": "What to do now, since you already {did}", "thanks": "Thank you. An analyst will look at this.", "gone": "I no longer have that check.",
+           "after_title": "What to do now, since you already {did}", "thanks": "Thank you. The CheckAm team will look at this.", "gone": "I no longer have that check.",
            "did": {"money": "sent money", "code": "gave a code", "documents": "sent your ID", "clicked": "opened the link", "installed": "installed an app"},
            "paid": "💸 I paid", "gavecode": "🔑 I gave a code", "sentid": "🪪 I sent my ID", "right": "👍 Right answer", "wrong": "👎 Wrong answer",
            "help_intro": "<b>What I can do</b>\n• Forward me any message that feels off, send a link, a number, screenshots or a voice note, or write what happened. I tell you what it is, why and what to do.\n"
@@ -118,7 +118,7 @@ TEXT = {
            "library_seen": "{n} messages",
            "paid_bot": "Send me their message here and I check the number they used.",
            "lang_now": "Language: English. I will answer in English.", "lang_hint": "Use /language to switch to French.",
-           "noted": "Thank you, noted.", "to_analyst": "Thank you. An analyst will look at this answer.", "sent_steps": "✅ Steps sent below",
+           "noted": "Thank you, noted.", "to_analyst": "Thank you. The CheckAm team will look at this answer.", "sent_steps": "✅ Steps sent below",
            "thanks_row": "✅ Thank you for your feedback", "waiting_hint": "(I am still waiting for the sender, or what the message asks, if you want me to look at it again.)",
            "m_lang": "🌍 Français", "unknown_cmd": "I do not know that command. /help shows what I can do.",
            # the site's own words, read live from web/src/i18n when it is there; these copies are the fallback and are tested
@@ -139,7 +139,7 @@ TEXT = {
            "seconds": "vérifié en {s} s", "unsupported": "Je lis les textes, les liens, les captures, les photos et les messages vocaux, mais pas ce type de fichier. Écrivez ou collez ce qu'il dit, ou envoyez-en une capture, et je vérifie.", "again": "Déjà vu : même réponse que {n} vérification(s) précédente(s)",
            "stage": {"Intake": "📖 Lecture de votre message", "Planner": "🧭 Choix des vérifications", "Investigator": "🔍 Comparaison avec les arnaques connues",
                      "Critic": "⚖️ Pesée des preuves", "Reporter": "✍️ Rédaction de votre réponse"},
-           "after_title": "Que faire maintenant, puisque vous avez déjà {did}", "thanks": "Merci. Un analyste va regarder cela.", "gone": "Je n'ai plus cette vérification.",
+           "after_title": "Que faire maintenant, puisque vous avez déjà {did}", "thanks": "Merci. L'équipe CheckAm va regarder cela.", "gone": "Je n'ai plus cette vérification.",
            "did": {"money": "envoyé de l'argent", "code": "donné un code", "documents": "envoyé votre pièce d'identité", "clicked": "ouvert le lien", "installed": "installé une application"},
            "paid": "💸 J'ai envoyé de l'argent", "gavecode": "🔑 J'ai donné un code", "sentid": "🪪 J'ai envoyé ma CNI", "right": "👍 Bonne réponse", "wrong": "👎 Mauvaise réponse",
            "help_intro": "<b>Ce que je sais faire</b>\n• Transférez-moi tout message qui vous paraît louche, envoyez un lien, un numéro, des captures d'écran ou un message vocal, ou écrivez ce qui s'est passé. Je vous dis ce que c'est, pourquoi et quoi faire.\n"
@@ -166,7 +166,7 @@ TEXT = {
            "library_seen": "{n} messages",
            "paid_bot": "Envoyez-moi leur message ici et je vérifie le numéro utilisé.",
            "lang_now": "Langue : français. Je répondrai en français.", "lang_hint": "Utilisez /language pour passer à l'anglais.",
-           "noted": "Merci, c'est noté.", "to_analyst": "Merci. Un analyste va regarder cette réponse.", "sent_steps": "✅ Étapes envoyées ci-dessous",
+           "noted": "Merci, c'est noté.", "to_analyst": "Merci. L'équipe CheckAm va regarder cette réponse.", "sent_steps": "✅ Étapes envoyées ci-dessous",
            "thanks_row": "✅ Merci pour votre retour", "waiting_hint": "(J'attends toujours l'expéditeur, ou ce que le message demande, si vous voulez que je le regarde à nouveau.)",
            "m_lang": "🌍 English", "unknown_cmd": "Je ne connais pas cette commande. /help montre ce que je sais faire.",
            "radar_title": "Ce qui circule cette semaine", "radar_sub": "{n} arnaques repérées ces {days} derniers jours, par type",

@@ -256,9 +256,21 @@ FREE_CASH = re.compile(r"(?i)\b(re[çc]ev(?:ez|oir|ras?)|re[çc]ois|receive|get|
                        r"|\d[\d .,]*\s?(?:f\s?cfa|fcfa|xaf|frs?)\b[^.!\n]{0,60}\b(?:[àa] tous|[àa] toute personne|to all|to everyone|for everyone|pour tous)\b")
 
 
+# "You 6... received 100 FCFA of top-up": the network's own notice of a recharge. A recharge that names who sent it can still
+# open the "sent by mistake" trick, so only the one with no payer is set apart
+TOPUP = re.compile(r"(?i)(?:fcfa|xaf|\bf)\s+(?:of|de|en)\s+(?:top-?up|airtime|recharge|cr[ée]dit (?:de communication|d'appels?))\b")
+PAYER = re.compile(r"(?i)\b(?:from|de la part de|par|by)\b")
+
+
+def topup_notice(f: dict) -> bool:
+    return bool(TOPUP.search(f["text"])) and not PAYER.search(f["text"])
+
+
 def unverified_credit(f: dict) -> bool:
     """A "you received money" notice with no sender to vouch for it. Anyone can type that text, and a fake
     credit is how the "sent by mistake, send it back" trick starts, so the real balance has to confirm it."""
+    if topup_notice(f):
+        return False
     told = bool(f.get("retold") and RETOLD_CREDIT.search(f["text"]))
     # a notice cut off before the amount ("You have just received...") is still a credit notice
     short = len(f["text"].strip()) < 60
@@ -269,10 +281,13 @@ def unverified_credit(f: dict) -> bool:
 RECEIPT_WORDS = re.compile(r"(?i)\b(solde|balance|transaction|txn|r[ée]f[ée]rence|frais|fees)\b")
 
 
+DEPOSIT = re.compile(r"(?i)\bd[ée]p[ôo]t effectu[ée] par\b|\bdeposit (?:made|done) by\b|\bcash ?in success\b")  # the other way a receipt says money came in
+
+
 def forged_receipt(f: dict) -> bool:
     """An operator receipt (money received, a balance, a transaction id) typed from a personal number. Real ones
     only come from the operator's system under its own name, so this one was written by a person."""
-    return bool(f.get("sender_kind") == "personal" and CREDIT.search(f["text"]) and AMOUNT.search(f["text"])
+    return bool(f.get("sender_kind") == "personal" and (CREDIT.search(f["text"]) or DEPOSIT.search(f["text"])) and AMOUNT.search(f["text"])
                 and RECEIPT_WORDS.search(f["text"]) and not DEBIT.search(f["text"]))
 
 
@@ -651,6 +666,11 @@ def intake(text: str, trace: Trace, image: tuple[str, str] | None = None, sender
         out["promise"] = out["windfall"] = True   # what the message grants decides, whatever words surround it
     if out["promise"] and not windfall and advice.announcement(facts["text"]) and not announcement_bait(out):
         out["promise"] = False
+    if notices.missed_call(facts["text"]) and not out["promise"] and not set(asks) & {"pin", "send_money", "personal_info"}:
+        # the number in it is the person who called (and the network shows that same number as the sender): it names no one to pay,
+        # and "call back" is what anybody does with a missed call
+        out["missed_call"], out["body_numbers"] = True, 0
+        out["asks"] = asks = [a for a in asks if a not in ("call_back", "click_link")]
     trace.log("Intake", "facts", input=f"{len(facts['text'])} chars via {channel}",
               output={k: out[k] for k in ("numbers", "links", "asks", "brands", "language", "hidden_characters")}, target="Planner")
     return out
@@ -928,7 +948,16 @@ def _tool_link_history(case: Case, trace: Trace) -> list[Finding]:
 
 
 # shorteners appear in real messages and in scams alike: being seen in a real one proves nothing
-SHORTENERS = {"bit.ly", "urlr.me", "tinyurl.com", "t.co", "cutt.ly", "shorturl.at", "is.gd", "rb.gy", "tiny.cc", "ow.ly", "goo.gl", "s.id", "rebrand.ly", "t.ly", "shorturl.com"}
+class HiddenRoutes(frozenset):
+    """Services that send you somewhere else: short links and app links (mybrand.onelink.me). What they carry in front of their own
+    name is chosen by whoever made the link, so the service is recognised by its registered name and the rest says nothing."""
+
+    def __contains__(self, host) -> bool:
+        return super().__contains__(linkcheck.registrable(host))
+
+
+SHORTENERS = HiddenRoutes({"bit.ly", "urlr.me", "tinyurl.com", "t.co", "cutt.ly", "shorturl.at", "is.gd", "rb.gy", "tiny.cc", "ow.ly", "goo.gl", "s.id", "rebrand.ly", "t.ly", "shorturl.com",
+                           "ks.gy", "2h.ae", "onelink.me", "app.link"})
 # a link that opens a chat: whose chat it is depends on the account behind it, which only the sender can tell.
 # It is not a site pretending to be the operator's, so it is never "the wrong site" by itself
 CHAT_LINKS = {"wa.me", "t.me", "m.me", "chat.whatsapp.com", "api.whatsapp.com"}
@@ -948,6 +977,19 @@ def _in_real_messages(case: Case, host: str, trace: Trace) -> int:
         return 0  # scammers paste real links too: a domain that ever rode in a scam vouches for nothing
     rows = data().sql(f"SELECT id, message_text FROM {DB}.genuine_messages WHERE ({pats}){_not_held(case)}", trace, why=f"real operator messages with {domain}")
     return sum(1 for r in rows if norm(r["message_text"]) != held)
+
+
+def _known_name(case: Case, trace: Trace) -> bool:
+    """Whether a real message we hold came from this sender name. A name costs a few francs to rent, so one we have never seen
+    vouches for nothing by itself."""
+    name = re.sub(r"[^a-z0-9]", "", (case.facts.get("sender") or "").lower())
+    if not name or re.fullmatch(r"\d{3,5}", name):
+        return bool(name)
+    if "names" not in _cache:
+        _cache["names"] = data().sql(f"SELECT id, sender_shown, message_text FROM {DB}.genuine_messages", trace, why="the sender names of real messages")
+    held = norm(case.holdout_text) if case.holdout_text else None
+    return any(re.sub(r"[^a-z0-9]", "", (r["sender_shown"] or "").lower()) == name and r["id"] not in case.holdout and norm(r["message_text"]) != held
+               for r in _cache["names"])
 
 
 def _site_age(case: Case, host: str, trace: Trace) -> int | None:
@@ -1126,7 +1168,7 @@ def _vet_site(case: Case, host: str, age: int | None, established: bool) -> list
                              f"Il parle au nom {_de(_claim(case, 'fr')[0])}, mais le lien ouvre un formulaire sur {host}, où n'importe qui peut en créer un. Rien n'y montre qu'il est à eux"),
                            "scam" if pushed else "context", "medium" if pushed else "weak", [{"table": "message", "id": host, "detail": "form anyone can make"}]))
         return out
-    elif claim and not linkcheck.belongs(host, claim[1]) and f.get("sender_kind") in ("official", "registered") \
+    elif claim and not linkcheck.belongs(host, claim[1]) and (f.get("sender_kind") in ("official", "registered") or not harm_path(f)) \
             and linkcheck.registrable(host) in SHORTENERS:
         # a shortened link hides where it goes: from a sender a personal phone cannot use it is how real promos link
         # their terms. The destination is unknown, which is not the same as wrong
@@ -1402,11 +1444,11 @@ def _tool_model_judgement(case: Case, trace: Trace) -> list[Finding]:
     # to stand on: an ask, a promise, a number, a pushed link, a retold call. On a message that does none of
     # these it stays a note for the analyst desk and cannot accuse anyone
     if out["verdict"] == "scam" and not (harm_path(case.facts) or case.facts.get("retold") or announcement_bait(case.facts)):
-        return [Finding(_fid(), "model_judgement", L(case, "Our AI analyst is wary of this kind of message, but nothing in it is a sign of a scam by itself",
-                                                    "Notre analyste IA se méfie de ce type de message, mais rien dedans n'est en soi un signe d'arnaque"),
+        return [Finding(_fid(), "model_judgement", L(case, "This kind of message calls for care, but nothing in it is a sign of a scam by itself",
+                                                    "Ce type de message demande de la prudence, mais rien dedans n'est en soi un signe d'arnaque"),
                         "context", "weak", [{"table": "nemotron", "id": config.MODEL_REASON.split("/")[-1], "detail": s} for s in signals])]
-    return [Finding(_fid(), "model_judgement", (L(case, "Our AI fraud analyst reads it as a scam", "Notre analyste IA y voit une arnaque") if out["verdict"] == "scam"
-                     else L(case, "Our AI fraud analyst reads it as a real message", "Notre analyste IA y voit un vrai message")) + (L(case, f"{scheme}: {note}", f"{scheme} : {note}") if note else scheme), out["verdict"], weight,
+    return [Finding(_fid(), "model_judgement", (L(case, "Read as a whole, the message works like a scam", "Lu en entier, le message fonctionne comme une arnaque") if out["verdict"] == "scam"
+                     else L(case, "Read as a whole, it looks like a real message", "Lu en entier, il ressemble à un vrai message")) + (L(case, f"{scheme}: {note}", f"{scheme} : {note}") if note else scheme), out["verdict"], weight,
                     [{"table": "nemotron", "id": config.MODEL_REASON.split("/")[-1], "detail": s} for s in signals])]
 
 
@@ -1420,12 +1462,12 @@ def _tool_memory(case: Case, trace: Trace) -> list[Finding]:
         genuine = m["verdict"] == "looks_genuine"
         settled = m.get("layer") == "long_term" and (m.get("relevance") or 0) >= 0.6
         out.append(Finding(_fid(), "memory", L(case,
-            f"A fraud analyst already reviewed a message like this one and found it {'genuine' if genuine else 'a scam'}",
-            f"Un analyste anti-fraude a déjà examiné un message comme celui-ci et l'a jugé {'authentique' if genuine else 'frauduleux'}"),
+            f"The CheckAm team already reviewed a message like this one and found it {'genuine' if genuine else 'a scam'}",
+            f"L'équipe CheckAm a déjà examiné un message comme celui-ci et l'a jugé {'authentique' if genuine else 'frauduleux'}"),
             "genuine" if genuine else "scam", "strong" if settled else "medium",
             # the card shows only that an analyst decided: the remembered text is another person's message and the
             # note is the analyst's own, neither is for the public answer
-            [{"table": "memory", "id": m["id"], "detail": "decision by a fraud analyst", "relevance": m.get("relevance")}]))
+            [{"table": "memory", "id": m["id"], "detail": "reviewed by the CheckAm team", "relevance": m.get("relevance")}]))
         case.facts.setdefault("memory_texts", {})[m["id"]] = m["content"]
         break  # the closest decision speaks; the rest are in the trace
     return out
@@ -1455,7 +1497,7 @@ def _tool_campaign(case: Case, trace: Trace) -> list[Finding]:
     ctx = world.context(case.case_id, trace=trace) or {}
     camp = ctx.get("campaign")
     if not camp:
-        return [Finding(_fid(), "campaign", L(case, "It is not linked to a known scam wave yet; fraud analysts can now see it", "Il n'est lié à aucune vague d'arnaques connue pour l'instant ; les analystes peuvent maintenant le voir"), "context", "weak")]
+        return [Finding(_fid(), "campaign", L(case, "It is not linked to a known scam wave yet; the CheckAm team can now see it", "Il n'est lié à aucune vague d'arnaques connue pour l'instant ; l'équipe CheckAm peut maintenant le voir"), "context", "weak")]
     case.campaign = camp
     others = [m for m in camp["members"] if not m.endswith(case.case_id)]
     why = sorted({l["why"] for l in camp["links"]})[:4]
@@ -1762,8 +1804,8 @@ class AnalystClearance:
             return False
         case = self.case
         fd.weight = "strong"
-        fd.claim = L(case, "A fraud analyst reviewed this same message and found it genuine",
-                     "Un analyste anti-fraude a examiné ce même message et l'a jugé authentique")
+        fd.claim = L(case, "The CheckAm team reviewed this same message and found it genuine",
+                     "L'équipe CheckAm a examiné ce même message et l'a jugé authentique")
         for other in case.findings:
             if other is not fd and other.status == "accepted" and other.direction == "scam":
                 other.direction, other.weight, other.critic_note = "context", "weak", "overruled: an analyst cleared this same message"
@@ -1868,11 +1910,28 @@ def arbitrate(case: Case, trace: Trace) -> None:
                         f"L'adresse est sur {own}, qui porte le nom de l'organisme. Nous n'avons pas pu confirmer depuis quand ce site existe"),
                         "context", "weak", [{"table": "message", "id": "email", "detail": own}], status="accepted"))
     # any other claim the person cannot see behind, from a sender anyone can type: never cleared on wording alone
-    said = [] if warns else [c for c in claims.found(case.facts["text"]) if c not in ("money_received", "opportunity")]
+    said = [] if warns else [c for c in claims.found(case.facts["text"]) if c not in ("money_received", "opportunity", "withdrawal_prompt")]
+    prompt = not warns and "withdrawal_prompt" in claims.found(case.facts["text"])
+    if prompt and not any(f.tool == "approval" for f in case.findings):
+        # the operator writes it, and a fraudster can set it off: only the reader knows who started the withdrawal
+        case.facts["approval"] = True
+        case.findings.append(Finding(_fid(), "approval", L(case, claims.check("withdrawal_prompt", "en"), claims.check("withdrawal_prompt", "fr")),
+                                     "context", "weak", [{"table": "message", "id": "claim", "detail": "withdrawal_prompt"}], status="accepted"))
+    if case.facts.get("missed_call") and not any(f.tool == "missed_call" for f in case.findings):
+        case.findings.append(Finding(_fid(), "missed_call", L(case,
+            "It reads like the network's notice of a missed call: the number in it is the person who called. You do not need its link. Call back only if you know the number, and never give a code or money to someone you call back",
+            "Il se lit comme l'avis d'appel manqué du réseau : le numéro indiqué est celui de la personne qui a appelé. Vous n'avez pas besoin de son lien. Ne rappelez que si vous connaissez le numéro, et ne donnez jamais de code ni d'argent à une personne que vous rappelez"),
+            "context", "weak", [{"table": "message", "id": "notice", "detail": "missed call"}], status="accepted"))
+    # anyone can rent a name to send SMS. A name we do not know that says a parcel waits for a payment, and gives a link that is
+    # not a known site, is the parcel scam whatever the name
+    away = [h for h in case.facts["links"] if (h in SHORTENERS or h not in case.facts.get("established", [])) and h not in case.facts.get("leads_home", [])]
+    owed = "parcel_held" in said and case.facts.get("sender_kind") == "registered" and bool(away)
+    # an unknown name is ordinary (a school, a clinic); an unknown name that hides where its link goes is not called safe
+    stranger = any(h in SHORTENERS for h in away) and case.facts.get("sender_kind") == "registered" and not _known_name(case, trace)
     # a notice that asks for nothing and only points to sites that have existed for years has nothing to rob anyone with.
     # It is not cleared either: the check at the source stays on the card
     harmless_notice = said == ["official_document"] and known_page(case.facts) and not harm_path(case.facts)
-    if said and not trusted and not any(f.tool == "claim" for f in case.findings):
+    if said and (not trusted or owed) and not any(f.tool == "claim" for f in case.findings):
         case.findings.append(Finding(_fid(), "claim", L(case,
             f"It makes a claim you cannot see behind, the kind scams are built on. Check it yourself: {claims.check(said[0], 'en')}",
             f"Il affirme quelque chose que vous ne pouvez pas vérifier dans le message, ce sur quoi les arnaques reposent. Vérifiez vous-même : {claims.check(said[0], 'fr')}"),
@@ -1892,6 +1951,8 @@ def arbitrate(case: Case, trace: Trace) -> None:
             twin.critic_note = f"overruled: it copies a real message but {flags[0]}"
             trace.log("Critic", "arbitrate", input=twin.claim, output=twin.critic_note, status="rejected", target="Reporter")
         return
+    if prompt or owed:
+        return  # its wording is real or copied from real ones, so neither a match nor an official route can clear it
     strong_twin = tw and tw["similarity"] >= 0.8
     # a message that is a near copy of a reported scam AND of a real operator message is the format scammers
     # copy on purpose (a transfer receipt, a promo): the real match wins, as it always did. Without a real match,
@@ -1903,7 +1964,7 @@ def arbitrate(case: Case, trace: Trace) -> None:
     # from a sender name a personal phone cannot use, asking for nothing that can cost money: no harm path
     f_ = case.facts
     known = f_.get("sender_kind") == "contact" or f_.get("relation") == "known"
-    harmless = ((f_.get("sender_kind") in ("official", "registered") or known)
+    harmless = ((f_.get("sender_kind") in ("official", "registered") or known) and not stranger
                 and not risky_asks(f_)
                 and not private_contact(f_) and not f_.get("scam_story")
                 and not ("click_link" in f_["asks"] and f_["links"])
@@ -1937,8 +1998,8 @@ def arbitrate(case: Case, trace: Trace) -> None:
                                            "Il vient de quelqu'un que vous connaissez et ne demande ni code, ni pièce d'identité, ni rien à envoyer à un inconnu. S'il vous demande un code ou votre pièce d'identité, arrêtez : son téléphone a peut-être été pris"),
                                          "genuine", "strong", [{"table": "message", "id": "sender", "detail": case.facts.get("sender") or "known"}], status="accepted"))
         elif case.facts.get("sender_kind") in ("official", "registered"):
-            case.findings.append(Finding(_fid(), "no_harm_path", L(case, f"You say it came from {case.facts.get('sender')}, a name an ordinary phone cannot use, and it asks for no money, no code, no call and no outside link",
-                                           f"Vous dites qu'il vient de {case.facts.get('sender')}, un nom qu'un téléphone ordinaire ne peut pas utiliser, et il ne demande ni argent, ni code, ni appel, ni lien extérieur"),
+            case.findings.append(Finding(_fid(), "no_harm_path", L(case, f"You say it came from {case.facts.get('sender')}, a name an ordinary phone cannot use, and it asks for no money, no code " + ("and no call" if f_["links"] else "and no call, and gives no outside link"),
+                                           f"Vous dites qu'il vient de {case.facts.get('sender')}, un nom qu'un téléphone ordinaire ne peut pas utiliser, et il ne demande ni argent, ni code, ni appel" + ("" if f_["links"] else ", ni lien extérieur")),
                                          "genuine", "medium", [{"table": "message", "id": "sender", "detail": case.facts.get("sender")}], status="accepted"))
         else:
             # nothing to act on at all: that alone settles that it cannot cost money
@@ -2277,6 +2338,10 @@ PRICED_WHY = ("It names an amount but gives no number to pay, no link and asks f
 CREDIT_HEADLINE = {"en": "It reads like a real receipt. Only your own balance proves the money came.",
                    "fr": "Il ressemble à un vrai reçu. Seul votre solde prouve que l'argent est arrivé."}
 UNDATED_HEADLINE = {"en": "We cannot confirm this payment. Look at your own balance first.", "fr": "Nous ne pouvons pas confirmer ce paiement. Regardez d'abord votre solde."}
+APPROVAL_HEADLINE = {"en": "Did you start this withdrawal? If not, do not enter your code.", "fr": "Avez-vous lancé ce retrait ? Sinon, n'entrez pas votre code."}
+MISSED_HEADLINE = {"en": "This reads like a missed call notice. You do not need its link.", "fr": "Cela ressemble à un avis d'appel manqué. Vous n'avez pas besoin de son lien."}
+LINKED_HEADLINE = {"en": "We see no sign of a scam here. Open the link only if you expected this message.",
+                   "fr": "Nous ne voyons aucun signe d'arnaque ici. N'ouvrez le lien que si vous attendiez ce message."}
 SAYS_PROVEN = re.compile(r"(?i)\b(verified|confirmed|proven|certified|v[ée]rifi[ée]e?s?|confirm[ée]e?s?|prouv[ée]e?s?|certifi[ée]e?s?)\b")
 SAYS_NO_MONEY = re.compile(r"(?i)\b(?:no money|not? (?:ask\w*|request\w*)[^.]{0,20}(?:money|pay)|(?:asks?|asking) (?:you )?for nothing|nothing (?:is )?asked|sans demander d'argent|ne (?:vous )?demande (?:ni|pas d'|aucun) ?argent|ne vous demande rien)\b")
 ANNOUNCEMENT_HEADLINE = {
@@ -2314,8 +2379,8 @@ PHONE_CODE = re.compile(r"\[PHONE:(\w+?)-\w+\]")  # our code for a number means 
 def report(case: Case, verdict: str, confidence: float, trace: Trace) -> dict:
     lang = case.language if case.language in TEXT["scam"] else "en"
     # when the answer turns on who sent it, the way to tell comes first: it is the one thing the reader can act on
-    acc = [f for f in case.findings if f.status == "accepted" and (f.direction in ("scam", "genuine") or f.tool == "sender_decides")]
-    acc.sort(key=lambda f: (f.tool != "sender_decides", -WEIGHT[f.weight]))
+    acc = [f for f in case.findings if f.status == "accepted" and (f.direction in ("scam", "genuine") or f.tool in ("sender_decides", "approval", "missed_call"))]
+    acc.sort(key=lambda f: (f.tool not in ("sender_decides", "approval", "missed_call"), -WEIGHT[f.weight]))
     # "it comes from a name a phone cannot fake" already says what the sender check says: one reason, not two
     if any(f.tool == "no_harm_path" for f in acc):
         acc = [f for f in acc if not (f.tool == "sender" and f.direction == "genuine")]
@@ -2458,6 +2523,12 @@ def report(case: Case, verdict: str, confidence: float, trace: Trace) -> dict:
     elif verdict == "cant_tell" and case.facts.get("relayed"):
         headline = ANNOUNCEMENT_HEADLINE["cant_tell"][lang]
         explain = next((f.claim.rstrip(".") + "." for f in case.findings if f.tool == "opportunity" and f.status == "accepted"), explain)
+    elif verdict == "cant_tell" and case.facts.get("approval"):
+        headline, explain = APPROVAL_HEADLINE[lang], why[0]["text"].rstrip(".") + "."
+    elif verdict == "cant_tell" and case.facts.get("missed_call"):
+        headline, explain = MISSED_HEADLINE[lang], why[0]["text"].rstrip(".") + "."
+    elif verdict == "looks_genuine" and headline == TEXT["looks_genuine"][lang] and case.facts["links"]:
+        headline = LINKED_HEADLINE[lang]  # what is behind a link can cost money, so "nothing can" would be false
     elif verdict == "cant_tell" and undated_credit(case.facts):
         headline, explain = UNDATED_HEADLINE[lang], why[0]["text"].rstrip(".") + "."
     elif verdict == "looks_genuine" and credit_notice(case.facts):

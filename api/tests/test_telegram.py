@@ -148,7 +148,7 @@ def test_every_button_press_answers_on_screen_even_when_the_check_is_gone(monkey
     assert any(m == "answerCallbackQuery" for m, _ in calls) and any(m == "editMessageReplyMarkup" for m, _ in calls)
     telegram.handle({"callback_query": {**cq, "id": "q2", "data": "f:wrong:C-00000000"}})
     alert = [kw for m, kw in calls if m == "answerCallbackQuery" and kw.get("show_alert")]
-    assert alert and "analyst" in alert[-1]["text"]
+    assert alert and "CheckAm team" in alert[-1]["text"]
 
 
 def test_a_failure_inside_the_bot_is_logged_and_never_raised(monkeypatch, capsys):

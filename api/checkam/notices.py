@@ -34,6 +34,15 @@ _ACTION = {
 }
 _ACTIONS = {k: re.compile("(?i)" + v) for k, v in _ACTION.items()}
 
+# "Appel manqué : le numéro 6... a essayé de vous joindre": the network reports a call, nobody asks for anything
+_MISSED_CALL = re.compile(r"(?i)\b(?:appel manqu[ée]|missed call)\b[^\n]{0,80}\b(?:num[ée]ro|number|from|de|du)\b"
+                          r"|\b(?:num[ée]ro|number)\b[^\n]{0,40}\b(?:a essay[ée] de vous (?:joindre|appeler)|vous a appel[ée]|tried to (?:call|reach) you|called you)\b")
+
+
+def missed_call(text: str) -> bool:
+    return bool(_MISSED_CALL.search(text or "")) and not grants_something(text)
+
+
 _AMOUNT = re.compile(r"(?i)(\d[\d .,]*)\s*(?:fcfa|f\s?cfa|xaf|francs?|frs?\b|\bf\b)")
 _BALANCE = re.compile(r"(?i)\b(?:new balance|nouveau solde|solde(?: actuel| disponible| apr[èe]s)?|balance)\s*:?\s*(\d[\d .,]*)")
 _REFERENCE = re.compile(r"(?i)\b(?:transaction|trans\.?|txn|ref(?:erence)?|r[ée]f[ée]rence|id|n°|num[ée]ro)\s*(?:number|no\.?|id|de transaction)?\s*[:#]?\s*([A-Z0-9][A-Z0-9._/-]{5,})")

@@ -94,8 +94,8 @@ function Login({ onIn }: { onIn: (s: Session) => void }) {
       </aside>
       {step === "password" && (
         <form className="gate-form" onSubmit={password}>
-          <h2>Analyst sign-in</h2>
-          <p className="muted small">Accounts are created by an administrator for verified fraud, CERT and fact-checking teams.</p>
+          <h2>Sign in to the workspace</h2>
+          <p className="muted small">Accounts are created by an administrator for verified operators, banks, authorities and fraud teams.</p>
           <label className="field"><span>Work email</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required /></label>
           <label className="field"><span>Password</span><input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" required /></label>
           <button className="primary" disabled={busy}>{busy ? "Signing in" : "Sign in"}</button>
@@ -706,7 +706,7 @@ function ReportsView({ token, guard, say }: { token: string; guard: G; say: (m: 
   };
   const reopen = (id: string) => guard(api.reportPdf(token, id)).then((blob) => saveBlob(blob, `CheckAm-${id}.pdf`)).catch((e) => say(e.message || "Could not download the report."));
   const needsCode = kind !== "period";
-  const KIND: Record<string, string> = { period: "Fraud summary", case_file: "Case file", check: "Record of one check" };
+  const KIND: Record<string, string> = { period: "Fraud summary", case_file: "Case file", check: "Record of one check", weekly: "Weekly report" };
   return (
     <>
       <header className="pane-head"><h1>Reports</h1><p className="muted">A signed PDF for an audit, a legal file or an authority. Each report names the person who made it and the organisation, gets a number, and can be confirmed as genuine by anyone.</p></header>

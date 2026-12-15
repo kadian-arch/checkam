@@ -101,8 +101,32 @@ CLAIMS = {
         "N'envoyez pas d'argent à quelqu'un que vous n'avez jamais rencontré en personne, quelle que soit l'histoire",
         "Have you ever met this person face to face?",
         "Avez-vous déjà rencontré cette personne en vrai ?"),
+    "withdrawal_prompt": (
+        r"\bvous (?:allez|[êe]tes sur le point de|vous appr[êe]tez [àa])\W+(?:faire|effectuer)\W+(?:un |le )?(?:retrait|paiement)\b"
+        r"|\byou are (?:about|going) to (?:withdraw|make a (?:withdrawal|payment)|pay)\b",
+        "The operator sends this text when a withdrawal or payment is started on your account, and a fraudster can start one from outside. If you are not with an agent doing it right now, do not enter your secret code: entering it pays the money out. Ignore whoever calls you about it",
+        "L'opérateur envoie ce texte quand un retrait ou un paiement est lancé sur votre compte, et un fraudeur peut en lancer un à distance. Si vous n'êtes pas en train de le faire avec un agent, n'entrez pas votre code secret : l'entrer fait sortir l'argent. Ne suivez pas la personne qui vous appelle à ce sujet",
+        "Did you start this withdrawal or payment yourself, just now?",
+        "Avez-vous lancé vous-même ce retrait ou ce paiement, à l'instant ?"),
+    "payment_threat": (
+        r"\b(?:argent|money|rembours\w*|repay|pay(?:er|ez|e|ment)?|dette|debt|loan|pr[êe]t\w*)\b[\s\S]{0,200}"
+        r"(?:ce qui (?:va|vas|peut) (?:t'|vous |te )?\s*arriver|(?:tu vas|vous allez) (?:le )?regretter|you (?:will|go|gon) regret|what (?:will|go|is going to) happen to you|"
+        r"(?:publier|envoyer|diffuser) (?:tes|vos|ta|votre) (?:photos?|images?|vid[ée]os?|nudes?)|(?:post|send|share|publish) your (?:photos?|pictures?|videos?|nudes?)|"
+        r"(?:appeler|contacter|[ée]crire [àa]) tous (?:tes|vos) contacts|(?:call|message|text) all your contacts)",
+        "Nobody has the right to threaten you for money, even for a real debt. Do not pay under a threat. Keep the messages and the number, block it, and report it to the police or gendarmerie",
+        "Personne n'a le droit de vous menacer pour de l'argent, même pour une vraie dette. Ne payez pas sous la menace. Gardez les messages et le numéro, bloquez-le et signalez-le à la police ou à la gendarmerie",
+        "Do you know this person, and did you borrow this money?",
+        "Connaissez-vous cette personne, et avez-vous emprunté cet argent ?"),
+    "insider_place": (
+        r"\b(?:charg[ée]|responsable|chef|pr[ée]sident|membre|in charge|head|member)\b[^.\n]{0,40}\bconcours\b[^.\n]{0,60}\b(?:cherche|demande|besoin|veut|needs?|wants?|asked?|looking)\b[^.\n]{0,40}"
+        r"\b(?:personnes?|candidats?|places?|noms?|people|persons?|candidates?|names?)\b"
+        r"|\b(?:place|places|slots?)\b[^.\n]{0,40}\bconcours\b[^.\n]{0,60}\b(?:r[ée]serv\w*|garanti\w*|guarantee\w*|en vente|for sale)\b",
+        "Nobody can give you a place in a concours. The announcement, the conditions and the results are published officially by the ministry or the school. Whoever offers a contact will ask for money next, and the profile writing to you may be a copy of someone you know: call that person on their usual number",
+        "Personne ne peut vous donner une place à un concours. L'arrêté, les conditions et les résultats sont publiés officiellement par le ministère ou l'école. Celui qui propose un contact demandera ensuite de l'argent, et le profil qui vous écrit peut être la copie de quelqu'un que vous connaissez : appelez cette personne sur son numéro habituel",
+        "Do you know the person writing, and have you spoken to them on their usual number?",
+        "Connaissez-vous la personne qui écrit, et lui avez-vous parlé sur son numéro habituel ?"),
     "parcel_held": (
-        r"\b(colis|parcel|package|paquet|livraison|delivery)\b[^.\n]{0,100}\b(bloqu|held|retenu|douane|customs|frais|fee|payer|pay)",
+        r"\b(colis|parcel|package|paquet|livraison|delivery)\b[^.\n]{0,100}\b(bloqu|held|retenu|douane|customs|frais|fee|payer|paiement|payment|pay)",
         "Track the parcel on the carrier's official site with the number from your own order. Pay only on delivery, after you see the item",
         "Suivez le colis sur le site officiel du transporteur avec le numéro de votre propre commande. Payez seulement à la livraison, après avoir vu l'article",
         "Did you order something that is on its way?",
@@ -141,11 +165,14 @@ _COMPILED = {k: re.compile("(?i)" + v[0]) for k, v in CLAIMS.items()}
 _DENIED = re.compile(r"(?i)\b(do not|don'?t|never|not|jamais|ne|pas)\b|\bn['’]")
 
 
+_BLUNT = {"payment_threat"}  # "tu ne vas pas croire ce qui va t'arriver": a "not" inside a threat does not take it back
+
+
 def found(text: str) -> list[str]:
     """Every claim the message makes, in the order of the table."""
     text = text or ""
     return [k for k, rx in _COMPILED.items()
-            if any(not _DENIED.search(text[max(0, m.start() - 25):m.end()]) for m in rx.finditer(text))]
+            if any(k in _BLUNT or not _DENIED.search(text[max(0, m.start() - 25):m.end()]) for m in rx.finditer(text))]
 
 
 def check(name: str, lang: str) -> str:

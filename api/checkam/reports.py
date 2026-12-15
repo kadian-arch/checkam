@@ -9,7 +9,8 @@ report has the same look. The last page tells the reader how to confirm that the
 content, a signature made with the service key, and an address where anyone can check both. Each issued report is recorded (who
 asked, when, for whom, the hash) so that confirmation does not depend on holding the file.
 
-Three kinds exist: a case file for one number or link, the record of a single check, and a summary for a period."""
+Four kinds exist: a case file for one number or link, the record of a single check, a summary for a period, and the weekly report that
+each partner organisation gets without asking (weekly.py)."""
 from __future__ import annotations
 
 import hashlib
@@ -30,7 +31,7 @@ from reportlab.pdfgen import canvas as pdfcanvas
 from reportlab.platypus import BaseDocTemplate, Flowable, Frame, KeepTogether, PageBreak, PageTemplate, Paragraph, Spacer, Table, TableStyle
 from reportlab.platypus.doctemplate import NextPageTemplate
 
-from . import access, config, store
+from . import access, advice, config, store
 
 INK = colors.HexColor("#0f1620")
 AMBER = colors.HexColor("#c77d00")
@@ -307,6 +308,12 @@ def issue(report: ReportBuilder, email: str, name: str = "", org: str = "", role
 
 
 # ---- the three kinds of report, built from stored records -------------------------------------------------------------------------------
+def scheme_name(key: str) -> str:
+    """The kind of scheme in the same words the person who checked saw."""
+    label = advice.label(key, "en") if key in advice.SCHEMES else plain(key)
+    return label[:1].upper() + label[1:]
+
+
 def _answers(by: dict) -> dict:
     return {"scam": by.get("scam", 0), "suspicious": by.get("suspicious", 0), "genuine": by.get("looks_genuine", 0) + by.get("genuine", 0), "unsure": by.get("cant_tell", 0)}
 
@@ -357,14 +364,14 @@ def check_report(check_id: str) -> ReportBuilder | None:
 
 
 def period(days: int, operator: str = "") -> ReportBuilder:
-    a = store.analytics(days=days, operator=operator)
+    a = store.analytics(days=days, operator=operator, since=store.day_before(days - 1))  # today is the last of the days
     ans = _answers(a["by_verdict"])
     flagged = ans["scam"] + ans["suspicious"]
     name = access.OPERATOR_NAMES.get(operator, operator.upper()) if operator else "All operators"
     rep = ReportBuilder("period", f"{name} fraud summary" if operator else "National fraud summary", f"The last {days} days. Scope: {name}",
                         f"{name} fraud team" if operator else "Authority and desk briefing")
     pct = round(100 * flagged / a["total"]) if a["total"] else 0
-    top_scheme = plain(a["top_types"][0]["key"]) if a["top_types"] else ""
+    top_scheme = scheme_name(a["top_schemes"][0]["key"]) if a["top_schemes"] else ""
     rep.heading("In short")
     if not a["total"]:
         rep.lead(f"No one asked CheckAm about a message that concerns {name if operator else 'any operator'} in the last {days} days.")
@@ -384,7 +391,7 @@ def period(days: int, operator: str = "") -> ReportBuilder:
     rep.heading("Scams and risky messages, day by day")
     rep.bars(sorted(days_tbl.items())[-14:], "red")
     rep.heading("Kinds of scheme seen")
-    rep.table(["Kind of scheme", "Messages"], [[plain(x["key"]), x["n"]] for x in a["top_types"]], [0.75, 0.25])
+    rep.table(["Kind of scheme", "Messages"], [[scheme_name(x["key"]), x["n"]] for x in a["top_schemes"]], [0.75, 0.25])
     rep.heading("Numbers reported most often")
     rep.text("Phone numbers are never printed. Each is shown as a CheckAm code that always stands for the same number.")
     rep.table(["Code for the number", "Times reported"], [[x["key"], x["n"]] for x in a["top_numbers"]], [0.75, 0.25])
@@ -392,4 +399,52 @@ def period(days: int, operator: str = "") -> ReportBuilder:
         rep.heading("Operator by operator")
         rep.table(["Operator", "Messages checked", "Scams or risky"], [[access.OPERATOR_NAMES.get(k, k), v["checks"], v["flagged"]] for k, v in a["by_operator"].items()], [0.5, 0.25, 0.25])
     rep.note("These figures come from messages that people chose to check. They show what is reaching people who check. They are not the full size of fraud in Cameroon.")
+    return rep
+
+
+def _change(now_n: int, before_n: int) -> str:
+    if not before_n:
+        return "none the week before" if now_n else "the same as the week before"
+    if now_n == before_n:
+        return f"the same as the week before ({before_n:,})"
+    return f"{'up' if now_n > before_n else 'down'} from {before_n:,} the week before"
+
+
+def weekly(org: str, operator: str = "", monday: str = "") -> ReportBuilder:
+    """The week that ended on the Sunday before this Monday, for one organisation: what changed, what is new, what to act on and what to
+    tell the public. It is built from stored records only and needs nobody to write it."""
+    monday = monday or store.now()[:10]
+    start, earlier, month = store.day_before(7, monday), store.day_before(14, monday), store.day_before(35, monday)
+    a = store.analytics(operator=operator, since=start, until=monday)
+    b = store.analytics(operator=operator, since=earlier, until=start)
+    old = store.analytics(operator=operator, since=month, until=start)
+    name = access.OPERATOR_NAMES.get(operator, operator.upper()) if operator else "Cameroon, all operators"
+    flagged, flagged_b = (sum(x["by_verdict"].get(v, 0) for v in ("scam", "suspicious")) for x in (a, b))
+    last_day = store.day_before(1, monday)
+    rep = ReportBuilder("weekly", f"Weekly fraud report for {org}", f"{start} to {last_day}. Scope: {name}", org)
+    rep.heading("This week")
+    if not a["total"]:
+        rep.lead(f"Nobody asked CheckAm about a message {'that concerns ' + name if operator else ''} from {start} to {last_day}. The week before there were {b['total']:,}.".replace("  ", " "))
+    else:
+        rep.lead(f"People asked CheckAm about {a['total']:,} message{'s' if a['total'] != 1 else ''}, {_change(a['total'], b['total'])}. "
+                 f"{flagged:,} {'were scams or looked' if flagged != 1 else 'was a scam or looked'} risky, {_change(flagged, flagged_b)}.")
+    rep.tiles([("Messages checked", f"{a['total']:,}"), ("Scams or risky", f"{flagged:,}"), ("Amount scammers asked for", fcfa(a["kept_fcfa"]))])
+    rep.heading("Kinds of scheme")
+    before = {x["key"] for x in old["top_schemes"]}
+    rep.table(["Kind of scheme", "Messages", "Seen in the four weeks before"], [[scheme_name(x["key"]), x["n"], "yes" if x["key"] in before else "no, it is new"] for x in a["top_schemes"]], [0.5, 0.2, 0.3])
+    rep.heading("Numbers and links to look at")
+    rep.text("Each phone number is shown as a CheckAm code. Sign in and open the code to see every message it appears in, or type a real number in the workspace to find its code.")
+    held = {x["key"] for x in old["top_numbers"]} | {x["key"] for x in old["top_links"]}
+    rep.table(["Kind", "Code or link", "Times this week", "Seen before"],
+              [["Phone number", x["key"], x["n"], "yes" if x["key"] in held else "no"] for x in a["top_numbers"]] + [["Link", x["key"], x["n"], "yes" if x["key"] in held else "no"] for x in a["top_links"]],
+              [0.2, 0.4, 0.2, 0.2])
+    rep.heading("Messages people received")
+    rep.table(["Date", "Answer given", "Message (personal details hidden)"], [[r["created"][:10], ANSWER.get(r["verdict"], r["verdict"]), r["masked_text"][:300]] for r in a["flagged"][:5]], [0.14, 0.17, 0.69])
+    kind = next((x["key"] for x in a["top_schemes"] if x["key"] in advice.SCHEMES), None)
+    if kind:
+        rep.heading("A warning you can share with the public")
+        for lang, start_with in (("en", "Beware of {}."), ("fr", "Attention : {}.")):
+            do, dont = advice.steps("scam", kind, {"text": "", "asks": [], "brands": [], "links": [], "numbers": []}, lang, "", None)
+            rep.text(" ".join([start_with.format(advice.label(kind, lang))] + [s.rstrip(".") + "." for s in do[:2] + dont[:1]]))
+    rep.note("CheckAm makes this report by itself every Monday from the messages people chose to check. It shows what reaches the people who check, not the full size of fraud in Cameroon.")
     return rep

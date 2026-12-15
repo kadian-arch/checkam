@@ -19,7 +19,7 @@ from .trace import public_line
 from .access import Account, Perm, EXTERNAL, ROLES, valid_role
 from . import access, agents, reports, config, dossier, ledger, privacy, retention, security, seed, store, telegram, totp
 from . import notifier, storage, crowd, reputation, forensics, notedraft, samestory
-from . import backup, merchant, testers, whatsapp
+from . import backup, merchant, testers, weekly, whatsapp
 from .adapters import memory, nvidia, pictures, scout, speech, world
 from .adapters.data import data
 
@@ -74,6 +74,10 @@ def _startup():
             except Exception:
                 pass  # tidying never takes the service down
             backup.daily()
+            try:
+                weekly.run(tell=_tell)
+            except Exception:
+                pass
             try:
                 backfill_titles()
             except Exception:
