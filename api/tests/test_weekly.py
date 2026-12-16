@@ -56,7 +56,8 @@ def test_every_organisation_gets_one_report_a_week_and_nobody_gets_two(monkeypat
     made = weekly.run(tell=lambda audience, text, link="": said.append((audience, text)), now=NOW)
     mine = [r for r in store.reports_list("Weekly Police") if r["kind"] == "weekly"]
     assert len(mine) == 1 and mine[0]["id"] in made and mine[0]["has_copy"] and mine[0]["issued_name"] == weekly.BY
-    assert any("Weekly Police" in t for _, t in said)
+    assert ("org:weekly police" in [a for a, _ in said]) and any("Weekly Police" in t and "week of 03 March 2031" in t for _, t in said)
+    assert "desk" not in [a for a, _ in said]  # another organisation never hears about this one's report
     assert weekly.run(tell=lambda *a: None, now=NOW) == []
     assert weekly.due("Weekly Police", "2031-03-17")
 

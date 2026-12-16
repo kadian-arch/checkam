@@ -46,7 +46,10 @@ def run(tell=store.notify, now: datetime | None = None) -> list[str]:
                 continue
             rid, _ = reports.issue(reports.weekly(acc.org, acc.operator, monday), acc.email, BY, acc.org, acc.role, acc.operator or "all")
             made.append(rid)
-            tell("operator:" + acc.operator if acc.operator else "desk", f"The weekly fraud report for {acc.org} is ready under Reports ({rid}).")
+            week = datetime.fromisoformat(monday).date() - timedelta(days=7)
+            tell("org:" + acc.org.lower(), f"Your weekly fraud report for {acc.org}, week of {week.strftime('%d %B %Y')}, is ready under Reports ({rid}).")
         except Exception as e:  # one organisation's report must not stop the others
             log.warning("weekly report for %s failed: %s", acc.org, type(e).__name__)
+    if made:
+        tell("admin", f"{len(made)} weekly report(s) made for partner organisations this Monday.")
     return made

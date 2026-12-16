@@ -75,3 +75,13 @@ def test_telegram_alert_opt_in_keeps_only_the_chat_and_language_and_can_be_undon
     assert not any(s["chat_id"] == 4242 for s in store.tg_subs())
     telegram._command(4242, "fr", "/stopalerts")
     assert "pas sur la liste" in sent[-1][1]
+
+
+def test_an_organisation_hears_its_own_news_and_nobody_else_does():
+    store.add_analyst("p1@org.example", "a long enough passphrase", "P1", "DGSN Buea", role="regulator")
+    store.add_analyst("p2@org.example", "a long enough passphrase", "P2", "dgsn buea ", role="regulator")
+    store.add_analyst("g1@org.example", "a long enough passphrase", "G1", "Gendarmerie SW", role="regulator")
+    store.add_analyst("d1@org.example", "a long enough passphrase", "D1", "DGSN Buea", role="analyst")  # the desk is not the partner
+    got = notifier.recipients("org:dgsn buea")
+    assert "p1@org.example" in got and "p2@org.example" in got
+    assert "g1@org.example" not in got and "d1@org.example" not in got

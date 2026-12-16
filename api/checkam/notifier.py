@@ -29,7 +29,8 @@ SUBJECT_PREFIX = "CheckAm"
 
 
 def recipients(audience: str) -> list[str]:
-    """Emails of the accounts that hear about this audience: the desk side for "desk", one operator's team for "operator:<key>"."""
+    """Emails of the accounts that hear about this audience: the desk side for "desk", one operator's team for "operator:<key>",
+    the accounts of one partner organisation for "org:<name>" (the name as typed when the account was opened, case ignored)."""
     out = []
     for a in store.list_analysts():
         acc = access.Account(a["email"], a["role"], a["org"])
@@ -39,23 +40,25 @@ def recipients(audience: str) -> list[str]:
             out.append(acc.email)
         elif audience.startswith("operator:") and acc.operator == audience.split(":", 1)[1]:
             out.append(acc.email)
+        elif audience.startswith("org:") and acc.role in access.EXTERNAL and (acc.org or "").strip().lower() == audience.split(":", 1)[1]:
+            out.append(acc.email)
     return out
 
 
 def render(text: str, link: str = "") -> tuple[str, str]:
     """The same message as plain text and as a branded HTML page, so a mail client that cannot show HTML still reads it."""
     url = f"{SITE}/analyst" + (f"?alert={link}" if link else "")
-    plain = f"CheckAm\n\n{text}\n\nSign in to read it: {url}\n\nYou receive this because your CheckAm desk account is on this list. CheckAm never sends a link that asks for your password."
+    plain = f"CheckAm\n\n{text}\n\nSign in to read it: {url}\n\nYou receive this because you hold a CheckAm workspace account. CheckAm never sends a link that asks for your password."
     safe = html.escape(text)
     page = f"""<!doctype html><html><body style="margin:0;background:#f5f3ee;font-family:Segoe UI,Arial,sans-serif;color:#0f1620">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border:1px solid #e0dbd0;border-radius:10px">
 <tr><td style="background:#0f1620;padding:18px 24px;border-radius:10px 10px 0 0"><span style="color:#f5a524;font-size:20px;font-weight:700;letter-spacing:.3px">CheckAm</span>
 <span style="color:#8693a6;font-size:13px;margin-left:10px">Check before you send</span></td></tr>
-<tr><td style="padding:24px"><p style="margin:0 0 6px;color:#586373;font-size:12px;text-transform:uppercase;letter-spacing:.8px">Desk notification</p>
+<tr><td style="padding:24px"><p style="margin:0 0 6px;color:#586373;font-size:12px;text-transform:uppercase;letter-spacing:.8px">Workspace notification</p>
 <p style="margin:0 0 20px;font-size:17px;line-height:1.5">{safe}</p>
 <a href="{html.escape(url)}" style="display:inline-block;background:#f5a524;color:#1d1203;text-decoration:none;font-weight:600;padding:11px 20px;border-radius:7px">Open in CheckAm</a></td></tr>
-<tr><td style="padding:14px 24px 20px;border-top:1px solid #e0dbd0;color:#586373;font-size:12px;line-height:1.5">You receive this because your CheckAm desk account is on this list. CheckAm never sends a link that asks for your password: if in doubt, go to {html.escape(SITE)} yourself and sign in there.</td></tr>
+<tr><td style="padding:14px 24px 20px;border-top:1px solid #e0dbd0;color:#586373;font-size:12px;line-height:1.5">You receive this because you hold a CheckAm workspace account. CheckAm never sends a link that asks for your password: if in doubt, go to {html.escape(SITE)} yourself and sign in there.</td></tr>
 </table></td></tr></table></body></html>"""
     return plain, page
 
