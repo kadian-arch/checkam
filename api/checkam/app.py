@@ -474,10 +474,11 @@ def public_stats():
             "alerts": len(store.alerts(500)), "evidence": _evidence_count(), "radar": store.radar(), "retention": _retention_words()}
 
 
-def _tell(audience: str, text: str, link: str = "") -> None:
-    """The bell inside the desk, and an email to the same people when a mail channel is set up."""
-    store.notify(audience, text, link)
-    notifier.dispatch(audience, text, link)
+def _tell(audience: str, text: str, link: str = "", fr: str = "", mail: str = "", mail_fr: str = "") -> None:
+    """The bell inside the desk, and an email to the same people when a mail channel is set up. mail replaces the text in the email when the
+    bell quotes something a person wrote, which an email never carries."""
+    store.notify(audience, text, link, fr)
+    notifier.dispatch(audience, mail or text, link, fr=mail_fr or fr)
 
 
 def _audiences(acc: Account) -> list[str]:
@@ -497,6 +498,60 @@ def notifications(acc: Account = Depends(account)):
 @app.post("/analyst/notifications/read")
 def notifications_read(acc: Account = Depends(account)):
     store.notifications_read(acc.email, _audiences(acc))
+    return {"ok": True}
+
+
+class MailLang(BaseModel):
+    lang: str = Field("en", pattern=r"^(en|fr)$")
+
+
+class MailCode(BaseModel):
+    code: str = Field(pattern=r"^\s*\d{6}\s*$")
+
+
+def own_mailbox(acc: Account = Depends(account)) -> Account:
+    """The judge account is shared with the public, so it never switches mail on."""
+    if acc.role not in ("admin", "analyst", *EXTERNAL):
+        raise HTTPException(403, "Your account does not have this permission")
+    return acc
+
+
+@app.get("/analyst/mail")
+def mail_status(acc: Account = Depends(own_mailbox)):
+    return {"available": notifier.can_mail(), "email": acc.email, **store.mail_pref(acc.email)}
+
+
+@app.post("/analyst/mail/code")
+def mail_code(body: MailLang, acc: Account = Depends(own_mailbox)):
+    """Send a code to the account's own address. Mail starts only when the code comes back."""
+    if not notifier.can_mail():
+        raise HTTPException(503, "Email is not set up on this service")
+    ok, wait = security.allowed("mail:" + acc.email, "feedback")
+    if not ok:
+        raise HTTPException(429, f"Too many tries. Try again in {wait} s.")
+    if not notifier.send_code(acc.email, store.mail_code_issue(acc.email, body.lang), body.lang):
+        raise HTTPException(502, "The email could not be sent. Try again later.")
+    return {"ok": True}
+
+
+@app.post("/analyst/mail/confirm")
+def mail_confirm(body: MailCode, acc: Account = Depends(own_mailbox)):
+    if not store.mail_confirm(acc.email, body.code):
+        raise HTTPException(400, "That code is not right or has expired. Ask for a new one.")
+    store.admin_log(acc.email, "mail_on")
+    return {"ok": True}
+
+
+@app.post("/analyst/mail/lang")
+def mail_language(body: MailLang, acc: Account = Depends(own_mailbox)):
+    store.mail_lang(acc.email, body.lang)
+    return {"ok": True}
+
+
+@app.post("/analyst/mail/off")
+def mail_off(acc: Account = Depends(own_mailbox)):
+    store.mail_off(acc.email)
+    store.admin_log(acc.email, "mail_off")
     return {"ok": True}
 
 
@@ -570,6 +625,7 @@ class ReportIn(BaseModel):
     subject: str = Field("number", pattern=r"^(number|link)$")
     days: int = Field(30, ge=1, le=366)
     operator: str = Field("", max_length=20)
+    lang: str = Field("en", pattern=r"^(en|fr)$")
 
 
 @app.post("/analyst/reports")
@@ -579,14 +635,14 @@ def make_report(body: ReportIn, email: str = Depends(need(Perm.REPORTS))):
     if body.kind == "case_file":
         if len(body.code) < 3:
             raise HTTPException(400, "Say which number code or link")
-        rep = reports.case_file(body.code, body.subject, op)
+        rep = reports.case_file(body.code, body.subject, op, body.lang)
     elif body.kind == "check":
         c = store.check_detail(body.code)
         if not c or not store.in_scope(c, op):
             raise HTTPException(404, "No such check")
-        rep = reports.check_report(body.code)
+        rep = reports.check_report(body.code, body.lang)
     else:
-        rep = reports.period(body.days, op or (body.operator.lower() if body.operator.lower() in access.OPERATORS else ""))
+        rep = reports.period(body.days, op or (body.operator.lower() if body.operator.lower() in access.OPERATORS else ""), body.lang)
     who = store.analyst_public(email) or {}
     rid, pdf = reports.issue(rep, email, who.get("name", ""), who.get("org", ""), who.get("role", ""), op or "all")
     store.admin_log(email, "report_" + body.kind, rid)
@@ -594,11 +650,14 @@ def make_report(body: ReportIn, email: str = Depends(need(Perm.REPORTS))):
 
 
 @app.get("/verify/report/{report_id}")
-def verify_report(report_id: str, sha: str = ""):
+def verify_report(report_id: str, request: Request, sha: str = ""):
     """Public: is this report one CheckAm issued, with exactly this content? The page of the PDF gives the hash to check."""
     if not re.fullmatch(r"R-[0-9A-F]{10}", report_id) or not re.fullmatch(r"[0-9a-f]{64}", sha):
         raise HTTPException(400, "Give the report number and the content hash from the last page")
-    return reports.confirm(report_id, sha)
+    found = reports.confirm(report_id, sha)
+    if "text/html" in request.headers.get("accept", ""):  # a person opened the address; a program gets the plain record
+        return HTMLResponse(reports.confirm_page(report_id, found, "fr" if request.headers.get("accept-language", "").lower().startswith("fr") else "en"), headers={"Cache-Control": "no-store"})
+    return found
 
 
 @app.get("/analyst/oversight")
@@ -740,12 +799,13 @@ def publish(body: AlertIn, acc: Account = Depends(account)):
     # what the analyst confirmed becomes memory: later checks of the same scheme start from it
     if not own_only:  # what an operator publishes about itself does not become the system's memory of what a scam is
         memory.remember(f"{body.title}. {body.body_en}", "alert", "scam", f"analyst:{email}", [row["id"], body.campaign_id], trace, label="published alert")
-    store.set_title_fr(row["id"], body.title_fr.strip() or translate_title(body.title))
+    title_fr = body.title_fr.strip() or translate_title(body.title)
+    store.set_title_fr(row["id"], title_fr)
     store.alert_scope_set(row["id"], [o.lower() for o in body.operators], acc.org)
     if own_only:
-        _tell("desk", f"{acc.org} published a public alert: {body.title}", row["id"])
+        _tell("desk", f"{acc.org} published a public alert: {body.title}", row["id"], fr=f"{acc.org} a publié une alerte publique : {title_fr or body.title}")
     for o in {o.lower() for o in body.operators} - {acc.operator}:
-        _tell("operator:" + o, f"A new public alert concerns your network: {body.title}", row["id"])
+        _tell("operator:" + o, f"A new public alert concerns your network: {body.title}", row["id"], fr=f"Une nouvelle alerte publique concerne votre réseau : {title_fr or body.title}")
     store.admin_log(email, "publish_alert", f"{row['id']} for {','.join(body.operators) or 'national'}")
     telegram.push_alert(body.title, body.title_fr)
     store.cache_clear()
@@ -797,7 +857,8 @@ def feedback(body: FeedbackIn):
         if not itype or len(image) > 1_500_000:
             raise HTTPException(400, "Send a PNG, JPEG or WebP screenshot under 1.5 MB")
     fid = store.feedback_add(body.kind, body.message, body.contact, body.page, body.device, image, itype)
-    _tell("admin", f"New feedback ({body.kind.replace('_', ' ')}): {privacy.mask(body.message)[:90]}", fid)
+    _tell("admin", f"New feedback ({body.kind.replace('_', ' ')}): {privacy.mask(body.message)[:90]}", fid,
+          mail="New feedback is waiting in the workspace.", mail_fr="Un nouvel avis vous attend dans l'espace de travail.")
     return {"ok": True, "id": fid}
 
 

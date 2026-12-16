@@ -42,11 +42,12 @@ CREATE TABLE IF NOT EXISTS alert_hidden (alert_id TEXT PRIMARY KEY, reason TEXT,
 CREATE TABLE IF NOT EXISTS admin_2fa (email TEXT PRIMARY KEY, secret_enc TEXT, enrolled_at TEXT, last_step INTEGER DEFAULT 0, recovery TEXT DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS admin_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, who TEXT, action TEXT, detail TEXT);
 CREATE TABLE IF NOT EXISTS watch (kind TEXT, code TEXT, operator TEXT, status TEXT, note TEXT, updated TEXT, updated_by TEXT, PRIMARY KEY (kind, code, operator));
-CREATE TABLE IF NOT EXISTS reports_issued (id TEXT PRIMARY KEY, created TEXT, kind TEXT, subject TEXT, issued_to TEXT, sha256 TEXT, signature TEXT, issued_name TEXT, issued_org TEXT, scope TEXT);
+CREATE TABLE IF NOT EXISTS reports_issued (id TEXT PRIMARY KEY, created TEXT, kind TEXT, subject TEXT, issued_to TEXT, sha256 TEXT, signature TEXT, issued_name TEXT, issued_org TEXT, scope TEXT, lang TEXT);
 CREATE TABLE IF NOT EXISTS alert_scope (alert_id TEXT PRIMARY KEY, operators TEXT, source TEXT);
 CREATE TABLE IF NOT EXISTS feedback (id TEXT PRIMARY KEY, created TEXT, kind TEXT, message TEXT, contact TEXT, page TEXT, device TEXT, image BLOB, image_type TEXT, status TEXT DEFAULT 'open', handled_by TEXT);
 CREATE TABLE IF NOT EXISTS tg_alert_subs (chat_id INTEGER PRIMARY KEY, lang TEXT, created TEXT);
-CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, audience TEXT, text TEXT, link TEXT, read_by TEXT DEFAULT '[]');
+CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, audience TEXT, text TEXT, link TEXT, read_by TEXT DEFAULT '[]', text_fr TEXT);
+CREATE TABLE IF NOT EXISTS mail_prefs (email TEXT PRIMARY KEY, lang TEXT, confirmed TEXT, code_hash TEXT, expires TEXT, tries INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS watch_history (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, code TEXT, operator TEXT, at TEXT, who TEXT, change TEXT);
 CREATE TABLE IF NOT EXISTS enrol_codes (email TEXT PRIMARY KEY, code_hash TEXT, expires TEXT);
 CREATE TABLE IF NOT EXISTS reset_codes (email TEXT PRIMARY KEY, code_hash TEXT, expires TEXT);
@@ -79,7 +80,7 @@ def db():
                       ("case_id", "TEXT"), ("case_text", "TEXT"), ("superseded_by", "TEXT"), ("test", "TEXT")):
         if col not in have:
             c.execute(f"ALTER TABLE checks ADD COLUMN {col} {kind}")
-    for table, cols in (("watch", ("priority", "owner", "due")), ("reports_issued", ("issued_name", "issued_org", "scope")), ("alert_scope", ("source",))):
+    for table, cols in (("watch", ("priority", "owner", "due")), ("reports_issued", ("issued_name", "issued_org", "scope", "lang")), ("alert_scope", ("source",)), ("notifications", ("text_fr",))):
         have = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
         for col in cols:
             if col not in have:
@@ -304,10 +305,60 @@ def alert_source(alert_id: str) -> str:
 
 
 # ---------- notifications: who needs to know that something happened ----------
-def notify(audience: str, text: str, link: str = "") -> None:
-    """audience is "desk" (administrator, analysts, authorities, judges) or "operator:<key>" for one operator's team."""
+def notify(audience: str, text: str, link: str = "", fr: str = "") -> None:
+    """audience is "desk" (administrator, analysts, authorities, judges), "admin", "operator:<key>" for one operator's team or
+    "org:<name>" for one partner organisation. fr is the same sentence in French, when there is one."""
     with _lock:
-        conn().execute("INSERT INTO notifications (at, audience, text, link, read_by) VALUES (?,?,?,?,'[]')", (now(), audience, text[:300], link[:200]))
+        conn().execute("INSERT INTO notifications (at, audience, text, link, read_by, text_fr) VALUES (?,?,?,?,'[]',?)", (now(), audience, text[:300], link[:200], fr[:300]))
+        conn().commit()
+
+
+# ---------- email: an account gets mail only after its holder proved the address is theirs ----------
+MAIL_TRIES = 5
+
+
+def _mail_hash(email: str, code: str) -> str:
+    return hmac.new(config.SECRET.encode(), f"mail|{email.lower()}|{code}".encode(), hashlib.sha256).hexdigest()
+
+
+def mail_pref(email: str) -> dict:
+    r = conn().execute("SELECT lang, confirmed FROM mail_prefs WHERE email = ?", (email.lower(),)).fetchone()
+    return {"on": bool(r and r["confirmed"]), "lang": (r["lang"] if r else "") or "en"}
+
+
+def mail_code_issue(email: str, lang: str, minutes: int = 15) -> str:
+    """A six-digit code for this address. Only its hash is kept. Asking again replaces it, and mail stays off until the code is given back."""
+    code = f"{secrets.randbelow(10 ** 6):06d}"
+    exp = (datetime.now(timezone.utc) + timedelta(minutes=minutes)).isoformat(timespec="seconds")
+    with _lock:
+        conn().execute("INSERT OR REPLACE INTO mail_prefs (email, lang, confirmed, code_hash, expires, tries) VALUES (?,?,NULL,?,?,0)", (email.lower(), lang, _mail_hash(email, code), exp))
+        conn().commit()
+    return code
+
+
+def mail_confirm(email: str, code: str) -> bool:
+    with _lock:
+        r = conn().execute("SELECT code_hash, expires, tries FROM mail_prefs WHERE email = ?", (email.lower(),)).fetchone()
+        if not r or not r["code_hash"] or r["expires"] < datetime.now(timezone.utc).isoformat(timespec="seconds") or (r["tries"] or 0) >= MAIL_TRIES:
+            return False
+        ok = hmac.compare_digest(r["code_hash"], _mail_hash(email, code.strip()))
+        if ok:
+            conn().execute("UPDATE mail_prefs SET confirmed = ?, code_hash = NULL, expires = NULL, tries = 0 WHERE email = ?", (now(), email.lower()))
+        else:
+            conn().execute("UPDATE mail_prefs SET tries = tries + 1 WHERE email = ?", (email.lower(),))
+        conn().commit()
+    return ok
+
+
+def mail_off(email: str) -> None:
+    with _lock:
+        conn().execute("DELETE FROM mail_prefs WHERE email = ?", (email.lower(),))
+        conn().commit()
+
+
+def mail_lang(email: str, lang: str) -> None:
+    with _lock:
+        conn().execute("UPDATE mail_prefs SET lang = ? WHERE email = ?", (lang, email.lower()))
         conn().commit()
 
 
@@ -358,8 +409,8 @@ def tg_subs() -> list[dict]:
 
 def notifications_for(email: str, audiences: list[str], limit: int = 30) -> list[dict]:
     marks = ",".join("?" * len(audiences))
-    rows = conn().execute(f"SELECT id, at, audience, text, link, read_by FROM notifications WHERE audience IN ({marks}) ORDER BY id DESC LIMIT ?", (*audiences, limit)).fetchall()
-    return [{"id": r["id"], "at": r["at"], "text": r["text"], "link": r["link"], "read": email.lower() in _list(r["read_by"])} for r in rows]
+    rows = conn().execute(f"SELECT id, at, audience, text, text_fr, link, read_by FROM notifications WHERE audience IN ({marks}) ORDER BY id DESC LIMIT ?", (*audiences, limit)).fetchall()
+    return [{"id": r["id"], "at": r["at"], "text": r["text"], "text_fr": r["text_fr"] or "", "link": r["link"], "read": email.lower() in _list(r["read_by"])} for r in rows]
 
 
 def notifications_read(email: str, audiences: list[str]) -> None:
@@ -859,13 +910,13 @@ def admin_audit(limit: int = 50) -> list[dict]:
 
 def report_add(row: dict) -> None:
     with _lock:
-        conn().execute("INSERT INTO reports_issued (id, created, kind, subject, issued_to, sha256, signature, issued_name, issued_org, scope) "
-                       "VALUES (:id,:created,:kind,:subject,:issued_to,:sha256,:signature,:issued_name,:issued_org,:scope)",
-                       {"issued_name": "", "issued_org": "", "scope": "", **row})
+        conn().execute("INSERT INTO reports_issued (id, created, kind, subject, issued_to, sha256, signature, issued_name, issued_org, scope, lang) "
+                       "VALUES (:id,:created,:kind,:subject,:issued_to,:sha256,:signature,:issued_name,:issued_org,:scope,:lang)",
+                       {"issued_name": "", "issued_org": "", "scope": "", "lang": "", **row})
         conn().commit()
 
 
-_REPORT_COLS = "r.id, r.created, r.kind, r.subject, r.issued_to, r.issued_name, r.issued_org, r.scope, r.sha256, (f.id IS NOT NULL) AS has_copy"
+_REPORT_COLS = "r.id, r.created, r.kind, r.subject, r.issued_to, r.issued_name, r.issued_org, r.scope, r.lang, r.sha256, (f.id IS NOT NULL) AS has_copy"
 
 
 def reports_list(org: str = "", limit: int = 100) -> list[dict]:
@@ -1001,6 +1052,7 @@ def delete_analyst(email: str) -> bool:
     with _lock:
         n = conn().execute("DELETE FROM analysts WHERE email = ?", (email.lower(),)).rowcount
         conn().execute("DELETE FROM admin_2fa WHERE email = ?", (email.lower(),))  # a phone enrolled by the old account must not open a new one
+        conn().execute("DELETE FROM mail_prefs WHERE email = ?", (email.lower(),))
         conn().commit()
     return n > 0
 

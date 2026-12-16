@@ -25,10 +25,11 @@ TABLES: dict[str, tuple[list[str], list[str]]] = {
     "watch": (["kind", "code", "operator", "status", "note", "updated", "updated_by", "priority", "owner", "due"], ["kind", "code", "operator"]),
     "reset_codes": (["email", "code_hash", "expires"], ["email"]),
     "alert_scope": (["alert_id", "operators", "source"], ["alert_id"]),
-    "notifications": (["id", "at", "audience", "text", "link", "read_by"], ["id"]),
+    "notifications": (["id", "at", "audience", "text", "link", "read_by", "text_fr"], ["id"]),
+    "mail_prefs": (["email", "lang", "confirmed", "code_hash", "expires", "tries"], ["email"]),
     "tg_alert_subs": (["chat_id", "lang", "created"], ["chat_id"]),
     "feedback": (["id", "created", "kind", "message", "contact", "page", "device", "image", "image_type", "status", "handled_by"], ["id"]),
-    "reports_issued": (["id", "created", "kind", "subject", "issued_to", "sha256", "signature", "issued_name", "issued_org", "scope"], ["id"]),
+    "reports_issued": (["id", "created", "kind", "subject", "issued_to", "sha256", "signature", "issued_name", "issued_org", "scope", "lang"], ["id"]),
     "enrol_codes": (["email", "code_hash", "expires"], ["email"]),
     "vault": (["token", "kind", "sealed", "created"], ["token"]),
     "contributions": (["check_id", "created", "label", "language"], ["check_id"]),
@@ -67,9 +68,10 @@ CREATE TABLE IF NOT EXISTS reset_codes (email TEXT PRIMARY KEY, code_hash TEXT, 
 CREATE TABLE IF NOT EXISTS alert_scope (alert_id TEXT PRIMARY KEY, operators TEXT, source TEXT);
 CREATE TABLE IF NOT EXISTS feedback (id TEXT PRIMARY KEY, created TEXT, kind TEXT, message TEXT, contact TEXT, page TEXT, device TEXT, image BYTEA, image_type TEXT, status TEXT DEFAULT 'open', handled_by TEXT);
 CREATE TABLE IF NOT EXISTS tg_alert_subs (chat_id BIGINT PRIMARY KEY, lang TEXT, created TEXT);
-CREATE TABLE IF NOT EXISTS notifications (id BIGSERIAL PRIMARY KEY, at TEXT, audience TEXT, text TEXT, link TEXT, read_by TEXT DEFAULT '[]');
+CREATE TABLE IF NOT EXISTS notifications (id BIGSERIAL PRIMARY KEY, at TEXT, audience TEXT, text TEXT, link TEXT, read_by TEXT DEFAULT '[]', text_fr TEXT);
+CREATE TABLE IF NOT EXISTS mail_prefs (email TEXT PRIMARY KEY, lang TEXT, confirmed TEXT, code_hash TEXT, expires TEXT, tries INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS watch_history (id BIGSERIAL PRIMARY KEY, kind TEXT, code TEXT, operator TEXT, at TEXT, who TEXT, change TEXT);
-CREATE TABLE IF NOT EXISTS reports_issued (id TEXT PRIMARY KEY, created TEXT, kind TEXT, subject TEXT, issued_to TEXT, sha256 TEXT, signature TEXT, issued_name TEXT, issued_org TEXT, scope TEXT);
+CREATE TABLE IF NOT EXISTS reports_issued (id TEXT PRIMARY KEY, created TEXT, kind TEXT, subject TEXT, issued_to TEXT, sha256 TEXT, signature TEXT, issued_name TEXT, issued_org TEXT, scope TEXT, lang TEXT);
 CREATE TABLE IF NOT EXISTS enrol_codes (email TEXT PRIMARY KEY, code_hash TEXT, expires TEXT);
 CREATE TABLE IF NOT EXISTS vault (token TEXT PRIMARY KEY, kind TEXT, sealed TEXT, created TEXT);
 CREATE TABLE IF NOT EXISTS contributions (check_id TEXT PRIMARY KEY, created TEXT, label TEXT, language TEXT);
@@ -145,10 +147,11 @@ class Conn:
         for statement in [s.strip() for s in SCHEMA.split(";") if s.strip()]:
             self._c.execute(statement)
         # a database made before these columns existed gains them; asked first, since not every dialect has ADD COLUMN IF NOT EXISTS
-        have = {r["column_name"] for r in self._c.execute("SELECT column_name FROM information_schema.columns WHERE table_name = 'checks' AND table_schema = current_schema()")}
-        for col in ("case_id", "case_text", "superseded_by", "test"):
-            if col not in have:
-                self._c.execute(f"ALTER TABLE checks ADD COLUMN {col} TEXT")
+        for table, cols in (("checks", ("case_id", "case_text", "superseded_by", "test")), ("reports_issued", ("lang",)), ("notifications", ("text_fr",))):
+            have = {r["column_name"] for r in self._c.execute(f"SELECT column_name FROM information_schema.columns WHERE table_name = '{table}' AND table_schema = current_schema()")}
+            for col in cols:
+                if col not in have:
+                    self._c.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT")
         from . import store
         self._c.execute("DROP VIEW IF EXISTS cases")
         self._c.execute(store.CASES)

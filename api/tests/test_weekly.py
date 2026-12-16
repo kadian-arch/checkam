@@ -36,7 +36,7 @@ def test_the_weekly_report_says_what_changed_and_what_is_new():
     saved("C-aa310003", "2031-03-05", code="zzwk02", scheme="prize", links=("prize-example.xyz",))
     saved("C-aa310005", "2031-03-06", code="zzwk02", scheme="prize")
     text = words(reports.weekly("MTN", "mtn", MONDAY))
-    assert "2031-03-03 to 2031-03-09" in " ".join([text, reports.weekly("MTN", "mtn", MONDAY).subject])
+    assert "3 March 2031 to 9 March 2031" in " ".join([text, reports.weekly("MTN", "mtn", MONDAY).subject])
     assert "zzwk02" in text and "prize-example.xyz" in text and "no, it is new" in text
     assert "Beware of a fake prize." in text and "Attention : un faux gain." in text  # ready to share, in both languages
     assert "C-aa310001" not in text  # a month earlier
@@ -53,12 +53,12 @@ def test_every_organisation_gets_one_report_a_week_and_nobody_gets_two(monkeypat
     store.add_analyst("two@weekly.example", PW, "Two", "weekly police", role="regulator")
     monkeypatch.setattr(store, "now", lambda: "2031-03-10T07:00:00Z")
     said = []
-    made = weekly.run(tell=lambda audience, text, link="": said.append((audience, text)), now=NOW)
+    made = weekly.run(tell=lambda audience, text, link="", fr="": said.append((audience, text)), now=NOW)
     mine = [r for r in store.reports_list("Weekly Police") if r["kind"] == "weekly"]
-    assert len(mine) == 1 and mine[0]["id"] in made and mine[0]["has_copy"] and mine[0]["issued_name"] == weekly.BY
-    assert ("org:weekly police" in [a for a, _ in said]) and any("Weekly Police" in t and "week of 03 March 2031" in t for _, t in said)
+    assert sorted(r["lang"] for r in mine) == ["en", "fr"] and all(r["id"] in made and r["has_copy"] and r["issued_name"] == weekly.BY for r in mine)
+    assert ("org:weekly police" in [a for a, _ in said]) and any("Weekly Police" in t and "week of 3 March 2031" in t for _, t in said)
     assert "desk" not in [a for a, _ in said]  # another organisation never hears about this one's report
-    assert weekly.run(tell=lambda *a: None, now=NOW) == []
+    assert weekly.run(tell=lambda *a, **k: None, now=NOW) == []
     assert weekly.due("Weekly Police", "2031-03-17")
 
 

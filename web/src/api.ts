@@ -145,8 +145,13 @@ export const api = {
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
     return { blob: await r.blob(), id: r.headers.get("X-Report-Id") || "report" };
   },
-  notifications: (t: string) => call<{ unread: number; items: { id: number; at: string; text: string; link: string; read: boolean }[] }>("/analyst/notifications", {}, t),
+  notifications: (t: string) => call<{ unread: number; items: { id: number; at: string; text: string; text_fr: string; link: string; read: boolean }[] }>("/analyst/notifications", {}, t),
   notificationsRead: (t: string) => call<any>("/analyst/notifications/read", { method: "POST" }, t),
+  mail: (t: string) => call<{ available: boolean; email: string; on: boolean; lang: string }>("/analyst/mail", {}, t),
+  mailCode: (t: string, lang: string) => call<any>("/analyst/mail/code", { method: "POST", body: JSON.stringify({ lang }) }, t),
+  mailConfirm: (t: string, code: string) => call<any>("/analyst/mail/confirm", { method: "POST", body: JSON.stringify({ code }) }, t),
+  mailLang: (t: string, lang: string) => call<any>("/analyst/mail/lang", { method: "POST", body: JSON.stringify({ lang }) }, t),
+  mailOff: (t: string) => call<any>("/analyst/mail/off", { method: "POST" }, t),
   analystAlerts: (t: string) => call<{ alerts: any[] }>("/analyst/alerts", {}, t),
   reportList: (t: string) => call<{ reports: any[] }>("/analyst/reports", {}, t),
   reportPdf: async (t: string, id: string) => {

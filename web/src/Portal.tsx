@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, Fragment, type ReactNode } from "react";
 import { api, type LoginResult } from "./api";
+import { pickLang } from "./i18n";
 import Logo from "./Logo";
 import TraceView from "./TraceView";
 
@@ -217,7 +218,7 @@ function Desk({ s, out }: { s: Session; out: () => void }) {
         {view.name === "check" && <CheckDetail token={s.token} guard={guard} id={view.id} say={say} back={back} go={go} decides={desk} />}
         {view.name === "number" && <NumberDetail token={s.token} guard={guard} code={view.code} go={go} />}
         {view.name === "oversight" && <Oversight token={s.token} guard={guard} go={go} />}
-        {view.name === "notifications" && <Notifications items={notes.items} go={go} />}
+        {view.name === "notifications" && <Notifications token={s.token} role={s.role} guard={guard} say={say} items={notes.items} go={go} />}
         {view.name === "feedback" && s.role === "admin" && <FeedbackDesk token={s.token} guard={guard} say={say} focus={view.id} />}
         {view.name === "reports" && <ReportsView token={s.token} guard={guard} say={say} />}
         {view.name === "contributions" && desk && <Contributions token={s.token} guard={guard} say={say} />}
@@ -692,13 +693,14 @@ function ReportsView({ token, guard, say }: { token: string; guard: G; say: (m: 
   const [code, setCode] = useState("");
   const [subject, setSubject] = useState("number");
   const [days, setDays] = useState(30);
+  const [lang, setLang] = useState<string>(pickLang());
   const [busy, setBusy] = useState(false);
   const [past, setPast] = useState<any[]>([]);
   const loadPast = () => guard(api.reportList(token)).then((r) => setPast(r.reports)).catch(() => {});
   useEffect(() => { loadPast(); }, [token]);
   const make = () => {
     setBusy(true);
-    guard(api.report(token, { kind, code, subject, days })).then(({ blob, id }) => {
+    guard(api.report(token, { kind, code, subject, days, lang })).then(({ blob, id }) => {
       saveBlob(blob, `CheckAm-${id}.pdf`);
       say(`Report ${id} issued and downloaded. Anyone can confirm it with the address on its last page.`);
       loadPast();
@@ -706,6 +708,9 @@ function ReportsView({ token, guard, say }: { token: string; guard: G; say: (m: 
   };
   const reopen = (id: string) => guard(api.reportPdf(token, id)).then((blob) => saveBlob(blob, `CheckAm-${id}.pdf`)).catch((e) => say(e.message || "Could not download the report."));
   const needsCode = kind !== "period";
+  // a weekly report exists in both languages: the list shows the one chosen above
+  const twin = (r: any) => r.kind === "weekly" && (r.lang || "en") !== lang && past.some((x) => x.kind === "weekly" && x.issued_org === r.issued_org && x.lang === lang && x.created.slice(0, 10) === r.created.slice(0, 10));
+  const shown = past.filter((r) => !twin(r));
   const KIND: Record<string, string> = { period: "Fraud summary", case_file: "Case file", check: "Record of one check", weekly: "Weekly report" };
   return (
     <>
@@ -720,6 +725,7 @@ function ReportsView({ token, guard, say }: { token: string; guard: G; say: (m: 
                 <option value="check">Record of one check</option>
               </select>
             </label>
+            <label className="field"><span>Language of the report</span><select value={lang} onChange={(e) => setLang(e.target.value)}><option value="en">English</option><option value="fr">Français</option></select></label>
             {kind === "period" && <label className="field"><span>Days covered</span><input type="number" min={1} max={366} value={days} onChange={(e) => setDays(Math.max(1, Math.min(366, Number(e.target.value) || 30)))} /></label>}
             {kind === "case_file" && <label className="field"><span>Subject</span><select value={subject} onChange={(e) => setSubject(e.target.value)}><option value="number">Number code</option><option value="link">Link</option></select></label>}
           </div>
@@ -728,13 +734,13 @@ function ReportsView({ token, guard, say }: { token: string; guard: G; say: (m: 
         </section>
         <section className="card wide">
           <h3>Reports already made</h3>
-          {past.length ? <table className="tbl">
-            <thead><tr><th>Date</th><th>Report</th><th>About</th><th>Made by</th><th>Organisation</th><th>Number</th><th>Check</th></tr></thead>
-            <tbody>{past.map((r) => <tr key={r.id}><td>{r.created.slice(0, 16).replace("T", " ")}</td><td>{KIND[r.kind] ?? r.kind}</td><td>{r.subject}</td><td>{r.issued_name || r.issued_to}</td><td>{r.issued_org || "–"}</td>
+          {shown.length ? <div className="tbl-wrap"><table className="tbl">
+            <thead><tr><th>Date</th><th>Report</th><th>Language</th><th>About</th><th>Made by</th><th>Organisation</th><th>Number</th><th>Check</th></tr></thead>
+            <tbody>{shown.map((r) => <tr key={r.id}><td>{r.created.slice(0, 16).replace("T", " ")}</td><td>{KIND[r.kind] ?? r.kind}</td><td>{r.lang === "fr" ? "Français" : "English"}</td><td>{r.subject}</td><td>{r.issued_name || r.issued_to}</td><td>{r.issued_org || "–"}</td>
               <td className="mono"><button className="link mono" title={r.has_copy ? "Download this report again" : "No copy was kept for this report"} onClick={() => reopen(r.id)}>{r.id}</button></td>
               <td>{r.sha256 ? <a className="small" href={`/verify/report/${r.id}?sha=${r.sha256}`} target="_blank" rel="noreferrer">Verify</a> : null}</td></tr>)}</tbody>
-          </table> : <p className="muted small">No report has been made yet.</p>}
-          {past.length > 0 && <p className="muted small">Click a number to download that report again. Verify opens the public page that confirms it is genuine.</p>}
+          </table></div> : <p className="muted small">No report has been made yet.</p>}
+          {past.length > 0 && <p className="muted small">Click a number to download that report again. Weekly reports are made in English and French: change the language above to see the other one. Verify opens the public page that confirms it is genuine.</p>}
         </section>
       </div>
     </>
@@ -829,20 +835,57 @@ function Watchlist({ token, guard, say, go }: { token: string; guard: G; say: (m
 }
 
 // the full list of what the signed-in team has been told; a click opens the item itself, the rail only shows the heading
-function Notifications({ items, go }: { items: any[]; go: (v: View) => void }) {
+// Email starts only after the account holder types a code sent to the account's address, so a wrong address never receives anything.
+function MailSetting({ token, guard, say }: { token: string; guard: G; say: (m: string) => void }) {
+  const [m, setM] = useState<{ available: boolean; email: string; on: boolean; lang: string } | null>(null);
+  const [lang, setLang] = useState<string>(pickLang());
+  const [sent, setSent] = useState(false);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = () => guard(api.mail(token)).then((r) => { setM(r); if (r.on) setLang(r.lang); }).catch(() => {});
+  useEffect(() => { load(); }, [token]);
+  const run = (p: Promise<any>, then: () => void) => { setBusy(true); guard(p).then(then).catch((e) => say(e.message || "That did not work. Try again.")).finally(() => setBusy(false)); };
+  if (!m) return null;
+  return (
+    <section className="card wide" style={{ marginBottom: 16 }}>
+      <h3>Email</h3>
+      {!m.available && !m.on ? <p className="muted small">Email is not set up on this service. Notices still appear here.</p> : (
+        <>
+          <p className="muted small">{m.on ? `Notices and weekly reports are announced by email to ${m.email}.` : `Receive these notices at ${m.email}. We first send a code to make sure the address is yours.`}</p>
+          <div className="row">
+            <label className="field"><span>Language of the emails</span>
+              <select value={lang} disabled={busy} onChange={(e) => { setLang(e.target.value); if (m.on) run(api.mailLang(token, e.target.value), () => say("Saved.")); }}><option value="en">English</option><option value="fr">Français</option></select>
+            </label>
+            {m.on && <button className="ghost inline" disabled={busy} onClick={() => run(api.mailOff(token), () => { setSent(false); say("Email is off."); load(); })}>Turn email off</button>}
+            {!m.on && <button className="ghost inline" disabled={busy} onClick={() => run(api.mailCode(token, lang), () => { setSent(true); say(`A code was sent to ${m.email}.`); })}>{sent ? "Send a new code" : "Send me a code"}</button>}
+          </div>
+          {!m.on && sent && <form className="row" style={{ marginTop: 16 }} onSubmit={(e) => { e.preventDefault(); run(api.mailConfirm(token, code), () => { setCode(""); setSent(false); say("Email is on."); load(); }); }}>
+            <label className="field"><span>The 6 digits from the email</span><input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" maxLength={8} required /></label>
+            <button className="primary inline" disabled={busy || code.trim().length !== 6}>Turn email on</button>
+          </form>}
+        </>
+      )}
+    </section>
+  );
+}
+
+function Notifications({ token, role, guard, say, items, go }: { token: string; role: string; guard: G; say: (m: string) => void; items: any[]; go: (v: View) => void }) {
   const [open, setOpen] = useState<number | null>(null);
+  const fr = pickLang() === "fr";
+  const words = (n: any): string => (fr && n.text_fr) || n.text;
   const target = (n: any): View | null => (!n.link ? null : /^FB-/.test(n.link) ? { name: "feedback", id: n.link } : { name: "alert", id: n.link } as View);
   return (
     <>
       <header className="pane-head"><h1>Notifications</h1><p className="muted">What happened that concerns your team. Select one to read it.</p></header>
+      {role !== "judge" && <MailSetting token={token} guard={guard} say={say} />}
       <section className="card wide flat">
         {items.length === 0 ? <p className="muted">Nothing yet.</p> : items.map((n) => {
           const t = target(n);
           return (
             <article key={n.id} className="fb-item">
-              <button type="button" className="link" aria-expanded={open === n.id} onClick={() => setOpen(open === n.id ? null : n.id)}>{n.text.length > 70 ? n.text.slice(0, 70) + "…" : n.text}</button>
+              <button type="button" className="link" aria-expanded={open === n.id} onClick={() => setOpen(open === n.id ? null : n.id)}>{words(n).length > 70 ? words(n).slice(0, 70) + "…" : words(n)}</button>
               <div className="muted small mono">{n.at.slice(0, 16).replace("T", " ")}{n.read ? "" : " · new"}</div>
-              {open === n.id && (<><p className="flag-text">{n.text}</p>{t && <button type="button" className="fb-btn" onClick={() => go(t)}>Open</button>}</>)}
+              {open === n.id && (<><p className="flag-text">{words(n)}</p>{t && <button type="button" className="fb-btn" onClick={() => go(t)}>Open</button>}</>)}
             </article>
           );
         })}

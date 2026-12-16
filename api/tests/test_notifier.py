@@ -26,13 +26,15 @@ def test_the_right_people_get_the_email(monkeypatch):
 
 def test_the_email_is_branded_escaped_and_has_a_plain_text_version(monkeypatch):
     plain, page = notifier.render("MTN <b>published</b> an alert", "A-1")
-    assert "CheckAm" in page and "#f5a524" in page and "&lt;b&gt;" in page and "<b>published" not in page
+    assert "CheckAm" in page and "#f5a524" in page and "Fraud intelligence for Cameroon" in page and "&lt;b&gt;" in page and "<b>published" not in page
     assert "Sign in" in plain and "/analyst" in plain and "password" in plain
 
 
 def test_a_failing_channel_never_stops_the_others_or_the_caller(monkeypatch):
     bad, good = Capture(fail=True), Capture()
     monkeypatch.setattr(notifier, "CHANNELS", [bad, good])
+    store.add_analyst("dk2@mail.example", "a long enough passphrase", "Dk", "CheckAm", role="analyst")
+    assert store.mail_confirm("dk2@mail.example", store.mail_code_issue("dk2@mail.example", "en"))
     notifier.dispatch("desk", "hello", "A-2", wait=True)
     assert len(good.sent) == 1 and good.sent[0][0] == "desk" and good.sent[0][2].startswith("CheckAm: ")
 

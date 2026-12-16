@@ -8,7 +8,10 @@ Channels, each switched on by its own settings:
                                                   HUAWEI_SMN_DOMAIN, and one topic URN per audience in HUAWEI_SMN_TOPICS (JSON).
   SMTP (any mail provider)                        CHECKAM_SMTP_HOST, CHECKAM_SMTP_PORT, CHECKAM_SMTP_USER, CHECKAM_SMTP_PASSWORD, CHECKAM_MAIL_FROM.
 
-The email carries only a short line and a link to sign in. It never carries a phone number, a message text or any personal detail."""
+The email carries only a short line and a link to sign in. It never carries a phone number, a message text or any personal detail.
+
+An account receives email only after its holder typed a code that was sent to the address (store.mail_confirm). An address typed wrong, or
+one that belongs to somebody else, therefore never hears anything from a workspace it is not part of."""
 from __future__ import annotations
 
 import html
@@ -19,13 +22,27 @@ import ssl
 import threading
 import urllib.request
 from email.message import EmailMessage
-from email.utils import formataddr
+from email.utils import formataddr, formatdate, make_msgid
+from pathlib import Path
 
 from . import access, config, store
 
 log = logging.getLogger("checkam.notifier")
 SITE = config.env("CHECKAM_PUBLIC_URL", "https://checkam.me")
 SUBJECT_PREFIX = "CheckAm"
+LOGO = Path(__file__).resolve().parent / "assets" / "mail-logo.png"
+TEXT = {
+    "en": {"tag": "Fraud intelligence for Cameroon", "label": "Workspace notice", "open": "Open the workspace", "sign_in": "Sign in to read it:",
+           "safe": "CheckAm never asks for your password, your authenticator code or money by email. If a message does, do not reply. Type checkam.me yourself and sign in there.",
+           "why": "You receive this because you turned on email for your CheckAm workspace account. You can turn it off in the workspace, under Notifications.",
+           "code_label": "Confirm your email", "code_text": "Type this code in the workspace to receive your notices and weekly reports by email.",
+           "code_life": "The code works for 15 minutes. If you did not ask for it, ignore this message and nothing will be sent to you.", "code_why": "Sent because someone signed in to this CheckAm account asked for a code.", "code_subject": "Your CheckAm confirmation code"},
+    "fr": {"tag": "Analyse de la fraude pour le Cameroun", "label": "Avis de l'espace de travail", "open": "Ouvrir l'espace de travail", "sign_in": "Connectez-vous pour le lire :",
+           "safe": "CheckAm ne demande jamais votre mot de passe, votre code d'authentification ou de l'argent par e-mail. Si un message le fait, ne répondez pas. Tapez vous-même checkam.me et connectez-vous.",
+           "why": "Vous recevez ce message parce que vous avez activé les e-mails de votre compte CheckAm. Vous pouvez les désactiver dans l'espace de travail, sous Notifications.",
+           "code_label": "Confirmez votre e-mail", "code_text": "Tapez ce code dans l'espace de travail pour recevoir vos avis et vos rapports hebdomadaires par e-mail.",
+           "code_life": "Le code est valable 15 minutes. Si vous ne l'avez pas demandé, ignorez ce message et rien ne vous sera envoyé.", "code_why": "Envoyé parce qu'une personne connectée à ce compte CheckAm a demandé un code.", "code_subject": "Votre code de confirmation CheckAm"},
+}
 
 
 def recipients(audience: str) -> list[str]:
@@ -45,26 +62,50 @@ def recipients(audience: str) -> list[str]:
     return out
 
 
-def render(text: str, link: str = "") -> tuple[str, str]:
-    """The same message as plain text and as a branded HTML page, so a mail client that cannot show HTML still reads it."""
-    url = f"{SITE}/analyst" + (f"?alert={link}" if link else "")
-    plain = f"CheckAm\n\n{text}\n\nSign in to read it: {url}\n\nYou receive this because you hold a CheckAm workspace account. CheckAm never sends a link that asks for your password."
-    safe = html.escape(text)
-    page = f"""<!doctype html><html><body style="margin:0;background:#f5f3ee;font-family:Segoe UI,Arial,sans-serif;color:#0f1620">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
-<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border:1px solid #e0dbd0;border-radius:10px">
-<tr><td style="background:#0f1620;padding:18px 24px;border-radius:10px 10px 0 0"><span style="color:#f5a524;font-size:20px;font-weight:700;letter-spacing:.3px">CheckAm</span>
-<span style="color:#8693a6;font-size:13px;margin-left:10px">Check before you send</span></td></tr>
-<tr><td style="padding:24px"><p style="margin:0 0 6px;color:#586373;font-size:12px;text-transform:uppercase;letter-spacing:.8px">Workspace notification</p>
-<p style="margin:0 0 20px;font-size:17px;line-height:1.5">{safe}</p>
-<a href="{html.escape(url)}" style="display:inline-block;background:#f5a524;color:#1d1203;text-decoration:none;font-weight:600;padding:11px 20px;border-radius:7px">Open in CheckAm</a></td></tr>
-<tr><td style="padding:14px 24px 20px;border-top:1px solid #e0dbd0;color:#586373;font-size:12px;line-height:1.5">You receive this because you hold a CheckAm workspace account. CheckAm never sends a link that asks for your password: if in doubt, go to {html.escape(SITE)} yourself and sign in there.</td></tr>
+def _page(lang: str, label: str, body: str, foot: str) -> str:
+    """The CheckAm frame every email shares. Tables and inline styles, because mail clients ignore most other things."""
+    t = TEXT[lang]
+    sans = "font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
+    return f"""<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>CheckAm</title></head>
+<body style="margin:0;padding:0;background:#ece9e1;{sans};color:#0f1620">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ece9e1"><tr><td align="center" style="padding:28px 12px">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:14px;overflow:hidden">
+<tr><td style="background:#0f1620;padding:22px 28px"><table role="presentation" cellpadding="0" cellspacing="0"><tr>
+<td style="padding-right:14px"><img src="cid:checkam-logo" width="44" height="44" alt="CheckAm" style="display:block;border-radius:10px"></td>
+<td style="{sans}"><div style="color:#ffffff;font-size:22px;font-weight:700;line-height:26px">Check<span style="color:#f5a524">Am</span></div><div style="color:#a9b4c4;font-size:13px;line-height:18px">{html.escape(t["tag"])}</div></td></tr></table></td></tr>
+<tr><td style="background:#f5a524;height:4px;line-height:4px;font-size:0">&nbsp;</td></tr>
+<tr><td style="padding:30px 28px 32px;{sans}"><p style="margin:0 0 10px;color:#8a5a00;font-size:13px;font-weight:600">{html.escape(label)}</p>
+{body}</td></tr>
+<tr><td style="padding:18px 28px;background:#f6f4ef;color:#3d4858;font-size:13px;line-height:20px;{sans}">{html.escape(t["safe"])}</td></tr>
+<tr><td style="padding:16px 28px 22px;color:#5f6b7b;font-size:12px;line-height:18px;{sans}">{html.escape(foot)}<br><a href="{html.escape(SITE)}" style="color:#5f6b7b">checkam.me</a></td></tr>
 </table></td></tr></table></body></html>"""
-    return plain, page
+
+
+def render(text: str, link: str = "", lang: str = "en") -> tuple[str, str]:
+    """The same message as plain text and as a branded HTML page, so a mail client that cannot show HTML still reads it."""
+    lang = lang if lang in TEXT else "en"
+    t = TEXT[lang]
+    url = f"{SITE}/analyst" + (f"?alert={link}" if link else "")
+    plain = f"CheckAm\n\n{text}\n\n{t['sign_in']} {url}\n\n{t['safe']}\n\n{t['why']}"
+    body = f"""<p style="margin:0 0 26px;font-size:20px;line-height:29px;font-weight:600">{html.escape(text)}</p>
+<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:#0f1620;border-radius:8px"><a href="{html.escape(url)}" style="display:inline-block;padding:14px 26px;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600">{html.escape(t["open"])}</a></td></tr></table>"""
+    return plain, _page(lang, t["label"], body, t["why"])
+
+
+def render_code(code: str, lang: str = "en") -> tuple[str, str, str]:
+    """The email that proves an address belongs to the account holder: subject, plain text, HTML."""
+    lang = lang if lang in TEXT else "en"
+    t = TEXT[lang]
+    plain = f"CheckAm\n\n{t['code_text']}\n\n{code}\n\n{t['code_life']}\n\n{t['safe']}"
+    body = f"""<p style="margin:0 0 20px;font-size:17px;line-height:26px">{html.escape(t["code_text"])}</p>
+<p style="margin:0 0 20px;padding:16px 0;background:#f6f4ef;border-radius:10px;text-align:center;font-size:34px;line-height:40px;font-weight:700;letter-spacing:8px">{html.escape(code)}</p>
+<p style="margin:0;color:#3d4858;font-size:14px;line-height:21px">{html.escape(t["code_life"])}</p>"""
+    return t["code_subject"], plain, _page(lang, t["code_label"], body, t["code_why"])
 
 
 class Channel:
     name = "channel"
+    by_person = True  # sends to the addresses it is given; a channel that keeps its own list of subscribers says False
 
     def enabled(self) -> bool:
         return False
@@ -87,11 +128,17 @@ class Smtp(Channel):
             if config.env("CHECKAM_SMTP_USER"):
                 s.login(config.env("CHECKAM_SMTP_USER"), config.env("CHECKAM_SMTP_PASSWORD"))
             for to in emails:   # one message each, so nobody sees who else is on the list
-                m = EmailMessage()
-                m["Subject"], m["From"], m["To"] = subject, formataddr(("CheckAm", sender)), to
-                m.set_content(plain)
-                m.add_alternative(page, subtype="html")
-                s.send_message(m)
+                s.send_message(self.message(sender, to, subject, plain, page))
+
+    @staticmethod
+    def message(sender: str, to: str, subject: str, plain: str, page: str) -> EmailMessage:
+        m = EmailMessage()
+        m["Subject"], m["From"], m["To"] = " ".join(subject.split()), formataddr(("CheckAm", sender)), to
+        m["Date"], m["Message-ID"], m["Auto-Submitted"] = formatdate(), make_msgid(domain="checkam.me"), "auto-generated"
+        m.set_content(plain)
+        m.add_alternative(page, subtype="html")
+        m.get_payload()[1].add_related(LOGO.read_bytes(), "image", "png", cid="<checkam-logo>", filename="checkam.png", disposition="inline")
+        return m
 
 
 class HuaweiSmn(Channel):
@@ -99,6 +146,7 @@ class HuaweiSmn(Channel):
     and, if people subscribe a phone number too, an SMS. The people on a topic are managed in the Huawei console, so this class sends
     the message and the console decides who receives it. SMN mail is plain text."""
     name = "huawei-smn"
+    by_person = False
 
     def enabled(self) -> bool:
         return all(config.env(k) for k in ("HUAWEI_SMN_PROJECT_ID", "HUAWEI_SMN_REGION", "HUAWEI_SMN_USER", "HUAWEI_SMN_PASSWORD", "HUAWEI_SMN_DOMAIN", "HUAWEI_SMN_TOPICS"))
@@ -126,23 +174,49 @@ class HuaweiSmn(Channel):
 CHANNELS: list[Channel] = [HuaweiSmn(), Smtp()]
 
 
-def _deliver(audience: str, text: str, link: str) -> None:
+def by_language(emails: list[str]) -> dict[str, list[str]]:
+    """The addresses that may receive mail, grouped by the language their holder chose. An address nobody confirmed is left out."""
+    out: dict[str, list[str]] = {}
+    for e in emails:
+        pref = store.mail_pref(e)
+        if pref["on"]:
+            out.setdefault(pref["lang"], []).append(e)
+    return out
+
+
+def _deliver(audience: str, text: str, link: str, fr: str = "") -> None:
     channels = [c for c in CHANNELS if c.enabled()]
     if not channels:
         return
-    emails = recipients(audience)
-    subject = f"{SUBJECT_PREFIX}: {text}"[:120]
-    plain, page = render(text, link)
+    groups = by_language(recipients(audience))
     for c in channels:
-        try:
-            c.send(audience, emails, subject, plain, page)
-        except Exception as e:   # a failed channel must never stop the others or the request
-            log.warning("notification by %s failed: %s", c.name, type(e).__name__)
+        for lang, emails in (groups.items() if c.by_person else [("en", [])]):
+            said = fr if lang == "fr" and fr else text
+            plain, page = render(said, link, lang)
+            try:
+                c.send(audience, emails, f"{SUBJECT_PREFIX}: {said}"[:120], plain, page)
+            except Exception as e:   # a failed channel must never stop the others or the request
+                log.warning("notification by %s failed: %s", c.name, type(e).__name__)
 
 
-def dispatch(audience: str, text: str, link: str = "", wait: bool = False) -> None:
+def can_mail() -> bool:
+    return Smtp().enabled()
+
+
+def send_code(email: str, code: str, lang: str) -> bool:
+    """Waits for the answer, because the person is looking at the screen. False when the mail server refused."""
+    subject, plain, page = render_code(code, lang)
+    try:
+        Smtp().send("", [email], subject, plain, page)
+        return True
+    except Exception as e:
+        log.warning("confirmation email failed: %s", type(e).__name__)
+        return False
+
+
+def dispatch(audience: str, text: str, link: str = "", wait: bool = False, fr: str = "") -> None:
     """Fire and forget. wait=True is for tests."""
-    t = threading.Thread(target=_deliver, args=(audience, text, link), daemon=True)
+    t = threading.Thread(target=_deliver, args=(audience, text, link, fr), daemon=True)
     t.start()
     if wait:
         t.join()

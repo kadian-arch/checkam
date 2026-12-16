@@ -65,8 +65,8 @@ def test_reports_are_listed_for_the_organisation_that_made_them_and_name_the_per
     assert r.status_code == 200
     rows = client.get("/analyst/reports", headers=mtn).json()["reports"]
     assert rows and all(x["issued_org"].lower() == "mtn" for x in rows) and rows[0]["issued_name"] == "Kum Donalsien Akwo"
-    from checkam.reports import short_name, fcfa
-    assert short_name("Kum Donalsien Akwo") == "Kum D. A." and short_name("Kum") == "Kum" and fcfa(71223000) == "71,223,000 FCFA"
+    from checkam.reports import Words, short_name
+    assert short_name("Kum Donalsien Akwo") == "Kum D. A." and short_name("Kum") == "Kum" and Words("en").fcfa(71223000) == "71,223,000 FCFA"
     orange = sign_in("orange3@scope.example", "operator", "Orange")
     assert all(x["issued_org"].lower() == "orange" for x in client.get("/analyst/reports", headers=orange).json()["reports"])
 
