@@ -1,0 +1,158 @@
+{
+  "visa_scholarship": [
+    "a fake visa or scholarship offer",
+    "une fausse offre de visa ou de bourse"
+  ],
+  "job": [
+    "a fake job offer",
+    "une fausse offre d'emploi"
+  ],
+  "exam": [
+    "a fake concours or admission offer",
+    "une fausse offre de concours ou d'admission"
+  ],
+  "investment": [
+    "a fake investment",
+    "un faux investissement"
+  ],
+  "loan": [
+    "a fake loan",
+    "un faux prêt"
+  ],
+  "reversal": [
+    "money 'sent by mistake'",
+    "l'argent « envoyé par erreur »"
+  ],
+  "credential": [
+    "someone after your PIN or account",
+    "quelqu'un qui veut votre code ou votre compte"
+  ],
+  "prize": [
+    "a fake prize",
+    "un faux gain"
+  ],
+  "seller": [
+    "a fake seller or shop",
+    "un faux vendeur ou une fausse boutique"
+  ],
+  "family": [
+    "a fake emergency from someone you know",
+    "une fausse urgence d'un proche"
+  ],
+  "romance": [
+    "a fake romance",
+    "une fausse relation amoureuse"
+  ],
+  "extortion": [
+    "blackmail or a threat",
+    "un chantage ou une menace"
+  ],
+  "official": [
+    "someone posing as an official",
+    "quelqu'un qui se fait passer pour une autorité"
+  ],
+  "advance_fee": [
+    "a fee asked before a promised gain",
+    "des frais demandés avant un gain promis"
+  ],
+  "phishing": [
+    "a link made to steal your login",
+    "un lien fait pour voler vos identifiants"
+  ],
+  "rental": [
+    "a fake rental or housing deposit",
+    "un faux loyer ou une fausse caution"
+  ],
+  "charity": [
+    "a fake charity appeal",
+    "un faux appel aux dons"
+  ],
+  "parcel": [
+    "a parcel held for a fee",
+    "un colis retenu contre des frais"
+  ],
+  "fake_page": [
+    "a fake page or document using a known name",
+    "une fausse page ou un faux document au nom d'une personne ou d'une marque connue"
+  ],
+  "account_blocked": [
+    "a fake \"your account is blocked\" notice",
+    "un faux avis de compte bloqué"
+  ],
+  "credential_request": [
+    "a request for a code, PIN or password",
+    "une demande de code, de PIN ou de mot de passe"
+  ],
+  "deposit_withdrawal_trap": [
+    "a deposit or withdrawal trap",
+    "un piège au dépôt ou au retrait"
+  ],
+  "family_emergency": [
+    "a fake family emergency",
+    "une fausse urgence familiale"
+  ],
+  "fake_agent_support": [
+    "a fake operator agent or customer service",
+    "un faux agent ou faux service client"
+  ],
+  "fake_concours_admission": [
+    "a fake exam or admission offer",
+    "un faux concours ou une fausse admission"
+  ],
+  "fake_document": [
+    "a fake document",
+    "un faux document"
+  ],
+  "fake_job": [
+    "a fake job offer",
+    "une fausse offre d'emploi"
+  ],
+  "fake_prize_promo": [
+    "a fake prize or promotion",
+    "un faux gain ou une fausse promotion"
+  ],
+  "fake_scholarship_visa": [
+    "a fake scholarship or visa offer",
+    "une fausse bourse ou un faux visa"
+  ],
+  "fake_seller_delivery": [
+    "a fake seller or delivery",
+    "un faux vendeur ou une fausse livraison"
+  ],
+  "fake_social_profile": [
+    "a fake social media profile",
+    "un faux profil sur les réseaux sociaux"
+  ],
+  "hacked_account_money": [
+    "a hacked account asking for money",
+    "un compte piraté qui demande de l'argent"
+  ],
+  "investment_ponzi_crypto": [
+    "a fake investment that promises to multiply your money",
+    "un faux investissement qui promet de multiplier votre argent"
+  ],
+  "loan_scam": [
+    "a fake loan",
+    "un faux prêt"
+  ],
+  "official_impersonation": [
+    "someone posing as an official",
+    "quelqu'un qui se fait passer pour un officiel"
+  ],
+  "phishing_link": [
+    "a link to a fake page",
+    "un lien vers une fausse page"
+  ],
+  "sim_swap": [
+    "a SIM swap",
+    "un vol de numéro par changement de SIM"
+  ],
+  "threat_extortion": [
+    "threats to get money",
+    "des menaces pour obtenir de l'argent"
+  ],
+  "wrong_number_reversal": [
+    "money \"sent by mistake\"",
+    "de l'argent « envoyé par erreur »"
+  ]
+}

@@ -13,27 +13,39 @@ from . import advice, privacy
 from .adapters import nvidia
 
 DECISION = {"scam": "Confirmed as a scam", "suspicious": "Kept as suspicious", "looks_genuine": "Judged genuine"}
-SAID = {"scam": "a scam", "suspicious": "suspicious", "looks_genuine": "genuine", "cant_tell": "can't tell"}
+WORDS = {
+    "en": {"decision": DECISION, "said": {"scam": "a scam", "suspicious": "suspicious", "looks_genuine": "genuine", "cant_tell": "can't tell"},
+           "answered": "CheckAm had answered {v}.", "kind": "Kind: {v}.", "seen": "Number {c} appears in {n} other checks.", "seen_one": "Number {c} appears in {n} other check.",
+           "unseen": "Number {c} has no other check.", "link": "Link: {v}.", "amount": "Amount in the message: {v} FCFA.",
+           "flags": "{n} reports from the public said the answer was wrong.", "flags_one": "{n} report from the public said the answer was wrong."},
+    "fr": {"decision": {"scam": "Arnaque confirmée", "suspicious": "Maintenu comme suspect", "looks_genuine": "Jugé authentique"},
+           "said": {"scam": "arnaque", "suspicious": "suspect", "looks_genuine": "authentique", "cant_tell": "impossible à dire"},
+           "answered": "CheckAm avait répondu : {v}.", "kind": "Type : {v}.", "seen": "Le numéro {c} apparaît dans {n} autres vérifications.", "seen_one": "Le numéro {c} apparaît dans {n} autre vérification.",
+           "unseen": "Le numéro {c} n'apparaît dans aucune autre vérification.", "link": "Lien : {v}.", "amount": "Montant dans le message : {v} FCFA.",
+           "flags": "{n} signalements du public ont dit que la réponse était fausse.", "flags_one": "{n} signalement du public a dit que la réponse était fausse."},
+}
 LIMIT = 500   # the note field's own limit
 FIGURE = re.compile(r"\[[A-Z_]+(?::[^\]]*)?\]|[0-9a-z]{3}-[a-z]{6}|(?:[a-z0-9-]+\.)+[a-z]{2,}|\d+(?:[.,]\d+)*", re.I)
-OPPOSITE = {"scam": re.compile(r"(?i)\b(genuine|legitimate|not a scam|safe)\b"), "looks_genuine": re.compile(r"(?i)\b(confirmed as a scam|is a scam|fraudulent)\b")}
+OPPOSITE = {"scam": re.compile(r"(?i)\b(genuine|legitimate|not a scam|safe|authentique|légitime|pas une arnaque|sans danger)\b"),
+            "looks_genuine": re.compile(r"(?i)\b(confirmed as a scam|is a scam|fraudulent|arnaque confirmée|est une arnaque|frauduleux|frauduleuse)\b")}
 
 
-def facts(check: dict, decision: str, flags: list[dict], seen: dict[str, int]) -> list[str]:
+def facts(check: dict, decision: str, flags: list[dict], seen: dict[str, int], lang: str = "en") -> list[str]:
     """Each sentence is one thing the record shows. Nothing is inferred."""
-    out = [f"{DECISION[decision]}."]
+    w = WORDS[lang if lang in WORDS else "en"]
+    out = [f"{w['decision'][decision]}."]
     if check.get("verdict") and check["verdict"] != decision:
-        out.append(f"CheckAm had answered {SAID.get(check['verdict'], check['verdict'])}.")
+        out.append(w["answered"].format(v=w["said"].get(check["verdict"], check["verdict"])))
     if decision != "looks_genuine" and check.get("scheme"):
-        out.append(f"Kind: {advice.label(check['scheme'], 'en') or check['scheme']}.")
+        out.append(w["kind"].format(v=advice.label(check["scheme"], lang) or check["scheme"]))
     for code, n in seen.items():
-        out.append(f"Number {code}" + (f" appears in {n} other check{'s' if n != 1 else ''}." if n else " has no other check."))
+        out.append(w["unseen" if not n else "seen_one" if n == 1 else "seen"].format(c=code, n=n))
     if check.get("links"):
-        out.append("Link: " + ", ".join(check["links"][:3]) + ".")
+        out.append(w["link"].format(v=", ".join(check["links"][:3])))
     if check.get("amount_fcfa"):
-        out.append(f"Amount in the message: {check['amount_fcfa']} FCFA.")
+        out.append(w["amount"].format(v=check["amount_fcfa"]))
     if flags:
-        out.append(f"{len(flags)} report{'s' if len(flags) != 1 else ''} from the public said the answer was wrong.")
+        out.append(w["flags_one" if len(flags) == 1 else "flags"].format(n=len(flags)))
     return out
 
 
@@ -44,8 +56,8 @@ def faithful(text: str, given: str, decision: str) -> bool:
             and not (decision in OPPOSITE and OPPOSITE[decision].search(text)))
 
 
-def draft(check: dict, decision: str, flags: list[dict], seen: dict[str, int]) -> dict:
-    said = facts(check, decision, flags, seen)
+def draft(check: dict, decision: str, flags: list[dict], seen: dict[str, int], lang: str = "en") -> dict:
+    said = facts(check, decision, flags, seen, lang)
     plain = ""
     for s in said:   # whole sentences only, as many as the field holds
         if len(plain) + len(s) + 1 > LIMIT:
@@ -53,7 +65,7 @@ def draft(check: dict, decision: str, flags: list[dict], seen: dict[str, int]) -
         plain = f"{plain} {s}".strip()
     if nvidia.enabled():
         told = nvidia.chat([
-            {"role": "system", "content": "You help a fraud analyst write the note kept beside a decision. Rewrite the facts as one or two plain sentences in English. "
+            {"role": "system", "content": "You help a fraud analyst write the note kept beside a decision. Rewrite the facts as one or two plain sentences in " + ("French" if lang == "fr" else "English") + ". "
                                           "Use only the facts given. Add no reason, guess, name, number or advice. Output only the note."},
             {"role": "user", "content": json.dumps({"facts": said}, ensure_ascii=False)}], agent="Desk", action="draft_note", max_tokens=160, timeout=20)
         told = privacy.mask(re.sub(r"(?s)<think>.*?</think>", "", told or "").strip().strip('"'))

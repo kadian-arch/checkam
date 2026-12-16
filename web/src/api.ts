@@ -30,12 +30,13 @@ async function call<T>(path: string, init: RequestInit = {}, token?: string): Pr
   const headers: Record<string, string> = { ...(init.headers as Record<string, string>) };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (init.body && !(init.body instanceof FormData)) headers["Content-Type"] = "application/json";
-  const r = await fetch(path, { ...init, headers });
+  const read = !init.method; // a page being loaded, not an action: the workspace offers to try again
+  const r = await fetch(path, { ...init, headers }).catch(() => { throw Object.assign(new Error("CheckAm cannot be reached. Check your connection and try again."), { read }); });
   if (r.status === 401) throw Object.assign(new Error("signed-out"), { status: 401 });
   if (!r.ok) {
     // the server answers with a sentence, or with a list of what is wrong with the form: say it in words
     const d = (await r.json().catch(() => ({}))).detail;
-    throw new Error(typeof d === "string" ? d : Array.isArray(d) ? d.map((x: { loc?: unknown[]; msg?: string }) => `${(x.loc ?? []).slice(-1)[0] ?? ""} ${x.msg ?? ""}`.trim()).join("; ") : r.statusText);
+    throw Object.assign(new Error(typeof d === "string" ? d : Array.isArray(d) ? d.map((x: { loc?: unknown[]; msg?: string }) => `${(x.loc ?? []).slice(-1)[0] ?? ""} ${x.msg ?? ""}`.trim()).join("; ") : r.statusText), { status: r.status, read });
   }
   return r.json();
 }
@@ -180,7 +181,7 @@ export const api = {
   stats: (t: string, operator = "") => call<any>(`/analyst/stats${operator ? `?operator=${operator}` : ""}`, {}, t),
   sameStory: (t: string) => call<{ available: boolean; groups: any[] }>("/analyst/same-story", {}, t),
   campaigns: (t: string) => call<{ campaigns: any[]; checks: any }>("/analyst/campaigns", {}, t),
-  dossier: (t: string, id: string) => call<any>(`/analyst/campaigns/${id}`, {}, t),
+  dossier: (t: string, id: string, lang = "en") => call<any>(`/analyst/campaigns/${id}?lang=${lang}`, {}, t),
   checks: (t: string) => call<{ checks: any[]; stats: any }>("/analyst/checks", {}, t),
   publish: (t: string, body: any) => call<any>("/analyst/alerts", { method: "POST", body: JSON.stringify(body) }, t),
   afterAction: (b: { acted: string; verdict: string; scheme: string; brands: string[]; why: string[]; language: string }) =>
@@ -192,8 +193,8 @@ export const api = {
   flags: (t: string) => call<{ flags: any[] }>("/analyst/flags", {}, t),
   review: (t: string, id: string, action: "confirm" | "dismiss", verdict: string, note: string) =>
     call<any>(`/analyst/flags/${id}`, { method: "POST", body: JSON.stringify({ action, verdict, note }) }, t),
-  draftNote: (t: string, checkId: string, verdict: string) =>
-    call<{ note: string; by: "model" | "rules" }>(`/analyst/checks/${checkId}/draft-note`, { method: "POST", body: JSON.stringify({ verdict }) }, t),
+  draftNote: (t: string, checkId: string, verdict: string, lang = "en") =>
+    call<{ note: string; by: "model" | "rules" }>(`/analyst/checks/${checkId}/draft-note`, { method: "POST", body: JSON.stringify({ verdict, lang }) }, t),
   correct: (t: string, checkId: string, verdict: string, note: string) =>
     call<any>(`/analyst/checks/${checkId}/correct`, { method: "POST", body: JSON.stringify({ action: "confirm", verdict, note }) }, t),
   memory: (t: string) => call<{ health: any; memories: any[] }>("/analyst/memory", {}, t),

@@ -107,11 +107,11 @@ export default function Site() {
       <header className="masthead">
         <a className="brand" href="/" aria-label="CheckAm"><Logo /><span>Check<b>Am</b></span></a>
         <nav className="links" aria-label={t.nav_menu}>
-          <a href="/pay" aria-current={page === "pay" ? "page" : undefined}>{t.nav_pay}</a>
-          <a href="/call" aria-current={page === "call" ? "page" : undefined}>{t.nav_call}</a>
           <a href="/#how">{t.nav_how}</a>
           <a href="/#alerts">{t.nav_alerts}</a>
           <a href="/library" aria-current={page === "library" ? "page" : undefined}>{t.nav_library}</a>
+          <a href="/pay" aria-current={page === "pay" ? "page" : undefined}>{t.nav_pay}</a>
+          <a href="/call" aria-current={page === "call" ? "page" : undefined}>{t.nav_call}</a>
         </nav>
         <Menu t={t} />
         <div className="actions">
@@ -160,7 +160,7 @@ export default function Site() {
       <footer className="foot">
         <div className="brand small"><Logo /><span>Check<b>Am</b></span></div>
         <p>{t.footer_data}</p>
-        <p className="foot-links"><a href="/paid">{t.nav_paid}</a> · <a href="/library">{t.nav_library}</a> · <a href="/privacy">{t.privacy_title}</a> · <a href="/terms">{t.terms_title}</a> · <a href="/analyst">{t.footer_analysts}</a> · <a href={whatsapp(lang)} target="_blank" rel="noopener">WhatsApp</a> · <a href="https://t.me/checkam_bot" target="_blank" rel="noopener">Telegram</a> · <Feedback lang={lang} /></p>
+        <p className="foot-links"><a href="/paid">{t.nav_paid}</a> · <a href="/privacy">{t.privacy_title}</a> · <a href="/terms">{t.terms_title}</a> · <a href="/analyst">{t.footer_analysts}</a> · <a href={whatsapp(lang)} target="_blank" rel="noopener">WhatsApp</a> · <a href="https://t.me/checkam_bot" target="_blank" rel="noopener">Telegram</a> · <Feedback lang={lang} /></p>
       </footer>
     </div>
   );
@@ -182,8 +182,8 @@ function Menu({ t }: { t: Dict }) {
     <details className="menu" ref={box} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary aria-label={t.nav_menu}><span aria-hidden>☰</span></summary>
       <div onClick={(e) => { if ((e.target as HTMLElement).closest("a") && box.current) box.current.open = false; }}>
-        <a href="/pay">{t.nav_pay}</a><a href="/call">{t.nav_call}</a><a href="/paid">{t.nav_paid}</a>
-        <a href="/#how">{t.nav_how}</a><a href="/#alerts">{t.nav_alerts}</a><a href="/library">{t.nav_library}</a><a href="/privacy">{t.privacy_title}</a>
+        <a href="/#how">{t.nav_how}</a><a href="/#alerts">{t.nav_alerts}</a><a href="/library">{t.nav_library}</a>
+        <a href="/pay">{t.nav_pay}</a><a href="/call">{t.nav_call}</a><a href="/paid">{t.nav_paid}</a><a href="/privacy">{t.privacy_title}</a>
       </div>
     </details>
   );
@@ -286,6 +286,7 @@ ${t.followup_prefix} ${a})`; setText(more); setCard(null); go(sender, more, card
       <div className="hero-copy">
         <p className="eyebrow"><span className="dot" />{t.eyebrow}</p>
         <h1>{t.hero_1}<br /><em>{t.hero_2}</em></h1>
+        <p className="lede">{t.hero_sub}</p>
         {/* the two urgent doors sit under the headline: the call first, since seconds matter there */}
         <p className="doors">
           <a href="/call" className="door stop"><Icon name="phone" /><b>{t.call_entry}</b> <span>{t.call_entry_sub}</span><i aria-hidden>→</i></a>
@@ -396,7 +397,6 @@ ${t.followup_prefix} ${a})`; setText(more); setCard(null); go(sender, more, card
             </details>
           )}
         </div>
-        <p className="lede">{t.hero_sub}</p>
       </div>
     </section>
   );
