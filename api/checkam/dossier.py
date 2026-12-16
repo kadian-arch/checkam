@@ -28,7 +28,18 @@ def overview() -> dict:
     return {"campaigns": out, "run_id": trace.run_id, "checks": store.check_stats()}
 
 
-def investigate(campaign_id: str | None) -> dict:
+# the sentences CheckAm writes itself when no model answers, and the actions it always recommends
+WORDS = {
+    "en": {"name": "Campaign {n}", "summary": "{n} records linked by {links}.", "limits": "Linked records show a shared signal, not proof of one person behind them.",
+           "ask": "Ask operators to review number {n}", "publish": "Publish the public alert below in English and French"},
+    "fr": {"name": "Campagne {n}", "summary": "{n} éléments reliés par : {links}.", "limits": "Des éléments reliés montrent un signal commun, pas la preuve qu'une seule personne est derrière.",
+           "ask": "Demander aux opérateurs d'examiner le numéro {n}", "publish": "Publier l'alerte ci-dessous en français et en anglais"},
+}
+
+
+def investigate(campaign_id: str | None, lang: str = "en") -> dict:
+    """lang is the language of the analyst's own page; the public alert is always drafted in both."""
+    say = WORDS[lang if lang in WORDS else "en"]
     trace = Trace()
     camps = world.campaigns(trace, agent="Planner")
     if not camps:
@@ -78,20 +89,20 @@ def investigate(campaign_id: str | None) -> dict:
          "\nReturn {\"name\": short campaign name, \"summary\": 2-3 sentences, \"how_it_works\": 1-2 sentences, \"limitations\": 1 sentence, "
          "\"alert_title\": max 10 words, \"alert_title_fr\": the same title in French, \"alert_en\": max 60 words for the public, \"alert_fr\": same in French}"
          "\nThe public alert is for ordinary people: name at most the two main kinds of scam, in the words given in kinds_of_scam_en and kinds_of_scam_fr, "
-         "never a code-like label. Write the French as natural French, not a word-for-word translation."},
+         "never a code-like label. Write the French as natural French, not a word-for-word translation." +
+         ("\nWrite name, summary, how_it_works and limitations in natural French." if lang == "fr" else "")},
     ], model=config.MODEL_REASON, trace=trace, agent="Reporter", action="write_dossier", max_tokens=900)
     d = llm or {}
-    name = d.get("name") or f"Campaign {camp['id'][-6:]}"
+    name = d.get("name") or say["name"].format(n=camp["id"][-6:])
     alert_en = d.get("alert_en") or (f"Warning: {len(camp['members'])} linked scam reports. " +
                                      (f"Numbers {', '.join(camp['numbers'][:3])} are involved. " if camp["numbers"] else "") +
                                      "Never send money or a code to a number in a message. Check with your operator first.")
     dossier = {
         "run_id": trace.run_id, "campaign_id": camp["id"], "name": name,
-        "summary": d.get("summary") or f"{len(camp['members'])} records linked by {', '.join(facts['links'][:2])}.",
-        "how_it_works": d.get("how_it_works", ""), "limitations": d.get("limitations") or "Linked records show a shared signal, not proof of one person behind them.",
+        "summary": d.get("summary") or say["summary"].format(n=len(camp["members"]), links=", ".join(facts["links"][:2])),
+        "how_it_works": d.get("how_it_works", ""), "limitations": d.get("limitations") or say["limits"],
         "facts": facts, "members": members, "numbers": num_stats, "links": camp["links"], "review": review,
-        "recommended_actions": ([f"Ask operators to review number {n}" for n in camp["numbers"][:3]] +
-                                ["Publish the public alert below in English and French"]),
+        "recommended_actions": ([say["ask"].format(n=n) for n in camp["numbers"][:3]] + [say["publish"]]),
         "alert": {"title": d.get("alert_title") or name, "title_fr": d.get("alert_title_fr", ""), "body_en": alert_en, "body_fr": d.get("alert_fr", ""),
                   "numbers": camp["numbers"][:5]},
     }

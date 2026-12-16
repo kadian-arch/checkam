@@ -27,7 +27,7 @@ def test_the_right_people_get_the_email(monkeypatch):
 def test_the_email_is_branded_escaped_and_has_a_plain_text_version(monkeypatch):
     plain, page = notifier.render("MTN <b>published</b> an alert", "A-1")
     assert "CheckAm" in page and "#f5a524" in page and "Fraud intelligence for Cameroon" in page and "&lt;b&gt;" in page and "<b>published" not in page
-    assert "Sign in" in plain and "/analyst" in plain and "password" in plain
+    assert "Sign in" in plain and "/analyst" in plain and "password" not in plain
 
 
 def test_a_failing_channel_never_stops_the_others_or_the_caller(monkeypatch):

@@ -33,12 +33,10 @@ SUBJECT_PREFIX = "CheckAm"
 LOGO = Path(__file__).resolve().parent / "assets" / "mail-logo.png"
 TEXT = {
     "en": {"tag": "Fraud intelligence for Cameroon", "label": "Workspace notice", "open": "Open the workspace", "sign_in": "Sign in to read it:",
-           "safe": "CheckAm never asks for your password, your authenticator code or money by email. If a message does, do not reply. Type checkam.me yourself and sign in there.",
            "why": "You receive this because you turned on email for your CheckAm workspace account. You can turn it off in the workspace, under Notifications.",
            "code_label": "Confirm your email", "code_text": "Type this code in the workspace to receive your notices and weekly reports by email.",
            "code_life": "The code works for 15 minutes. If you did not ask for it, ignore this message and nothing will be sent to you.", "code_why": "Sent because someone signed in to this CheckAm account asked for a code.", "code_subject": "Your CheckAm confirmation code"},
     "fr": {"tag": "Analyse de la fraude pour le Cameroun", "label": "Avis de l'espace de travail", "open": "Ouvrir l'espace de travail", "sign_in": "Connectez-vous pour le lire :",
-           "safe": "CheckAm ne demande jamais votre mot de passe, votre code d'authentification ou de l'argent par e-mail. Si un message le fait, ne répondez pas. Tapez vous-même checkam.me et connectez-vous.",
            "why": "Vous recevez ce message parce que vous avez activé les e-mails de votre compte CheckAm. Vous pouvez les désactiver dans l'espace de travail, sous Notifications.",
            "code_label": "Confirmez votre e-mail", "code_text": "Tapez ce code dans l'espace de travail pour recevoir vos avis et vos rapports hebdomadaires par e-mail.",
            "code_life": "Le code est valable 15 minutes. Si vous ne l'avez pas demandé, ignorez ce message et rien ne vous sera envoyé.", "code_why": "Envoyé parce qu'une personne connectée à ce compte CheckAm a demandé un code.", "code_subject": "Votre code de confirmation CheckAm"},
@@ -76,8 +74,7 @@ def _page(lang: str, label: str, body: str, foot: str) -> str:
 <tr><td style="background:#f5a524;height:4px;line-height:4px;font-size:0">&nbsp;</td></tr>
 <tr><td style="padding:30px 28px 32px;{sans}"><p style="margin:0 0 10px;color:#8a5a00;font-size:13px;font-weight:600">{html.escape(label)}</p>
 {body}</td></tr>
-<tr><td style="padding:18px 28px;background:#f6f4ef;color:#3d4858;font-size:13px;line-height:20px;{sans}">{html.escape(t["safe"])}</td></tr>
-<tr><td style="padding:16px 28px 22px;color:#5f6b7b;font-size:12px;line-height:18px;{sans}">{html.escape(foot)}<br><a href="{html.escape(SITE)}" style="color:#5f6b7b">checkam.me</a></td></tr>
+<tr><td style="padding:18px 28px 22px;border-top:1px solid #e6e2d8;color:#5f6b7b;font-size:12px;line-height:18px;{sans}">{html.escape(foot)}<br><a href="{html.escape(SITE)}" style="color:#5f6b7b">checkam.me</a></td></tr>
 </table></td></tr></table></body></html>"""
 
 
@@ -86,7 +83,7 @@ def render(text: str, link: str = "", lang: str = "en") -> tuple[str, str]:
     lang = lang if lang in TEXT else "en"
     t = TEXT[lang]
     url = f"{SITE}/analyst" + (f"?alert={link}" if link else "")
-    plain = f"CheckAm\n\n{text}\n\n{t['sign_in']} {url}\n\n{t['safe']}\n\n{t['why']}"
+    plain = f"CheckAm\n\n{text}\n\n{t['sign_in']} {url}\n\n{t['why']}"
     body = f"""<p style="margin:0 0 26px;font-size:20px;line-height:29px;font-weight:600">{html.escape(text)}</p>
 <table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:#0f1620;border-radius:8px"><a href="{html.escape(url)}" style="display:inline-block;padding:14px 26px;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600">{html.escape(t["open"])}</a></td></tr></table>"""
     return plain, _page(lang, t["label"], body, t["why"])
@@ -96,7 +93,7 @@ def render_code(code: str, lang: str = "en") -> tuple[str, str, str]:
     """The email that proves an address belongs to the account holder: subject, plain text, HTML."""
     lang = lang if lang in TEXT else "en"
     t = TEXT[lang]
-    plain = f"CheckAm\n\n{t['code_text']}\n\n{code}\n\n{t['code_life']}\n\n{t['safe']}"
+    plain = f"CheckAm\n\n{t['code_text']}\n\n{code}\n\n{t['code_life']}"
     body = f"""<p style="margin:0 0 20px;font-size:17px;line-height:26px">{html.escape(t["code_text"])}</p>
 <p style="margin:0 0 20px;padding:16px 0;background:#f6f4ef;border-radius:10px;text-align:center;font-size:34px;line-height:40px;font-weight:700;letter-spacing:8px">{html.escape(code)}</p>
 <p style="margin:0;color:#3d4858;font-size:14px;line-height:21px">{html.escape(t["code_life"])}</p>"""

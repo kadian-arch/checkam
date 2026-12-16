@@ -10,7 +10,8 @@
     "test:offline": "node scripts/offline-selftest.mjs",
     "test:pay": "node scripts/pay-questions-selftest.mjs",
     "test:call": "node scripts/call-selftest.mjs",
-    "test": "npm run test:offline && npm run test:pay && npm run test:call"
+    "test:desk": "node scripts/desk-words-selftest.mjs",
+    "test": "npm run test:desk && npm run test:offline && npm run test:pay && npm run test:call"
   },
   "dependencies": {
     "qrcode": "^1.5.4",

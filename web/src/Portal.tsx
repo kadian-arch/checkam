@@ -1,20 +1,17 @@
-import { useEffect, useMemo, useState, Fragment, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, Fragment, type ReactNode } from "react";
 import { api, type LoginResult } from "./api";
-import { pickLang } from "./i18n";
+import { L, action, cap, day, deskLang, kindCount, num, opName, said, short, signal, tag, when, useDeskLang } from "./desk";
+import { Login, ROLE_LABEL, Shell, type Filter, type Go, type Session, type View } from "./DeskFrame";
+import "./desk.css";
 import Logo from "./Logo";
 import TraceView from "./TraceView";
 
-const ROLE_LABEL: Record<string, string> = { admin: "Administrator", analyst: "CheckAm desk", regulator: "Authority", operator: "Operator fraud team", judge: "Judge" };
 const KEY = "checkam.analyst";
-type Session = { token: string; name: string; org: string; role: string };
-type Filter = { label: string; flagged?: boolean; scamType?: string; number?: string; operator?: string };
-type View = { name: "overview" } | { name: "campaigns" } | { name: "dossier"; id: string } | { name: "checks"; filter?: Filter } | { name: "memory" } | { name: "alerts" } | { name: "admin" } | { name: "watchlist" } | { name: "oversight" } | { name: "reports" } | { name: "contributions" } | { name: "feedback"; id?: string } | { name: "notifications" }
-  | { name: "check"; id: string } | { name: "number"; code: string } | { name: "alert"; id: string };
-type Go = (v: View) => void;
-// what each detail page belongs to in the left rail
-const PARENT: Record<string, string> = { dossier: "campaigns", check: "checks", number: "checks", alert: "alerts" };
+// the page a detail belongs to in the side menu
+const PARENT: Record<string, View["name"]> = { dossier: "campaigns", check: "checks", number: "checks", alert: "alerts" };
 
 export default function Portal() {
+  const lang = useDeskLang();
   const [s, setS] = useState<Session | null>(() => {
     try { return JSON.parse(sessionStorage.getItem(KEY) ?? "null"); } catch { return null; }
   });
@@ -22,169 +19,42 @@ export default function Portal() {
     setS(x);
     try { x ? sessionStorage.setItem(KEY, JSON.stringify(x)) : sessionStorage.removeItem(KEY); } catch {}
   };
-  useEffect(() => { document.title = "CheckAm Intel"; document.documentElement.dataset.theme = "dark"; }, []);
+  useEffect(() => { document.title = lang === "fr" ? "CheckAm Intel : espace de travail" : "CheckAm Intel: workspace"; document.documentElement.dataset.theme = "dark"; }, [lang]);
   return s ? <Desk s={s} out={() => save(null)} /> : <Login onIn={save} />;
 }
 
-function Login({ onIn }: { onIn: (s: Session) => void }) {
-  const [email, setEmail] = useState("");
-  const [pw, setPw] = useState("");
-  const [err, setErr] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [step, setStep] = useState<"password" | "setupcode" | "setup" | "code" | "recovery" | "reset">("password");
-  const [rc, setRc] = useState({ reset_code: "", second_code: "", new_password: "" });
-  const [done, setDone] = useState("");
-  const [challenge, setChallenge] = useState("");
-  const [code, setCode] = useState("");
-  const [key, setKey] = useState<{ secret: string; uri: string } | null>(null);
-  const [saved, setSaved] = useState<{ session: Session; codes: string[] } | null>(null);
-  const [qr, setQr] = useState("");
-  // the QR code is made in the browser from the key; it is loaded only on this screen
-  useEffect(() => { if (key) import("qrcode").then((m) => m.toDataURL(key.uri, { margin: 1, width: 220 })).then(setQr).catch(() => setQr("")); }, [key]);
-  const session = (r: LoginResult): Session => ({ token: r.token ?? "", name: r.analyst?.name ?? "", org: r.analyst?.org ?? "", role: r.analyst?.role ?? "" });
-  const run = async (f: () => Promise<void>, fallback: string) => {
-    setBusy(true);
-    setErr("");
-    try { await f(); } catch (e) { setErr((e as Error).message || fallback); } finally { setBusy(false); }
-  };
-  const password = (e: React.FormEvent) => {
-    e.preventDefault();
-    run(async () => {
-      let r: LoginResult;
-      try { r = await api.login(email, pw); } catch { throw new Error("Wrong email or password."); }
-      if (r.token) return onIn(session(r));
-      setChallenge(r.challenge ?? "");
-      setCode("");
-      if (r.step === "setup" && r.setup_code_required) return setStep("setupcode");
-      if (r.step === "setup") setKey(await api.twofaStart(r.challenge ?? ""));
-      setStep(r.step === "setup" ? "setup" : "code");
-    }, "Could not sign in.");
-  };
-  const withSetupCode = (e: React.FormEvent) => {
-    e.preventDefault();
-    run(async () => { setKey(await api.twofaStart(challenge, code.trim())); setCode(""); setStep("setup"); }, "That set-up code is not right. Ask your administrator for a new one.");
-  };
-  const second = (e: React.FormEvent) => {
-    e.preventDefault();
-    run(async () => {
-      if (step === "setup") {
-        const r = await api.twofaSetup(challenge, code);
-        setSaved({ session: session(r), codes: r.recovery_codes ?? [] });
-        setStep("recovery");
-      } else {
-        onIn(session(await api.twofaVerify(challenge, code)));
-      }
-    }, "That code did not work.");
-  };
-  const doReset = (e: React.FormEvent) => {
-    e.preventDefault();
-    run(async () => { await api.resetPassword({ email, ...rc }); setDone("Your password is changed. Sign in with the new one."); setRc({ reset_code: "", second_code: "", new_password: "" }); setPw(""); setStep("password"); }, "Those details are not right. Ask your administrator for a new reset code.");
-  };
-  const grouped = (key?.secret.match(/.{1,4}/g) ?? []).join(" ");
-  return (
-    <div className="gate">
-      <aside className="gate-art">
-        <a className="brand" href="/"><Logo /><span>Check<b>Am</b> <small>Intel</small></span></a>
-        <h1>See the campaign,<br />not just the message.</h1>
-        <p>Citizen checks, scam reports and public alerts, linked into campaigns you can act on. Every link carries its evidence.</p>
-        <ul className="gate-points">
-          <li>Scam reports and checks linked into campaigns you can act on</li>
-          <li>Every link shows the evidence behind it</li>
-          <li>Public alerts are signed before they go out</li>
-        </ul>
-      </aside>
-      {step === "password" && (
-        <form className="gate-form" onSubmit={password}>
-          <h2>Sign in to the workspace</h2>
-          <p className="muted small">Accounts are created by an administrator for verified operators, banks, authorities and fraud teams.</p>
-          <label className="field"><span>Work email</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required /></label>
-          <label className="field"><span>Password</span><input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" required /></label>
-          <button className="primary" disabled={busy}>{busy ? "Signing in" : "Sign in"}</button>
-          {err && <p className="error" role="alert">{err}</p>}
-          {done && <p role="status" className="muted small">{done}</p>}
-          <button type="button" className="link small" onClick={() => { setStep("reset"); setErr(""); setDone(""); }}>Forgot your password?</button>
-          <a className="link small" href="/">← Back to CheckAm</a>
-        </form>
-      )}
-      {step === "reset" && (
-        <form className="gate-form" onSubmit={doReset}>
-          <h2>Reset your password</h2>
-          <p className="muted small">Ask your CheckAm administrator for a one-time reset code (in person or by a call). You also need the 6-digit code from your authenticator app, or a recovery code. Without both, nobody can reset your password.</p>
-          <label className="field"><span>Work email</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
-          <label className="field"><span>Reset code</span><input value={rc.reset_code} onChange={(e) => setRc({ ...rc, reset_code: e.target.value })} autoComplete="off" placeholder="xxxx-xxxx-xxxx-xxxx" required /></label>
-          <label className="field"><span>Authenticator code or recovery code</span><input value={rc.second_code} onChange={(e) => setRc({ ...rc, second_code: e.target.value })} autoComplete="one-time-code" /></label>
-          <label className="field"><span>New password (12 characters or more)</span><input type="password" value={rc.new_password} onChange={(e) => setRc({ ...rc, new_password: e.target.value })} autoComplete="new-password" required /></label>
-          <button className="primary" disabled={busy || rc.new_password.length < 12 || rc.reset_code.length < 10}>{busy ? "Checking" : "Change my password"}</button>
-          {err && <p className="error" role="alert">{err}</p>}
-          <button type="button" className="link small" onClick={() => { setStep("password"); setErr(""); }}>← Back to sign-in</button>
-        </form>
-      )}
-      {step === "setupcode" && (
-        <form className="gate-form" onSubmit={withSetupCode}>
-          <h2>Your set-up code</h2>
-          <p className="muted small">Your administrator gave you a one-time set-up code for this account. Type it here to add CheckAm to your authenticator app. It works once and expires after three days.</p>
-          <label className="field"><span>Set-up code</span><input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" maxLength={20} placeholder="xxxx-xxxx-xxxx" required autoFocus /></label>
-          <button className="primary" disabled={busy || code.trim().length < 10}>{busy ? "Checking" : "Continue"}</button>
-          {err && <p className="error" role="alert">{err}</p>}
-          <button type="button" className="link small" onClick={() => { setStep("password"); setErr(""); setPw(""); setCode(""); }}>← Start again</button>
-        </form>
-      )}
-      {step === "setup" && (
-        <form className="gate-form" onSubmit={second}>
-          <h2>Set up two-step sign-in</h2>
-          <p className="muted small">This account can change and delete things, so a password alone is not enough. Add CheckAm to an authenticator app once (Google Authenticator, Microsoft Authenticator, Authy or 1Password).</p>
-          {qr && <img className="setup-qr" src={qr} alt="QR code that adds CheckAm to your authenticator app" width={200} height={200} />}
-          <ol className="setup-steps">
-            <li>On your phone, open the app, choose to add an account and scan the code above. Signing in from your phone? <a href={key?.uri}>Tap here to open the app instead</a>.</li>
-            <li>Cannot scan? Choose to enter a setup key and type this one (spaces do not matter):<div className="setup-key mono" aria-label="Setup key">{grouped}</div>
-              <button type="button" className="link small" onClick={() => navigator.clipboard?.writeText(key?.secret ?? "")}>Copy the key</button></li>
-            <li>Type the 6-digit code the app now shows:</li>
-          </ol>
-          <label className="field"><span>6-digit code</span><input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" maxLength={7} required /></label>
-          <button className="primary" disabled={busy || code.replace(/\s/g, "").length !== 6}>{busy ? "Checking" : "Confirm and continue"}</button>
-          {err && <p className="error" role="alert">{err}</p>}
-          <button type="button" className="link small" onClick={() => { setStep("password"); setErr(""); setPw(""); }}>← Start again</button>
-        </form>
-      )}
-      {step === "code" && (
-        <form className="gate-form" onSubmit={second}>
-          <h2>Enter your code</h2>
-          <p className="muted small">Open your authenticator app and type the 6-digit code for CheckAm. Lost your phone? Type one of your recovery codes instead (like a1b2-c3d4). Each works once.</p>
-          <label className="field"><span>Code</span><input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" maxLength={9} required autoFocus /></label>
-          <button className="primary" disabled={busy || code.trim().length < 6}>{busy ? "Checking" : "Sign in"}</button>
-          {err && <p className="error" role="alert">{err}</p>}
-          <button type="button" className="link small" onClick={() => { setStep("password"); setErr(""); setPw(""); }}>← Back</button>
-        </form>
-      )}
-      {step === "recovery" && saved && (
-        <div className="gate-form">
-          <h2>Save your recovery codes</h2>
-          <p className="muted small">If you lose your phone, each of these signs you in once. They are shown only now. Store them somewhere safe, away from the phone (a password manager is ideal).</p>
-          <ul className="recovery mono">{saved.codes.map((c) => <li key={c}>{c}</li>)}</ul>
-          <button type="button" className="ghost" onClick={() => navigator.clipboard?.writeText(saved.codes.join("\n"))}>Copy all</button>
-          <button type="button" className="primary" onClick={() => onIn(saved.session)}>I have saved them, continue</button>
-        </div>
-      )}
-    </div>
-  );
+// where an email link points: /analyst?alert=A-… opens that alert, and a feedback number opens the feedback page
+function landing(): View {
+  const id = new URLSearchParams(location.search).get("alert") ?? "";
+  if (id) history.replaceState(null, "", "/analyst");
+  return /^FB-/.test(id) ? { name: "feedback", id } : id ? { name: "alert", id } : history.state?.desk ?? { name: "overview" };
 }
 
 function Desk({ s, out }: { s: Session; out: () => void }) {
-  // a stack of the pages visited: every record opens its own page and Back returns to the one before
-  const [stack, setStack] = useState<View[]>([{ name: "overview" }]);
-  const view = stack[stack.length - 1];
-  const go: Go = (v) => setStack((st) => [...st, v]);
-  const back = () => setStack((st) => (st.length > 1 ? st.slice(0, -1) : st));
+  // each page is a step of the browser's own history, so its Back button, a swipe and a reload all behave as people expect
+  const [view, setView] = useState<View>(landing);
+  const move = (v: View, depth: number) => { history.pushState({ desk: v, depth }, ""); setView(v); window.scrollTo(0, 0); };
+  const go: Go = (v) => move(v, (history.state?.depth ?? 0) + 1);
+  const top: Go = (v) => move(v, 0);
+  const back = () => (history.state?.depth ? history.back() : top({ name: PARENT[view.name] ?? "overview" } as View));
+  useEffect(() => {
+    const f = (e: PopStateEvent) => setView(e.state?.desk ?? { name: "overview" });
+    window.addEventListener("popstate", f);
+    return () => window.removeEventListener("popstate", f);
+  }, []);
   const [toast, setToast] = useState("");
-  const say = (m: string) => { setToast(m); window.clearTimeout((say as unknown as { t?: number }).t); (say as unknown as { t?: number }).t = window.setTimeout(() => setToast(""), 8000); };
+  const timer = useRef(0);
+  const say = (m: string) => { setToast(L(m)); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setToast(""), 8000); };
   const desk = s.role === "admin" || s.role === "analyst";
-  const nav: [View["name"], string][] = [["overview", "Overview"],
-    ...(s.role !== "operator" ? [["campaigns", "Campaigns"] as [View["name"], string]] : []), ["checks", "Citizen checks"], ["watchlist", "Watchlist"],
-    ...(s.role === "regulator" || s.role === "judge" || desk ? [["oversight", "Operators"] as [View["name"], string]] : []),
-    ...(desk ? [["memory", "Review & memory"] as [View["name"], string]] : []), ["alerts", "Published alerts"], ...(s.role === "admin" ? [["feedback", "Feedback"] as [View["name"], string]] : []), ["reports", "Reports"],
-    ...(desk ? [["contributions", "Contributions"] as [View["name"], string]] : []),  // the contributions permission (access.py): admin and analyst only
-    ...(s.role === "admin" ? [["admin", "Administration"] as [View["name"], string]] : [])];
-  const guard = (p: Promise<any>) => p.catch((e) => { if (e.status === 401) out(); throw e; });
+  const leave = () => { history.replaceState(null, "", "/analyst"); out(); };
+  // a page that could not be loaded says so and can be loaded again, instead of waiting for ever
+  const [stuck, setStuck] = useState<{ why: string; go: number }>({ why: "", go: 0 });
+  useEffect(() => setStuck((x) => ({ ...x, why: "" })), [view]);
+  const guard = (p: Promise<any>) => p.catch((e) => {
+    if (e.status === 401) leave();
+    else if (e.read && e.status !== 404) setStuck((x) => ({ ...x, why: e.status >= 500 || !e.message ? "Something went wrong. Try again." : e.message }));
+    throw e;
+  });
   const [notes, setNotes] = useState<{ unread: number; items: any[] }>({ unread: 0, items: [] });
   useEffect(() => {
     const load = () => api.notifications(s.token).then(setNotes).catch(() => {});
@@ -192,44 +62,33 @@ function Desk({ s, out }: { s: Session; out: () => void }) {
     const t = window.setInterval(load, 60000);
     return () => window.clearInterval(t);
   }, [s.token]);
-  const here = PARENT[view.name] ?? view.name;
+  useEffect(() => { if (view.name === "notifications" && notes.unread) api.notificationsRead(s.token).then(() => setNotes((n) => ({ ...n, unread: 0 }))).catch(() => {}); }, [view.name, notes.unread]);
+  const deep = view.name in PARENT || (view.name === "checks" && !!view.filter);
+  const ctx = { token: s.token, guard, go };
   return (
-    <div className="desk">
-      <aside className="rail">
-        <a className="brand" href="/"><Logo /><span>Check<b>Am</b> <small>Intel</small></span></a>
-        <div className="rail-body">
-        <nav>
-          {nav.map(([k, label]) => (
-            <button key={k} className={here === k ? "on" : ""} onClick={() => setStack([{ name: k } as View])}>{label}</button>
-          ))}
-        </nav>
-        <div className="notes">
-          <button className="link small" onClick={() => { setStack([{ name: "notifications" } as View]); if (notes.unread) api.notificationsRead(s.token).then(() => setNotes((n) => ({ ...n, unread: 0 }))).catch(() => {}); }} aria-current={view.name === "notifications" ? "page" : undefined}>Notifications{notes.unread ? ` (${notes.unread} new)` : ""}</button>
-        </div>
-        </div>
-        <div className="who"><b>{s.name}</b><span>{s.org}</span><span className="muted small">{ROLE_LABEL[s.role] ?? s.role}</span><button className="link small" onClick={out}>Sign out</button></div>
-      </aside>
-      <main className="pane">
-        {stack.length > 1 && view.name !== "dossier" && view.name !== "check" && <button className="link back" onClick={back}>← Back</button>}
-        {view.name === "overview" && <Overview token={s.token} guard={guard} go={go} role={s.role} />}
-        {view.name === "campaigns" && <Campaigns token={s.token} guard={guard} open={(id) => go({ name: "dossier", id })} go={go} />}
-        {view.name === "dossier" && <Dossier token={s.token} guard={guard} id={view.id} back={back} go={go} />}
-        {view.name === "checks" && <Checks token={s.token} guard={guard} go={go} filter={view.filter} clear={() => setStack((st) => [...st.slice(0, -1), { name: "checks" }])} />}
-        {view.name === "check" && <CheckDetail token={s.token} guard={guard} id={view.id} say={say} back={back} go={go} decides={desk} />}
-        {view.name === "number" && <NumberDetail token={s.token} guard={guard} code={view.code} go={go} />}
-        {view.name === "oversight" && <Oversight token={s.token} guard={guard} go={go} />}
-        {view.name === "notifications" && <Notifications token={s.token} role={s.role} guard={guard} say={say} items={notes.items} go={go} />}
+    <Shell s={s} here={PARENT[view.name] ?? view.name} unread={notes.unread} top={top} go={go} out={leave} say={say}>
+      {stuck.why && <div className="stuck" role="alert"><p><b>{L("This page did not load in full.")}</b> {L(stuck.why)}</p><button type="button" className="ghost" onClick={() => setStuck((x) => ({ why: "", go: x.go + 1 }))}>{L("Load it again")}</button></div>}
+      <div className="page" key={view.name + ("id" in view ? view.id : "code" in view ? view.code : "") + stuck.go}>
+        {deep && <button type="button" className="link back" onClick={back}>← {L("Back")}</button>}
+        {view.name === "overview" && <Overview {...ctx} role={s.role} />}
+        {view.name === "campaigns" && <Campaigns {...ctx} open={(id) => go({ name: "dossier", id })} />}
+        {view.name === "dossier" && <Dossier {...ctx} id={view.id} />}
+        {view.name === "checks" && <Checks {...ctx} filter={view.filter} clear={() => top({ name: "checks" })} />}
+        {view.name === "check" && <CheckDetail {...ctx} id={view.id} say={say} decides={desk} />}
+        {view.name === "number" && <NumberDetail {...ctx} code={view.code} />}
+        {view.name === "oversight" && <Oversight {...ctx} />}
+        {view.name === "notifications" && <Notifications {...ctx} role={s.role} say={say} items={notes.items} />}
         {view.name === "feedback" && s.role === "admin" && <FeedbackDesk token={s.token} guard={guard} say={say} focus={view.id} />}
         {view.name === "reports" && <ReportsView token={s.token} guard={guard} say={say} />}
         {view.name === "contributions" && desk && <Contributions token={s.token} guard={guard} say={say} />}
-        {view.name === "watchlist" && <Watchlist token={s.token} guard={guard} say={say} go={go} />}
+        {view.name === "watchlist" && <Watchlist {...ctx} say={say} />}
         {view.name === "memory" && <Memory token={s.token} guard={guard} say={say} open={(id) => go({ name: "check", id })} />}
         {view.name === "alerts" && <PublishedAlerts go={go} token={s.token} role={s.role} />}
         {view.name === "alert" && <AlertDetail id={view.id} go={go} />}
         {view.name === "admin" && s.role === "admin" && <AdminView token={s.token} guard={guard} notify={say} />}
-      </main>
-      {toast && <div className="toast" role="status" aria-live="polite"><span>{toast}</span><button className="link" onClick={() => setToast("")} aria-label="Dismiss">×</button></div>}
-    </div>
+      </div>
+      {toast && <div className="toast" role="status" aria-live="polite"><span>{toast}</span><button type="button" className="link" onClick={() => setToast("")} aria-label={L("Dismiss")}>×</button></div>}
+    </Shell>
   );
 }
 
@@ -243,7 +102,7 @@ function RowLink({ children, expanded, title }: { children: ReactNode; expanded?
 // every field of a record, for rows that expand in place
 function FieldList({ rec }: { rec: Record<string, any> }) {
   return <dl className="detail-grid">{Object.entries(rec).filter(([, v]) => v !== null && v !== undefined && v !== "").map(([k, v]) => (
-    <div key={k}><dt>{k.replace(/_/g, " ")}</dt><dd>{Array.isArray(v) ? v.join(", ") : typeof v === "object" ? JSON.stringify(v) : String(v)}</dd></div>
+    <div key={k}><dt>{cap(L(k.replace(/_/g, " ")))}</dt><dd>{Array.isArray(v) ? v.join(", ") : typeof v === "object" ? JSON.stringify(v) : String(v)}</dd></div>
   ))}</dl>;
 }
 
@@ -269,65 +128,65 @@ function Overview({ token, guard, go, role }: { token: string; guard: G; go: Go;
     for (const r of st?.by_day ?? []) m.set(r.day, { ...(m.get(r.day) ?? {}), [r.verdict]: r.n });
     return [...m.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(-14);
   }, [st]);
-  if (!st) return <p className="muted">Loading the desk…</p>;
+  if (!st) return <p className="muted">{L("Loading the desk…")}</p>;
   const flagged = (st.by_verdict.scam ?? 0) + (st.by_verdict.suspicious ?? 0);
   return (
     <>
-      <header className="pane-head"><h1>Overview</h1><p className="muted">{own ? "Messages that name your network or carry numbers from its number ranges." : "Live from the case store and the campaign graph."}</p></header>
-      {!own && <div className="ops" role="group" aria-label="Operator">
+      <header className="pane-head"><h1>{L("Overview")}</h1><p className="muted">{own ? L("Messages that name your network or carry numbers from its number ranges.") : L("Live from the case store and the campaign graph.")}</p></header>
+      {!own && <div className="ops" role="group" aria-label={L("Operator")}>
         {OPS.map(([k, label]) => (
           <button key={k} className={`op ${k || "all"} ${op === k ? "on" : ""}`} onClick={() => setOp(k)} aria-pressed={op === k}>
-            {label}{k && st.by_operator?.[k] ? <small>{st.by_operator[k].checks}</small> : null}
+            {L(label)}{k && st.by_operator?.[k] ? <small>{st.by_operator[k].checks}</small> : null}
           </button>
         ))}
       </div>}
       <div className="kpis">
-        <Kpi label="Citizen checks" value={st.total} onOpen={() => go({ name: "checks", filter: op ? { label: `Checks from ${op}`, operator: op } : undefined })} />
-        <Kpi label="FCFA demanded in flagged messages" value={st.kept_fcfa} sub="the amounts these messages asked for, not money lost or saved" tone="safe" onOpen={() => go({ name: "checks", filter: { label: "Flagged checks", flagged: true, operator: op || undefined } })} />
-        <Kpi label="Flagged as scam or risky" value={flagged} sub={st.total ? `${Math.round((100 * flagged) / st.total)}% of checks` : ""} tone="danger" onOpen={() => go({ name: "checks", filter: { label: "Flagged checks", flagged: true, operator: op || undefined } })} />
-        {!own && <Kpi label="Active campaigns" value={camps.length} sub={`${camps.filter((c) => c.citizen_checks).length} fed by citizen checks`} tone="signal" onOpen={() => go({ name: "campaigns" })} />}
-        <Kpi label={own ? "Alerts about your network" : "Alerts published"} value={st.alerts} tone="safe" onOpen={() => go({ name: "alerts" })} />
+        <Kpi label={L("Citizen checks")} value={st.total} onOpen={() => go({ name: "checks", filter: op ? { operator: op } : undefined })} />
+        <Kpi label={L("Demanded in flagged messages")} value={st.kept_fcfa} money sub={L("the amounts these messages asked for, not money lost or saved")} tone="safe" onOpen={() => go({ name: "checks", filter: { flagged: true, operator: op || undefined } })} />
+        <Kpi label={L("Flagged as scam or risky")} value={flagged} sub={st.total ? L("{n}% of checks", { n: Math.round((100 * flagged) / st.total) }) : ""} tone="danger" onOpen={() => go({ name: "checks", filter: { flagged: true, operator: op || undefined } })} />
+        {!own && <Kpi label={L("Active campaigns")} value={camps.length} sub={L("{n} fed by citizen checks", { n: camps.filter((c) => c.citizen_checks).length })} tone="signal" onOpen={() => go({ name: "campaigns" })} />}
+        <Kpi label={own ? L("Alerts about your network") : L("Alerts published")} value={st.alerts} tone="safe" onOpen={() => go({ name: "alerts" })} />
       </div>
       <div className="cards">
         <section className="card wide">
-          <h3>Checks per day</h3>
+          <h3>{L("Checks per day")}</h3>
           <DayBars days={days} />
           <Legend />
         </section>
         <section className="card">
-          <h3>Verdicts</h3>
+          <h3>{L("Verdicts")}</h3>
           <Stack counts={st.by_verdict} />
         </section>
         {!own && <section className="card">
-          <h3>By operator <small>checks, flagged</small></h3>
+          <h3>{L("By operator")} <small>{L("checks, flagged")}</small></h3>
           <ul className="bars ops-bars">{OPS.filter(([k]) => k).map(([k, label]) => {
             const r = st.by_operator?.[k] ?? { checks: 0, flagged: 0 };
             const max = Math.max(1, ...Object.values<any>(st.by_operator ?? {}).map((x) => x.checks));
-            return <li key={k}><span>{label}</span><i className={`op-${k}`} style={{ width: `${(100 * r.checks) / max}%` }} /><b>{r.checks} · {r.flagged}</b></li>;
+            return <li key={k}><span>{L(label)}</span><i className={`op-${k}`} style={{ width: `${(100 * r.checks) / max}%` }} /><b>{num(r.checks)} · {num(r.flagged)}</b></li>;
           })}</ul>
         </section>}
         <section className="card">
-          <h3>Latest flagged checks</h3>
+          <h3>{L("Latest flagged checks")}</h3>
           {st.flagged?.length ? (
             <ul className="feed">{st.flagged.map((f: any) => (
-              <li key={f.id} className={`${f.verdict} clickable`} title="Open this check" {...hit(() => go({ name: "check", id: f.id }))}>
-                <span className={`chip v-${f.verdict}`}>{f.verdict === "scam" ? "Scam" : "Risky"}</span>
+              <li key={f.id} className={`${f.verdict} clickable`} title={L("Open this check")} {...hit(() => go({ name: "check", id: f.id }))}>
+                <span className={`chip v-${f.verdict}`}>{f.verdict === "scam" ? L("Scam") : L("Risky")}</span>
                 <p><RowLink>{f.masked_text.slice(0, 110)}</RowLink></p>
-                <small>{(f.operator || "other").toUpperCase()} · {f.created.slice(5, 16).replace("T", " ")}{f.amount_fcfa ? ` · ${f.amount_fcfa.toLocaleString()} FCFA` : ""}</small>
+                <small>{opName(f.operator || "other")} · {when(f.created)}{f.amount_fcfa ? ` · ${num(f.amount_fcfa)} FCFA` : ""}</small>
               </li>
             ))}</ul>
-          ) : <p className="muted small">Nothing flagged yet.</p>}
+          ) : <p className="muted small">{L("Nothing flagged yet.")}</p>}
         </section>
         <section className="card">
-          <h3>Most reported numbers <small>(codes, never real numbers)</small></h3>
+          <h3>{L("Most reported numbers")} <small>{L("(codes, never real numbers)")}</small></h3>
           <Bars rows={st.top_numbers} mono onOpen={(k) => go({ name: "number", code: k })} />
         </section>
         <section className="card">
-          <h3>Scam types in flagged checks</h3>
-          <Bars rows={st.top_types.map((r: any) => ({ ...r, raw: r.key, key: r.key.replace(/_/g, " ") }))} onOpen={(_, r) => go({ name: "checks", filter: { label: `Flagged checks of type ${r.key}`, flagged: true, scamType: r.raw } })} />
+          <h3>{L("Scam types in flagged checks")}</h3>
+          <Bars rows={st.top_types.map((r: any) => ({ ...r, raw: r.key, key: tag(r.key) }))} onOpen={(_, r) => go({ name: "checks", filter: { flagged: true, scamType: r.raw } })} />
         </section>
         {!own && <section className="card wide">
-          <h3>Campaigns to look at first</h3>
+          <h3>{L("Campaigns to look at first")}</h3>
           <CampTable camps={camps.slice(0, 6)} open={open} />
         </section>}
       </div>
@@ -337,17 +196,22 @@ function Overview({ token, guard, go, role }: { token: string; guard: G; go: Go;
 
 const OPS: [string, string][] = [["", "All operators"], ["mtn", "MTN"], ["orange", "Orange"], ["nexttel", "Nexttel"], ["camtel", "Camtel"], ["other", "Other"]];
 
-function Kpi({ label, value, sub, tone, onOpen }: { label: string; value: any; sub?: string; tone?: string; onOpen?: () => void }) {
-  const body = <><span>{label}</span><b>{typeof value === "number" ? value.toLocaleString() : value}</b>{sub && <small>{sub}</small>}</>;
-  return onOpen ? <button type="button" className={`kpi clickable ${tone ?? ""}`} title={`Open: ${label}`} onClick={onOpen}>{body}</button> : <div className={`kpi ${tone ?? ""}`}>{body}</div>;
+// A tile holds any figure: past a million it is shortened ("71.2M") with the exact one under it, and the type size follows the
+// tile's own width (desk.css), so no number can leave its box.
+function Kpi({ label, value, sub, tone, money, onOpen }: { label: string; value: any; sub?: string; tone?: string; money?: boolean; onOpen?: () => void }) {
+  const big = typeof value === "number" && Math.abs(value) >= 1e6;
+  const [figure, unit] = typeof value === "number" ? short(value) : [value, ""];
+  const body = <><span className="kpi-label">{label}</span><b>{figure}{(unit || money) && " "}{(unit || money) && <em>{[unit, money && "FCFA"].filter(Boolean).join(" ")}</em>}</b>
+    {big && <small className="exact">{num(value)}{money ? " FCFA" : ""}</small>}{sub && <small>{sub}</small>}</>;
+  return onOpen ? <button type="button" className={`kpi clickable ${tone ?? ""}`} title={L("Open: {what}", { what: label })} onClick={onOpen}>{body}</button> : <div className={`kpi ${tone ?? ""}`}>{body}</div>;
 }
 
 function DayBars({ days }: { days: [string, Record<string, number>][] }) {
-  if (!days.length) return <p className="muted small">No checks yet.</p>;
+  if (!days.length) return <p className="muted small">{L("No checks yet.")}</p>;
   const max = Math.max(...days.map(([, v]) => Object.values(v).reduce((a, b) => a + b, 0)), 1);
   const W = 640, H = 150, bw = W / days.length;
   return (
-    <svg viewBox={`0 0 ${W} ${H + 18}`} className="chart" role="img" aria-label="Checks per day by verdict">
+    <svg viewBox={`0 0 ${W} ${H + 18}`} className="chart" role="img" aria-label={L("Checks per day by verdict")}>
       {days.map(([day, v], i) => {
         let y = H;
         return (
@@ -357,7 +221,8 @@ function DayBars({ days }: { days: [string, Record<string, number>][] }) {
               y -= h;
               return h > 0 ? <rect key={k} x={i * bw + (bw - Math.min(bw * 0.64, 40)) / 2} y={y} width={Math.min(bw * 0.64, 40)} height={h} className={`v-${k}`} rx="2" /> : null;
             })}
-            <text x={i * bw + bw / 2} y={H + 14} textAnchor="middle">{day.slice(5)}</text>
+            <title>{when(day)}: {VERDICTS.filter((k) => v[k]).map((k) => `${L(VLABEL[k])} ${v[k]}`).join(", ")}</title>
+            <text x={i * bw + bw / 2} y={H + 14} textAnchor="middle">{day.slice(8)}/{day.slice(5, 7)}</text>
           </g>
         );
       })}
@@ -366,7 +231,7 @@ function DayBars({ days }: { days: [string, Record<string, number>][] }) {
 }
 
 function Legend() {
-  return <p className="legend">{VERDICTS.map((k) => <span key={k}><i className={`v-${k}`} />{VLABEL[k]}</span>)}</p>;
+  return <p className="legend">{VERDICTS.map((k) => <span key={k}><i className={`v-${k}`} />{L(VLABEL[k])}</span>)}</p>;
 }
 
 function Stack({ counts }: { counts: Record<string, number> }) {
@@ -374,35 +239,35 @@ function Stack({ counts }: { counts: Record<string, number> }) {
   return (
     <div className="stack">
       <div className="stack-bar">{VERDICTS.map((k) => counts[k] ? <i key={k} className={`v-${k}`} style={{ width: `${(100 * counts[k]) / total}%` }} /> : null)}</div>
-      <ul>{VERDICTS.map((k) => <li key={k}><i className={`v-${k}`} />{VLABEL[k]}<b>{counts[k] ?? 0}</b></li>)}</ul>
+      <ul>{VERDICTS.map((k) => <li key={k}><i className={`v-${k}`} />{L(VLABEL[k])}<b>{counts[k] ?? 0}</b></li>)}</ul>
     </div>
   );
 }
 
 function Bars({ rows, mono, onOpen }: { rows: { key: string; n: number }[]; mono?: boolean; onOpen?: (key: string, row: any) => void }) {
-  if (!rows?.length) return <p className="muted small">Nothing yet.</p>;
+  if (!rows?.length) return <p className="muted small">{L("Nothing yet.")}</p>;
   const max = Math.max(...rows.map((r) => r.n));
   return <ul className="bars">{rows.map((r) => (
-    <li key={r.key} className={onOpen ? "clickable" : ""} title={onOpen ? "Open the records behind this" : undefined} {...(onOpen ? hit(() => onOpen(r.key, r)) : {})}>
+    <li key={r.key} className={onOpen ? "clickable" : ""} title={onOpen ? L("Open the records behind this") : undefined} {...(onOpen ? hit(() => onOpen(r.key, r)) : {})}>
       <span className={mono ? "mono" : ""}>{onOpen ? <RowLink>{r.key}</RowLink> : r.key}</span><i style={{ width: `${(100 * r.n) / max}%` }} /><b>{r.n}</b></li>
   ))}</ul>;
 }
 
 function CampTable({ camps, open }: { camps: any[]; open: (id: string) => void }) {
-  if (!camps.length) return <p className="muted small">The graph has not linked anything yet.</p>;
+  if (!camps.length) return <p className="muted small">{L("The graph has not linked anything yet.")}</p>;
   return (
     <table className="tbl">
-      <thead><tr><th>Records</th><th>Citizen checks</th><th>Signals</th><th>Numbers</th><th>Scam types</th><th>Last seen</th><th /></tr></thead>
+      <thead><tr><th>{L("Records")}</th><th>{L("Citizen checks")}</th><th>{L("Signals")}</th><th>{L("Numbers")}</th><th>{L("Scam types")}</th><th>{L("Last seen")}</th><th /></tr></thead>
       <tbody>
         {camps.map((c) => (
-          <tr key={c.id} className="clickable" title="Open this campaign" {...hit(() => open(c.id))}>
-            <td><RowLink><b>{c.size}</b> <small className="muted">{Object.entries(c.kinds).map(([k, v]) => `${v} ${k}`).join(" · ")}</small></RowLink></td>
+          <tr key={c.id} className="clickable" title={L("Open this campaign")} {...hit(() => open(c.id))}>
+            <td><RowLink><b>{c.size}</b> <small className="muted">{Object.entries<any>(c.kinds).map(([k, v]) => kindCount(k, v)).join(" · ")}</small></RowLink></td>
             <td>{c.citizen_checks ? <span className="chip signal">{c.citizen_checks}</span> : "–"}</td>
-            <td>{c.signals.join(", ")}</td>
+            <td>{c.signals.map(signal).join(", ")}</td>
             <td className="mono">{c.numbers.slice(0, 2).join(" ") || "–"}</td>
-            <td>{c.scam_types.slice(0, 2).map((s: string) => s.replace(/_/g, " ")).join(", ") || "–"}</td>
-            <td className="mono">{c.last_seen?.slice(0, 10)}</td>
-            <td className="go">Open →</td>
+            <td>{c.scam_types.slice(0, 2).map(tag).join(", ") || "–"}</td>
+            <td className="mono">{day(c.last_seen)}</td>
+            <td className="go">{L("Open →")}</td>
           </tr>
         ))}
       </tbody>
@@ -416,16 +281,16 @@ function SameStory({ token, guard, go }: { token: string; guard: G; go: Go }) {
   useEffect(() => { guard(api.sameStory(token)).then(setR).catch(() => setR({ available: false, groups: [] })); }, [token]);
   return (
     <section className="card wide">
-      <h3>Same story, other words</h3>
-      <p className="muted small">Flagged checks close in meaning that share no number, link or wording. Found by the language model and not checked by anyone: read them before you treat them as one campaign.</p>
-      {!r ? <p className="muted">Comparing the flagged checks…</p>
-        : !r.available ? <p className="muted">Not available now: the language model does not answer. The campaigns above do not need it.</p>
-        : r.groups.length === 0 ? <p className="muted">None in the last 90 days.</p>
+      <h3>{L("Same story, other words")}</h3>
+      <p className="muted small">{L("Flagged checks close in meaning that share no number, link or wording. Found by the language model and not checked by anyone: read them before you treat them as one campaign.")}</p>
+      {!r ? <p className="muted">{L("Comparing the flagged checks…")}</p>
+        : !r.available ? <p className="muted">{L("Not available now: the language model does not answer. The campaigns above do not need it.")}</p>
+        : r.groups.length === 0 ? <p className="muted">{L("None in the last 90 days.")}</p>
         : r.groups.map((g) => (
           <details key={g.checks[0].id} className="small">
-            <summary>{g.size} checks, {g.first.slice(0, 10)} to {g.last.slice(0, 10)}</summary>
+            <summary>{L("{n} checks, {a} to {b}", { n: g.size, a: day(g.first), b: day(g.last) })}</summary>
             <ul className="adm-list">{g.checks.map((c: any) => (
-              <li key={c.id}><button className="link mono" onClick={() => go({ name: "check", id: c.id })}>{c.created.slice(0, 10)}</button><span>{c.masked_text.slice(0, 160)}</span></li>
+              <li key={c.id}><button className="link mono" onClick={() => go({ name: "check", id: c.id })}>{day(c.created)}</button><span>{c.masked_text.slice(0, 160)}</span></li>
             ))}</ul>
           </details>
         ))}
@@ -438,22 +303,22 @@ function Campaigns({ token, guard, open, go }: { token: string; guard: G; open: 
   useEffect(() => { guard(api.campaigns(token)).then((r) => setCamps(r.campaigns)).catch(() => {}); }, [token]);
   return (
     <>
-      <header className="pane-head"><h1>Campaigns</h1><p className="muted">Records the World Model links by a shared number, a shared link, or near-identical wording. Citizen-fed campaigns first.</p></header>
-      {camps ? <section className="card wide flat"><CampTable camps={camps} open={open} /></section> : <p className="muted">Loading the campaign graph…</p>}
+      <header className="pane-head"><h1>{L("Campaigns")}</h1><p className="muted">{L("Records the World Model links by a shared number, a shared link, or near-identical wording. Citizen-fed campaigns first.")}</p></header>
+      {camps ? <section className="card wide flat"><CampTable camps={camps} open={open} /></section> : <p className="muted">{L("Loading the campaign graph…")}</p>}
       <SameStory token={token} guard={guard} go={go} />
     </>
   );
 }
 
-function Dossier({ token, guard, id, back, go }: { token: string; guard: G; id: string; back: () => void; go: Go }) {
+function Dossier({ token, guard, id, go }: { token: string; guard: G; id: string; go: Go }) {
   const [openMember, setOpenMember] = useState<string | null>(null);
   const [d, setD] = useState<any>(null);
   const [alert, setAlert] = useState<any>(null);
   const [done, setDone] = useState<any>(null);
   const [err, setErr] = useState("");
   const [concerns, setConcerns] = useState<string[]>([]);
-  useEffect(() => { guard(api.dossier(token, id)).then((x) => { setD(x); setAlert(x.alert); }).catch(() => {}); }, [id]);
-  if (!d) return <><button className="link" onClick={back}>← Back</button><p className="muted">The agents are investigating this campaign: pulling the records, checking every link, writing the dossier…</p></>;
+  useEffect(() => { guard(api.dossier(token, id, deskLang())).then((x) => { setD(x); setAlert(x.alert); }).catch(() => {}); }, [id, deskLang()]);
+  if (!d) return <><p className="muted">{L("The agents are investigating this campaign: pulling the records, checking every link, writing the dossier…")}</p></>;
   const publish = async () => {
     setErr("");
     try {
@@ -464,33 +329,32 @@ function Dossier({ token, guard, id, back, go }: { token: string; guard: G; id: 
   };
   return (
     <>
-      <button className="link" onClick={back}>← Back</button>
       <header className="pane-head"><h1>{d.name}</h1><p>{d.summary}</p>{d.how_it_works && <p className="muted">{d.how_it_works}</p>}</header>
       <div className="kpis">
-        <Kpi label="Linked records" value={d.facts.members} />
-        <Kpi label="Citizen checks" value={d.facts.citizen_checks} tone="signal" />
-        <Kpi label="Reported loss (FCFA)" value={d.facts.reported_loss_fcfa ?? 0} tone="danger" />
-        <Kpi label="First seen" value={d.facts.first_seen} />
-        <Kpi label="Last seen" value={d.facts.last_seen} />
+        <Kpi label={L("Linked records")} value={d.facts.members} />
+        <Kpi label={L("Citizen checks")} value={d.facts.citizen_checks} tone="signal" />
+        <Kpi label={L("Reported loss")} value={d.facts.reported_loss_fcfa ?? 0} money tone="danger" />
+        <Kpi label={L("First seen")} value={day(d.facts.first_seen)} />
+        <Kpi label={L("Last seen")} value={day(d.facts.last_seen)} />
       </div>
       <div className="cards">
         <section className="card wide">
-          <h3>Why these records belong together</h3>
-          <ul className="links">{d.links.map((l: any, i: number) => <li key={i}><code>{l.a.split(":").pop()}</code><i>↔</i><code>{l.b.split(":").pop()}</code><span>{l.why}</span></li>)}</ul>
-          {d.review.length > 0 && <p className="muted small">For your review (borderline similarity): {d.review.map((r: any) => `${r.a} ↔ ${r.b}`).join(", ")}</p>}
+          <h3>{L("Why these records belong together")}</h3>
+          <ul className="links">{d.links.map((l: any, i: number) => <li key={i}><code>{l.a.split(":").pop()}</code><i>↔</i><code>{l.b.split(":").pop()}</code><span>{said(l.why)}</span></li>)}</ul>
+          {d.review.length > 0 && <p className="muted small">{L("For your review (borderline similarity):")} {d.review.map((r: any) => `${r.a} ↔ ${r.b}`).join(", ")}</p>}
         </section>
         <section className="card wide">
-          <h3>Members</h3>
+          <h3>{L("Members")}</h3>
           <table className="tbl">
-            <thead><tr><th>Kind</th><th>Id</th><th>What it says</th><th>Source</th></tr></thead>
+            <thead><tr><th>{L("Kind")}</th><th>{L("Id")}</th><th>{L("What it says")}</th><th>{L("Source")}</th></tr></thead>
             <tbody>{d.members.map((m: any) => {
               const isCheck = /^C-[0-9a-f]{8,16}$/.test(String(m.id));
               const expanded = openMember === m.id;
               return (
                 <Fragment key={m.id}>
-                  <tr className="clickable" title={isCheck ? "Open this check" : "Show everything held about this record"} {...hit(() => (isCheck ? go({ name: "check", id: m.id }) : setOpenMember(expanded ? null : m.id)))}>
-                    <td><span className={`chip ${m.kind}`}>{m.kind}</span></td><td className="mono"><RowLink expanded={isCheck ? undefined : expanded}>{m.id}</RowLink></td><td>{m.text}</td>
-                    <td>{m.url ? <a href={m.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{m.outlet}</a> : m.region || m.date || "–"}</td></tr>
+                  <tr className="clickable" title={isCheck ? L("Open this check") : L("Show everything held about this record")} {...hit(() => (isCheck ? go({ name: "check", id: m.id }) : setOpenMember(expanded ? null : m.id)))}>
+                    <td><span className={`chip ${m.kind}`}>{L(m.kind)}</span></td><td className="mono"><RowLink expanded={isCheck ? undefined : expanded}>{m.id}</RowLink></td><td>{m.text}</td>
+                    <td>{m.url ? <a href={m.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{m.outlet}</a> : m.region || (m.date ? day(m.date) : "–")}</td></tr>
                   {expanded && <tr className="expand"><td colSpan={4}><FieldList rec={m} /></td></tr>}
                 </Fragment>
               );
@@ -498,46 +362,51 @@ function Dossier({ token, guard, id, back, go }: { token: string; guard: G; id: 
           </table>
         </section>
         <section className="card">
-          <h3>Numbers involved</h3>
-          <ul className="bars plain">{d.numbers.map((n: any) => <li key={n.phone_id} className="clickable" title="Open everything held about this number" {...hit(() => go({ name: "number", code: n.phone_id }))}><span className="mono"><RowLink>{n.phone_id}</RowLink></span><b>{n.times_reported ?? 0} reports · {n.times_in_alerts ?? 0} alerts</b></li>)}</ul>
+          <h3>{L("Numbers involved")}</h3>
+          <ul className="bars plain">{d.numbers.map((n: any) => <li key={n.phone_id} className="clickable" title={L("Open everything held about this number")} {...hit(() => go({ name: "number", code: n.phone_id }))}><span className="mono"><RowLink>{n.phone_id}</RowLink></span><b>{L("{r} reports · {a} alerts", { r: n.times_reported ?? 0, a: n.times_in_alerts ?? 0 })}</b></li>)}</ul>
         </section>
         <section className="card">
-          <h3>Recommended actions</h3>
+          <h3>{L("Recommended actions")}</h3>
           <ul className="actions-list">{d.recommended_actions.map((a: string) => <li key={a}>{a}</li>)}</ul>
-          <p className="muted small">Limitation: {d.limitations}</p>
+          <p className="muted small">{L("Limitation: {text}", { text: d.limitations })}</p>
         </section>
         <section className="card wide publish">
-          <h3>Public alert <small>signed and published to every CheckAm user</small></h3>
+          <h3>{L("Public alert")} <small>{L("signed and published to every CheckAm user")}</small></h3>
           {done ? (
             <div className="published">
-              <p><b>Published as {done.id}.</b> It is live on the public alerts feed.</p>
-              <p className="mono small">contract {done.contract?.contractId} · approvals {done.approvals?.join(", ")}</p>
-              {done.signature && <p className="mono small">ed25519 {done.signature.slice(0, 32)}… · chain {done.hash?.slice(0, 16)}…</p>}
+              <p><b>{L("Published as {id}.", { id: done.id })}</b> {L("It is live on the public alerts feed.")}</p>
+              <p className="mono small">{L("contract {id} · approvals {who}", { id: done.contract?.contractId ?? "–", who: done.approvals?.join(", ") ?? "–" })}</p>
+              {done.signature && <p className="mono small">{L("signature {s}… · chain {h}…", { s: done.signature.slice(0, 32), h: done.hash?.slice(0, 16) ?? "" })}</p>}
             </div>
           ) : (
             <div className="editor">
               <div className="two">
-                <label className="field"><span>Title (English)</span><input value={alert.title} onChange={(e) => setAlert({ ...alert, title: e.target.value })} /></label>
-                <label className="field"><span>Titre (français)</span><input value={alert.title_fr ?? ""} placeholder="Left empty, it is translated for you" onChange={(e) => setAlert({ ...alert, title_fr: e.target.value })} /></label>
+                <label className="field"><span>{L("Title (English)")}</span><input value={alert.title} onChange={(e) => setAlert({ ...alert, title: e.target.value })} /></label>
+                <label className="field"><span>{L("Title (French)")}</span><input value={alert.title_fr ?? ""} placeholder={L("Left empty, it is translated for you")} onChange={(e) => setAlert({ ...alert, title_fr: e.target.value })} /></label>
               </div>
               <div className="two">
                 <label className="field"><span>English</span><textarea rows={4} value={alert.body_en} onChange={(e) => setAlert({ ...alert, body_en: e.target.value })} /></label>
                 <label className="field"><span>Français</span><textarea rows={4} value={alert.body_fr} onChange={(e) => setAlert({ ...alert, body_fr: e.target.value })} /></label>
               </div>
-              <fieldset className="field"><legend>Who does this alert concern?</legend>
-                <p className="muted small">Leave all unticked for a national alert (fake jobs, scholarships, ministry scams). Tick an operator when the scam abuses its name or uses its numbers: that operator's team will see the alert in its own list.</p>
+              <fieldset className="field"><legend>{L("Who does this alert concern?")}</legend>
+                <p className="muted small">{L("Leave all unticked for a national alert (fake jobs, scholarships, ministry scams). Tick an operator when the scam abuses its name or uses its numbers: that operator's team will see the alert in its own list.")}</p>
                 {[["mtn", "MTN"], ["orange", "Orange"], ["nexttel", "Nexttel"], ["camtel", "Camtel"]].map(([k, l]) => <label key={k} className="check"><input type="checkbox" checked={concerns.includes(k)} onChange={(e) => setConcerns(e.target.checked ? [...concerns, k] : concerns.filter((x) => x !== k))} /> {l}</label>)}
               </fieldset>
-              <button className="primary inline" onClick={publish}>Approve, sign and publish</button>
+              <button className="primary inline" onClick={publish}>{L("Approve, sign and publish")}</button>
               {err && <p className="error">{err}</p>}
             </div>
           )}
         </section>
-        <details className="card wide"><summary>How the agents built this dossier</summary><TraceView lines={d.trace} /></details>
+        <details className="card wide"><summary>{L("How the agents built this dossier")}</summary><TraceView lines={d.trace} /></details>
       </div>
     </>
   );
 }
+
+const filterName = (f?: Filter) => (!f ? L("Citizen checks")
+  : f.scamType ? L("Flagged checks: {kind}", { kind: tag(f.scamType) })
+  : f.flagged ? (f.operator ? L("Flagged checks: {kind}", { kind: opName(f.operator) }) : L("Flagged checks"))
+  : f.operator ? L("Checks from {op}", { op: opName(f.operator) }) : L("Citizen checks"));
 
 function Checks({ token, guard, go, filter, clear }: { token: string; guard: G; go: Go; filter?: Filter; clear: () => void }) {
   const [rows, setRows] = useState<any[] | null>(null);
@@ -549,20 +418,20 @@ function Checks({ token, guard, go, filter, clear }: { token: string; guard: G; 
     && (!filter?.operator || (c.operator || "other") === filter.operator)), [rows, filter]);
   return (
     <>
-      <header className="pane-head"><h1>{filter?.label ?? "Citizen checks"}</h1><p className="muted">Stored without the person's number. Numbers inside messages appear only as codes. Click a check to see everything held about it, a number to see its history, or a campaign to open it.</p>
-        {filter && <p className="small"><span className="chip signal">{shown.length} shown</span> <button className="link" onClick={clear}>Show all checks</button></p>}</header>
+      <header className="pane-head"><h1>{filterName(filter)}</h1><p className="muted">{L("Stored without the person's number. Numbers inside messages appear only as codes. Click a check to see everything held about it, a number to see its history, or a campaign to open it.")}</p>
+        {filter && <p className="small"><span className="chip signal">{L("{n} shown", { n: num(shown.length) })}</span> <button className="link" onClick={clear}>{L("Show all checks")}</button></p>}</header>
       <section className="card wide flat">
-        {!rows ? <p className="muted">Loading…</p> : shown.length === 0 ? <p className="muted">No check matches.</p> : (
+        {!rows ? <p className="muted">{L("Loading…")}</p> : shown.length === 0 ? <p className="muted">{L("No check matches.")}</p> : (
           <div className="tbl-wrap">
             <table className="tbl">
-              <thead><tr><th>When</th><th>Verdict</th><th>Message (masked)</th><th>Numbers</th><th>Campaign</th><th /></tr></thead>
+              <thead><tr><th>{L("When")}</th><th>{L("Verdict")}</th><th>{L("Message (masked)")}</th><th>{L("Numbers")}</th><th>{L("Campaign")}</th><th /></tr></thead>
               <tbody>{shown.map((c) => (
-                <tr key={c.id} className="clickable" {...hit(() => go({ name: "check", id: c.id }))} title="Open this check">
-                  <td className="mono"><RowLink>{c.created.slice(0, 16).replace("T", " ")}</RowLink></td><td><span className={`chip v-${c.verdict}`}>{VLABEL[c.verdict]}</span></td>
+                <tr key={c.id} className="clickable" {...hit(() => go({ name: "check", id: c.id }))} title={L("Open this check")}>
+                  <td className="mono"><RowLink>{when(c.created)}</RowLink></td><td><span className={`chip v-${c.verdict}`}>{L(VLABEL[c.verdict])}</span></td>
                   <td className="clip">{c.masked_text}</td>
-                  <td className="mono">{c.numbers.length ? c.numbers.map((n: string) => <button key={n} className="link mono" title="Open this number" onClick={(e) => { e.stopPropagation(); go({ name: "number", code: n }); }}>{n}</button>) : "–"}</td>
-                  <td className="mono">{c.campaign_id ? <button className="link mono" title="Open this campaign" onClick={(e) => { e.stopPropagation(); go({ name: "dossier", id: c.campaign_id }); }}>{c.campaign_id.slice(-6)}</button> : "–"}</td>
-                  <td className="go">Open ›</td></tr>
+                  <td className="mono">{c.numbers.length ? c.numbers.map((n: string) => <button key={n} className="link mono" title={L("Open this number")} onClick={(e) => { e.stopPropagation(); go({ name: "number", code: n }); }}>{n}</button>) : "–"}</td>
+                  <td className="mono">{c.campaign_id ? <button className="link mono" title={L("Open this campaign")} onClick={(e) => { e.stopPropagation(); go({ name: "dossier", id: c.campaign_id }); }}>{c.campaign_id.slice(-6)}</button> : "–"}</td>
+                  <td className="go">{L("Open ›")}</td></tr>
               ))}</tbody>
             </table>
           </div>
@@ -576,31 +445,31 @@ function NumberDetail({ token, guard, code, go }: { token: string; guard: G; cod
   const [d, setD] = useState<any>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => { setD(null); setFailed(false); guard(api.numberDetail(token, code)).then(setD).catch(() => setFailed(true)); }, [code]);
-  if (failed) return <p className="muted">Nothing could be loaded for this number.</p>;
-  if (!d) return <p className="muted">Loading…</p>;
+  if (failed) return <p className="muted">{L("Nothing could be loaded for this number.")}</p>;
+  if (!d) return <p className="muted">{L("Loading…")}</p>;
   const r = d.record;
   return (
     <>
-      <header className="pane-head"><h1>Number <span className="mono">{d.code}</span></h1><p className="muted">A code, never a real number. Everything CheckAm holds that mentions it.</p></header>
+      <header className="pane-head"><h1>{L("Number")} <span className="mono">{d.code}</span></h1><p className="muted">{L("A code, never a real number. Everything CheckAm holds that mentions it.")}</p></header>
       <div className="kpis">
-        <Kpi label="Reports naming it" value={d.reports.length} />
-        <Kpi label="Public alerts naming it" value={d.alerts.length} />
-        <Kpi label="Citizen checks" value={d.checks.length} tone="signal" />
-        <Kpi label="First seen" value={r?.first_seen ?? "–"} />
-        <Kpi label="Prefix" value={r?.prefix ?? "–"} />
+        <Kpi label={L("Reports naming it")} value={d.reports.length} />
+        <Kpi label={L("Public alerts naming it")} value={d.alerts.length} />
+        <Kpi label={L("Citizen checks")} value={d.checks.length} tone="signal" />
+        <Kpi label={L("First seen")} value={r?.first_seen ? day(r.first_seen) : "–"} />
+        <Kpi label={L("Prefix")} value={r?.prefix ?? "–"} />
       </div>
       <div className="cards">
-        {r && <section className="card wide"><h3>Dataset record</h3><FieldList rec={r} /></section>}
-        <section className="card wide"><h3>Citizen checks</h3>
+        {r && <section className="card wide"><h3>{L("Dataset record")}</h3><FieldList rec={r} /></section>}
+        <section className="card wide"><h3>{L("Citizen checks")}</h3>
           {d.checks.length ? <ul className="adm-list">{d.checks.map((c: any) => (
-            <li key={c.id} className="clickable" title="Open this check" {...hit(() => go({ name: "check", id: c.id }))}><span className="mono small"><RowLink>{c.created.slice(0, 16).replace("T", " ")}</RowLink></span><span className="clip">{c.masked_text}</span><span className={`chip v-${c.verdict}`}>{VLABEL[c.verdict] ?? c.verdict}</span></li>
-          ))}</ul> : <p className="muted small">No citizen check mentions this number.</p>}
+            <li key={c.id} className="clickable" title={L("Open this check")} {...hit(() => go({ name: "check", id: c.id }))}><span className="mono small"><RowLink>{when(c.created)}</RowLink></span><span className="clip">{c.masked_text}</span><span className={`chip v-${c.verdict}`}>{L(VLABEL[c.verdict] ?? c.verdict)}</span></li>
+          ))}</ul> : <p className="muted small">{L("No citizen check mentions this number.")}</p>}
         </section>
-        <section className="card"><h3>Reports</h3>
-          {d.reports.length ? <ul className="adm-list">{d.reports.map((x: any) => <li key={x.id}><span className="mono">{x.id}</span><span className="muted small">{[x.submitted_month, x.channel, x.region].filter(Boolean).join(" · ")}</span></li>)}</ul> : <p className="muted small">None.</p>}
+        <section className="card"><h3>{L("Reports")}</h3>
+          {d.reports.length ? <ul className="adm-list">{d.reports.map((x: any) => <li key={x.id}><span className="mono">{x.id}</span><span className="muted small">{[x.submitted_month, x.channel, x.region].filter(Boolean).join(" · ")}</span></li>)}</ul> : <p className="muted small">{L("None.")}</p>}
         </section>
-        <section className="card"><h3>Public alerts</h3>
-          {d.alerts.length ? <ul className="adm-list">{d.alerts.map((x: any) => <li key={x.id}><span>{x.title}</span><span className="muted small">{[x.source, x.date_published].filter(Boolean).join(" · ")}</span></li>)}</ul> : <p className="muted small">None.</p>}
+        <section className="card"><h3>{L("Public alerts")}</h3>
+          {d.alerts.length ? <ul className="adm-list">{d.alerts.map((x: any) => <li key={x.id}><span>{x.title}</span><span className="muted small">{[x.source, x.date_published].filter(Boolean).join(" · ")}</span></li>)}</ul> : <p className="muted small">{L("None.")}</p>}
         </section>
       </div>
     </>
@@ -611,21 +480,21 @@ function NumberDetail({ token, guard, code, go }: { token: string; guard: G; cod
 function Oversight({ token, guard, go }: { token: string; guard: G; go: Go }) {
   const [d, setD] = useState<{ operators: any[]; shared_case_files: Record<string, number> } | null>(null);
   useEffect(() => { guard(api.oversight(token)).then(setD).catch(() => setD({ operators: [], shared_case_files: {} })); }, [token]);
-  if (!d) return <p className="muted">Loading…</p>;
-  const st = (m: Record<string, number>) => Object.entries(m).map(([k, v]) => `${v} ${k}`).join(", ") || "none";
+  if (!d) return <p className="muted">{L("Loading…")}</p>;
+  const st = (m: Record<string, number>) => Object.entries(m).map(([k, v]) => `${v} ${L(k)}`).join(", ") || L("none");
   return (
     <>
-      <header className="pane-head"><h1>Operators</h1><p className="muted">Each operator side by side: citizen checks, how many were flagged, and the state of its case files.</p></header>
+      <header className="pane-head"><h1>{L("Operators")}</h1><p className="muted">{L("Each operator side by side: citizen checks, how many were flagged, and the state of its case files.")}</p></header>
       <div className="cards">
         {d.operators.map((o) => (
-          <section key={o.operator} className="card clickable" title={`Open the flagged checks that name ${o.operator}`}
-            onClick={() => go({ name: "checks", filter: { label: `Flagged checks, ${o.operator}`, flagged: true, operator: o.operator } })}>
-            <h3 style={{ textTransform: "uppercase" }}><RowLink>{o.operator}</RowLink></h3>
-            <p><b>{o.checks}</b> checks, <b>{o.flagged}</b> flagged</p>
-            <p className="muted small">Case files: {st(o.case_files)}</p>
+          <section key={o.operator} className="card clickable" title={L("Open the flagged checks that name {op}", { op: opName(o.operator) })}
+            onClick={() => go({ name: "checks", filter: { flagged: true, operator: o.operator } })}>
+            <h3><RowLink>{opName(o.operator)}</RowLink></h3>
+            <p><b>{num(o.checks)}</b> {L("checks")}, <b>{num(o.flagged)}</b> {L("flagged")}</p>
+            <p className="muted small">{L("Case files: {list}", { list: st(o.case_files) })}</p>
           </section>
         ))}
-        <section className="card"><h3>Shared case files</h3><p className="muted small">{st(d.shared_case_files)}</p></section>
+        <section className="card"><h3>{L("Shared case files")}</h3><p className="muted small">{st(d.shared_case_files)}</p></section>
       </div>
     </>
   );
@@ -650,37 +519,37 @@ function Contributions({ token, guard, say }: { token: string; guard: G; say: (m
   const download = (all = false) => {
     setBusy(true);
     guard(api.contributionsCsv(token, all)).then((b) => saveBlob(b, `checkam-${all ? "labelled-messages" : "contributions"}-${new Date().toISOString().slice(0, 10)}.csv`))
-      .catch((e) => say(e.message || "Could not download.")).finally(() => setBusy(false));
+      .catch((e) => say(e.message || L("Could not download."))).finally(() => setBusy(false));
   };
-  if (!rows) return <p className="muted">Loading…</p>;
+  if (!rows) return <p className="muted">{L("Loading…")}</p>;
   const count = (key: string) => rows.reduce<Record<string, number>>((m, r) => { const k = r[key] || "unknown"; m[k] = (m[k] ?? 0) + 1; return m; }, {});
   const byLabel = count("label");
   const byLang = count("language");
   return (
     <>
-      <header className="pane-head"><h1>Contributions</h1><p className="muted">Messages people agreed to give to improve CheckAm, with what they said each one was. The text is the masked copy CheckAm stored. A contribution keeps its own copy of that text for 3 years, longer than the check itself, and is then moved to the archive, never simply deleted.</p></header>
+      <header className="pane-head"><h1>{L("Contributions")}</h1><p className="muted">{L("Messages people agreed to give to improve CheckAm, with what they said each one was. The text is the masked copy CheckAm stored. A contribution keeps its own copy of that text for 3 years, longer than the check itself, and is then moved to the archive, never simply deleted.")}</p></header>
       <div className="kpis">
-        <Kpi label="Contributions" value={rows.length} />
-        {Object.keys(CLABEL).map((k) => <Kpi key={k} label={`Said ${CLABEL[k].toLowerCase()}`} value={byLabel[k] ?? 0} />)}
+        <Kpi label={L("Contributions")} value={rows.length} />
+        {Object.keys(CLABEL).map((k) => <Kpi key={k} label={L(`Said ${CLABEL[k].toLowerCase()}`)} value={byLabel[k] ?? 0} />)}
       </div>
       <div className="cards">
         <section className="card wide">
           <div className="row">
-            <p className="muted small">By language: {Object.entries(byLang).map(([k, n]) => `${LANG_NAME[k] ?? k} ${n}`).join(", ") || "none yet"}</p>
-            <button className="ghost inline" disabled={busy || !rows.length} onClick={() => download(false)}>Contributions only</button>
-            <button className="primary inline" disabled={busy} onClick={() => download(true)}>{busy ? "Preparing…" : "Download all labelled messages"}</button>
+            <p className="muted small">{L("By language: {list}", { list: Object.entries(byLang).map(([k, n]) => `${L(LANG_NAME[k] ?? k)} ${n}`).join(", ") || L("none yet") })}</p>
+            <button className="ghost inline" disabled={busy || !rows.length} onClick={() => download(false)}>{L("Contributions only")}</button>
+            <button className="primary inline" disabled={busy} onClick={() => download(true)}>{busy ? L("Preparing…") : L("Download all labelled messages")}</button>
           </div>
-          <p className="muted small">"Download all labelled messages" also includes every check an analyst confirmed or corrected, one row per message. Where an analyst and the person disagree, the analyst's word is the label and both are noted. The file has the columns the dataset curation script reads; run it through that script before anything is published.</p>
+          <p className="muted small">{L("\"Download all labelled messages\" also includes every check an analyst confirmed or corrected, one row per message. Where an analyst and the person disagree, the analyst's word is the label and both are noted. The file has the columns the dataset curation script reads; run it through that script before anything is published.")}</p>
           {rows.length ? <div className="tbl-wrap"><table className="tbl">
-            <thead><tr><th>Date</th><th>Person said</th><th>CheckAm said</th><th>Language</th><th>Message (masked)</th></tr></thead>
+            <thead><tr><th>{L("Date")}</th><th>{L("Person said")}</th><th>{L("CheckAm said")}</th><th>{L("Language")}</th><th>{L("Message (masked)")}</th></tr></thead>
             <tbody>{rows.map((r) => <tr key={r.check_id}>
-              <td>{String(r.created || "").slice(0, 10)}</td>
-              <td>{CLABEL[r.label] ?? r.label}</td>
-              <td>{r.verdict ? VLABEL[r.verdict] ?? r.verdict : "Check deleted"}</td>
-              <td>{LANG_NAME[r.language] ?? (r.language || "unknown")}</td>
-              <td title={r.masked_text || ""}>{r.masked_text ? (r.masked_text.length > 120 ? r.masked_text.slice(0, 120) + "…" : r.masked_text) : "not available"}</td>
+              <td>{day(r.created)}</td>
+              <td>{L(CLABEL[r.label] ?? r.label)}</td>
+              <td>{r.verdict ? L(VLABEL[r.verdict] ?? r.verdict) : L("Check deleted")}</td>
+              <td>{L(LANG_NAME[r.language] ?? (r.language || "unknown"))}</td>
+              <td title={r.masked_text || ""}>{r.masked_text ? (r.masked_text.length > 120 ? r.masked_text.slice(0, 120) + "…" : r.masked_text) : L("not available")}</td>
             </tr>)}</tbody>
-          </table></div> : <p className="muted small">Nobody has given a message yet.</p>}
+          </table></div> : <p className="muted small">{L("Nobody has given a message yet.")}</p>}
         </section>
       </div>
     </>
@@ -693,7 +562,7 @@ function ReportsView({ token, guard, say }: { token: string; guard: G; say: (m: 
   const [code, setCode] = useState("");
   const [subject, setSubject] = useState("number");
   const [days, setDays] = useState(30);
-  const [lang, setLang] = useState<string>(pickLang());
+  const [lang, setLang] = useState<string>(deskLang());
   const [busy, setBusy] = useState(false);
   const [past, setPast] = useState<any[]>([]);
   const loadPast = () => guard(api.reportList(token)).then((r) => setPast(r.reports)).catch(() => {});
@@ -702,45 +571,45 @@ function ReportsView({ token, guard, say }: { token: string; guard: G; say: (m: 
     setBusy(true);
     guard(api.report(token, { kind, code, subject, days, lang })).then(({ blob, id }) => {
       saveBlob(blob, `CheckAm-${id}.pdf`);
-      say(`Report ${id} issued and downloaded. Anyone can confirm it with the address on its last page.`);
+      say(L("Report {id} issued and downloaded. Anyone can confirm it with the address on its last page.", { id }));
       loadPast();
-    }).catch((e) => say(e.message || "Could not make the report.")).finally(() => setBusy(false));
+    }).catch((e) => say(e.message || L("Could not make the report."))).finally(() => setBusy(false));
   };
-  const reopen = (id: string) => guard(api.reportPdf(token, id)).then((blob) => saveBlob(blob, `CheckAm-${id}.pdf`)).catch((e) => say(e.message || "Could not download the report."));
+  const reopen = (id: string) => guard(api.reportPdf(token, id)).then((blob) => saveBlob(blob, `CheckAm-${id}.pdf`)).catch((e) => say(e.message || L("Could not download the report.")));
   const needsCode = kind !== "period";
   // a weekly report exists in both languages: the list shows the one chosen above
   const twin = (r: any) => r.kind === "weekly" && (r.lang || "en") !== lang && past.some((x) => x.kind === "weekly" && x.issued_org === r.issued_org && x.lang === lang && x.created.slice(0, 10) === r.created.slice(0, 10));
   const shown = past.filter((r) => !twin(r));
-  const KIND: Record<string, string> = { period: "Fraud summary", case_file: "Case file", check: "Record of one check", weekly: "Weekly report" };
+  const KIND: Record<string, string> = { period: L("Fraud summary"), case_file: L("Case file"), check: L("Record of one check"), weekly: L("Weekly report") };
   return (
     <>
-      <header className="pane-head"><h1>Reports</h1><p className="muted">A signed PDF for an audit, a legal file or an authority. Each report names the person who made it and the organisation, gets a number, and can be confirmed as genuine by anyone.</p></header>
+      <header className="pane-head"><h1>{L("Reports")}</h1><p className="muted">{L("A signed PDF for an audit, a legal file or an authority. Each report names the person who made it and the organisation, gets a number, and can be confirmed as genuine by anyone.")}</p></header>
       <div className="cards">
         <section className="card wide">
           <div className="row">
-            <label className="field"><span>Kind of report</span>
+            <label className="field"><span>{L("Kind of report")}</span>
               <select value={kind} onChange={(e) => setKind(e.target.value)}>
-                <option value="period">Fraud summary for a period</option>
-                <option value="case_file">Case file for a number or link</option>
-                <option value="check">Record of one check</option>
+                <option value="period">{L("Fraud summary for a period")}</option>
+                <option value="case_file">{L("Case file for a number or link")}</option>
+                <option value="check">{L("Record of one check")}</option>
               </select>
             </label>
-            <label className="field"><span>Language of the report</span><select value={lang} onChange={(e) => setLang(e.target.value)}><option value="en">English</option><option value="fr">Français</option></select></label>
-            {kind === "period" && <label className="field"><span>Days covered</span><input type="number" min={1} max={366} value={days} onChange={(e) => setDays(Math.max(1, Math.min(366, Number(e.target.value) || 30)))} /></label>}
-            {kind === "case_file" && <label className="field"><span>Subject</span><select value={subject} onChange={(e) => setSubject(e.target.value)}><option value="number">Number code</option><option value="link">Link</option></select></label>}
+            <label className="field"><span>{L("Language of the report")}</span><select value={lang} onChange={(e) => setLang(e.target.value)}><option value="en">English</option><option value="fr">Français</option></select></label>
+            {kind === "period" && <label className="field"><span>{L("Days covered")}</span><input type="number" min={1} max={366} value={days} onChange={(e) => setDays(Math.max(1, Math.min(366, Number(e.target.value) || 30)))} /></label>}
+            {kind === "case_file" && <label className="field"><span>{L("Subject")}</span><select value={subject} onChange={(e) => setSubject(e.target.value)}><option value="number">{L("Number code")}</option><option value="link">{L("Link")}</option></select></label>}
           </div>
-          {needsCode && <label className="field"><span>{kind === "check" ? "Check number, for example C-1a2b3c4d" : "Number code or link address"}</span><input value={code} onChange={(e) => setCode(e.target.value)} /></label>}
-          <button className="primary inline" disabled={busy || (needsCode && code.length < 3)} onClick={make}>{busy ? "Making the report…" : "Make the PDF"}</button>
+          {needsCode && <label className="field"><span>{kind === "check" ? L("Check number, for example C-1a2b3c4d") : L("Number code or link address")}</span><input value={code} onChange={(e) => setCode(e.target.value)} /></label>}
+          <button className="primary inline" disabled={busy || (needsCode && code.length < 3)} onClick={make}>{busy ? L("Making the report…") : L("Make the PDF")}</button>
         </section>
         <section className="card wide">
-          <h3>Reports already made</h3>
+          <h3>{L("Reports already made")}</h3>
           {shown.length ? <div className="tbl-wrap"><table className="tbl">
-            <thead><tr><th>Date</th><th>Report</th><th>Language</th><th>About</th><th>Made by</th><th>Organisation</th><th>Number</th><th>Check</th></tr></thead>
-            <tbody>{shown.map((r) => <tr key={r.id}><td>{r.created.slice(0, 16).replace("T", " ")}</td><td>{KIND[r.kind] ?? r.kind}</td><td>{r.lang === "fr" ? "Français" : "English"}</td><td>{r.subject}</td><td>{r.issued_name || r.issued_to}</td><td>{r.issued_org || "–"}</td>
-              <td className="mono"><button className="link mono" title={r.has_copy ? "Download this report again" : "No copy was kept for this report"} onClick={() => reopen(r.id)}>{r.id}</button></td>
-              <td>{r.sha256 ? <a className="small" href={`/verify/report/${r.id}?sha=${r.sha256}`} target="_blank" rel="noreferrer">Verify</a> : null}</td></tr>)}</tbody>
-          </table></div> : <p className="muted small">No report has been made yet.</p>}
-          {past.length > 0 && <p className="muted small">Click a number to download that report again. Weekly reports are made in English and French: change the language above to see the other one. Verify opens the public page that confirms it is genuine.</p>}
+            <thead><tr><th>{L("Date")}</th><th>{L("Report")}</th><th>{L("Language")}</th><th>{L("About")}</th><th>{L("Made by")}</th><th>{L("Organisation")}</th><th>{L("Number")}</th><th>{L("Check")}</th></tr></thead>
+            <tbody>{shown.map((r) => <tr key={r.id}><td>{when(r.created)}</td><td>{KIND[r.kind] ?? r.kind}</td><td>{r.lang === "fr" ? "Français" : "English"}</td><td>{r.subject}</td><td>{r.issued_name || r.issued_to}</td><td>{r.issued_org || "–"}</td>
+              <td className="mono"><button className="link mono" title={r.has_copy ? L("Download this report again") : L("No copy was kept for this report")} onClick={() => reopen(r.id)}>{r.id}</button></td>
+              <td>{r.sha256 ? <a className="small" href={`/verify/report/${r.id}?sha=${r.sha256}`} target="_blank" rel="noreferrer">{L("Verify")}</a> : null}</td></tr>)}</tbody>
+          </table></div> : <p className="muted small">{L("No report has been made yet.")}</p>}
+          {past.length > 0 && <p className="muted small">{L("Click a number to download that report again. Weekly reports are made in English and French: change the language above to see the other one. Verify opens the public page that confirms it is genuine.")}</p>}
         </section>
       </div>
     </>
@@ -760,10 +629,10 @@ function Watchlist({ token, guard, say, go }: { token: string; guard: G; say: (m
   const [openHist, setOpenHist] = useState<string | null>(null);
   const load = () => guard(api.watchlist(token)).then(setD as any).catch(() => setD({ watchlist: [], statuses: [], priorities: [], operator: "" }));
   useEffect(() => { load(); }, [token]);
-  const look = () => guard(api.lookup(token, number)).then((r) => { setFound(r); setForm((f) => ({ ...f, kind: "number", code: r.code })); }).catch((e) => { setFound(null); say(e.message || "That does not look like a Cameroon phone number."); });
-  const save = (body: Record<string, string>) => guard(api.watchSet(token, body)).then(() => { say("Saved."); load(); }).catch((e) => say(e.message || "Could not save."));
-  const download = () => guard(api.watchExport(token)).then((b) => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "checkam-watchlist.csv"; a.click(); URL.revokeObjectURL(a.href); }).catch(() => say("Could not download."));
-  if (!d) return <p className="muted">Loading…</p>;
+  const look = () => guard(api.lookup(token, number)).then((r) => { setFound(r); setForm((f) => ({ ...f, kind: "number", code: r.code })); }).catch((e) => { setFound(null); say(e.message || L("That does not look like a Cameroon phone number.")); });
+  const save = (body: Record<string, string>) => guard(api.watchSet(token, body)).then(() => { say(L("Saved.")); load(); }).catch((e) => say(e.message || L("Could not save.")));
+  const download = () => guard(api.watchExport(token)).then((b) => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "checkam-watchlist.csv"; a.click(); URL.revokeObjectURL(a.href); }).catch(() => say(L("Could not download.")));
+  if (!d) return <p className="muted">{L("Loading…")}</p>;
   const today = new Date().toISOString().slice(0, 10);
   const rank: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
   const rows = d.watchlist
@@ -771,44 +640,44 @@ function Watchlist({ token, guard, say, go }: { token: string; guard: G; say: (m
     .sort((a, b) => (rank[a.priority || "normal"] ?? 2) - (rank[b.priority || "normal"] ?? 2) || String(b.updated).localeCompare(String(a.updated)));
   const count = (s: string) => d.watchlist.filter((w) => w.status === s).length;
   const overdue = d.watchlist.filter((w) => w.due && w.due < today && w.status !== "cleared").length;
-  const DESC: Record<string, string> = { new: "Just added, nobody has looked yet", investigating: "Someone is working on it", blocked: "Action taken: the number or link was blocked or taken down", cleared: "Looked at, nothing wrong found" };
+  const DESC: Record<string, string> = { new: L("Just added, nobody has looked yet"), investigating: L("Someone is working on it"), blocked: L("Action taken: the number or link was blocked or taken down"), cleared: L("Looked at, nothing wrong found") };
   return (
     <>
-      <header className="pane-head"><h1>Watchlist</h1><p className="muted">{d.operator ? `Case files for ${d.operator.toUpperCase()}.` : "Case files for every operator."} The numbers and links your team is following, with who owns each one and what was done.</p></header>
+      <header className="pane-head"><h1>{L("Watchlist")}</h1><p className="muted">{d.operator ? L("Case files for {op}.", { op: d.operator.toUpperCase() }) : L("Case files for every operator.")} {L("The numbers and links your team is following, with who owns each one and what was done.")}</p></header>
       <div className="cards">
-        <section className="card wide"><h3>What the watchlist is for</h3>
-          <p className="muted small">When a number or link keeps appearing in scam checks, open a case file for it here. Give it an owner, a priority and a review date, change its status as you act (for example once you block the number), and write a short note. Every change is kept in the file's history with the name of the person who made it, so the team can see what was done and when. CheckAm shows beside each file how many citizens asked about it and how many in the last 7 days, so you can see whether the scam is growing.</p>
+        <section className="card wide"><h3>{L("What the watchlist is for")}</h3>
+          <p className="muted small">{L("When a number or link keeps appearing in scam checks, open a case file for it here. Give it an owner, a priority and a review date, change its status as you act (for example once you block the number), and write a short note. Every change is kept in the file's history with the name of the person who made it, so the team can see what was done and when. CheckAm shows beside each file how many citizens asked about it and how many in the last 7 days, so you can see whether the scam is growing.")}</p>
         </section>
-        <section className="card wide"><h3>Where your files stand</h3>
-          <div className="ops" role="group" aria-label="Filter by status">
-            <button className={`op ${fStatus === "" ? "on" : ""}`} onClick={() => setFStatus("")} aria-pressed={fStatus === ""}>All<small>{d.watchlist.length}</small></button>
-            {d.statuses.map((x) => <button key={x} className={`op ${fStatus === x ? "on" : ""}`} onClick={() => setFStatus(fStatus === x ? "" : x)} aria-pressed={fStatus === x} title={DESC[x]}>{x[0].toUpperCase() + x.slice(1)}<small>{count(x)}</small></button>)}
+        <section className="card wide"><h3>{L("Where your files stand")}</h3>
+          <div className="ops" role="group" aria-label={L("Filter by status")}>
+            <button className={`op ${fStatus === "" ? "on" : ""}`} onClick={() => setFStatus("")} aria-pressed={fStatus === ""}>{L("All")}<small>{d.watchlist.length}</small></button>
+            {d.statuses.map((x) => <button key={x} className={`op ${fStatus === x ? "on" : ""}`} onClick={() => setFStatus(fStatus === x ? "" : x)} aria-pressed={fStatus === x} title={L(DESC[x])}>{cap(L(x))}<small>{count(x)}</small></button>)}
           </div>
-          {overdue > 0 && <p className="error small">{overdue} file{overdue === 1 ? " is" : "s are"} past the review date.</p>}
+          {overdue > 0 && <p className="error small">{L(overdue === 1 ? "{n} file is past its review date." : "{n} files are past their review date.", { n: overdue })}</p>}
         </section>
-        <section className="card wide"><h3>Look up a real number</h3>
-          <p className="muted small">Type a number your team holds. CheckAm turns it into its code on the server, shows what is known about it and does not store the number.</p>
-          <div className="row"><label className="field"><span>Phone number</span><input value={number} inputMode="tel" onChange={(e) => setNumber(e.target.value)} /></label><button className="primary inline" disabled={number.length < 6} onClick={look}>Look up</button></div>
-          {found && <p>Code <span className="mono">{found.code}</span>: {found.reports.length} reports, {found.alerts.length} public alerts, {found.checks.length} citizen checks. <button className="link" onClick={() => go({ name: "number", code: found.code })}>Open</button></p>}
+        <section className="card wide"><h3>{L("Look up a real number")}</h3>
+          <p className="muted small">{L("Type a number your team holds. CheckAm turns it into its code on the server, shows what is known about it and does not store the number.")}</p>
+          <div className="row"><label className="field"><span>{L("Phone number")}</span><input value={number} inputMode="tel" onChange={(e) => setNumber(e.target.value)} /></label><button className="primary inline" disabled={number.length < 6} onClick={look}>{L("Look up")}</button></div>
+          {found && <p><span className="mono">{found.code}</span>: {L("{r} reports, {a} public alerts, {c} citizen checks.", { r: found.reports.length, a: found.alerts.length, c: found.checks.length })} <button className="link" onClick={() => go({ name: "number", code: found.code })}>{L("Open")}</button></p>}
         </section>
-        <section className="card wide"><h3>Open or update a case file</h3>
+        <section className="card wide"><h3>{L("Open or update a case file")}</h3>
           <div className="row">
-            <label className="field"><span>Kind</span><select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}><option value="number">Phone number (code)</option><option value="link">Link</option></select></label>
-            <label className="field"><span>Code or address</span><input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} /></label>
-            <label className="field"><span>Status</span><select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>{d.statuses.map((x) => <option key={x} value={x}>{x[0].toUpperCase() + x.slice(1)}</option>)}</select></label>
+            <label className="field"><span>{L("Kind")}</span><select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}><option value="number">{L("Phone number (code)")}</option><option value="link">{L("Link")}</option></select></label>
+            <label className="field"><span>{L("Code or address")}</span><input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} /></label>
+            <label className="field"><span>{L("Status")}</span><select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>{d.statuses.map((x) => <option key={x} value={x}>{cap(L(x))}</option>)}</select></label>
           </div>
           <div className="row">
-            <label className="field"><span>Priority</span><select value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })}>{d.priorities.map((x) => <option key={x} value={x}>{x[0].toUpperCase() + x.slice(1)}</option>)}</select></label>
-            <label className="field"><span>Owner (who is handling it)</span><input value={form.owner} maxLength={80} onChange={(e) => setForm({ ...form, owner: e.target.value })} /></label>
-            <label className="field"><span>Review by</span><input type="date" value={form.due} onChange={(e) => setForm({ ...form, due: e.target.value })} /></label>
+            <label className="field"><span>{L("Priority")}</span><select value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })}>{d.priorities.map((x) => <option key={x} value={x}>{cap(L(x))}</option>)}</select></label>
+            <label className="field"><span>{L("Owner (who is handling it)")}</span><input value={form.owner} maxLength={80} onChange={(e) => setForm({ ...form, owner: e.target.value })} /></label>
+            <label className="field"><span>{L("Review by")}</span><input type="date" value={form.due} onChange={(e) => setForm({ ...form, due: e.target.value })} /></label>
           </div>
-          <label className="field"><span>Note</span><input value={form.note} maxLength={500} onChange={(e) => setForm({ ...form, note: e.target.value })} /></label>
-          <button className="primary inline" disabled={form.code.length < 3} onClick={() => save(form)}>Save</button>
+          <label className="field"><span>{L("Note")}</span><input value={form.note} maxLength={500} onChange={(e) => setForm({ ...form, note: e.target.value })} /></label>
+          <button className="primary inline" disabled={form.code.length < 3} onClick={() => save(form)}>{L("Save")}</button>
         </section>
-        <section className="card wide"><h3>Case files ({rows.length}{rows.length !== d.watchlist.length ? ` of ${d.watchlist.length}` : ""})</h3>
+        <section className="card wide"><h3>{rows.length === d.watchlist.length ? L("Case files ({n})", { n: rows.length }) : L("Case files ({n} of {all})", { n: rows.length, all: d.watchlist.length })}</h3>
           <div className="row">
-            <label className="field"><span>Search</span><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="code, note or owner" /></label>
-            <label className="field"><span>Priority</span><select value={fPriority} onChange={(e) => setFPriority(e.target.value)}><option value="">Any</option>{d.priorities.map((x) => <option key={x} value={x}>{x[0].toUpperCase() + x.slice(1)}</option>)}</select></label>
+            <label className="field"><span>{L("Search")}</span><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={L("code, note or owner")} /></label>
+            <label className="field"><span>{L("Priority")}</span><select value={fPriority} onChange={(e) => setFPriority(e.target.value)}><option value="">{L("Any")}</option>{d.priorities.map((x) => <option key={x} value={x}>{cap(L(x))}</option>)}</select></label>
           </div>
           {rows.length ? <ul className="adm-list">{rows.map((w) => {
             const k = w.kind + w.code + w.operator;
@@ -816,18 +685,18 @@ function Watchlist({ token, guard, say, go }: { token: string; guard: G; say: (m
             const set = (patch: Record<string, string>) => save({ kind: w.kind, code: w.code, status: w.status, priority: w.priority || "normal", owner: w.owner || "", due: w.due || "", note: w.note || "", operator: w.operator === "all" ? "" : w.operator, ...patch });
             return (
               <li key={k}>
-                <span><span className="mono">{w.code}</span> <span className="muted small">{w.kind === "number" ? "number" : "link"}{w.operator === "all" ? "" : `, ${w.operator.toUpperCase()}`}</span> <span className={`chip prio-${w.priority || "normal"}`}>{(w.priority || "normal")}</span></span>
-                <span className="muted small">{w.checks} checks, {w.recent_7d} in the last 7 days{w.first_seen ? `, first seen ${w.first_seen}` : ""}{(w.carriers || []).length ? `. Number range: ${w.carriers.map((c: string) => c.toUpperCase()).join(", ")}` : ""}</span>
-                <span className="muted small">{w.owner ? `Owner: ${w.owner}. ` : "No owner. "}{w.due ? <span className={late ? "error" : ""}>Review by {w.due}{late ? " (late)" : ""}</span> : "No review date."}</span>
-                <select value={w.status} aria-label={`Status of ${w.code}`} onChange={(e) => set({ status: e.target.value })}>{d.statuses.map((x) => <option key={x} value={x}>{x[0].toUpperCase() + x.slice(1)}</option>)}</select>
-                <select value={w.priority || "normal"} aria-label={`Priority of ${w.code}`} onChange={(e) => set({ priority: e.target.value })}>{d.priorities.map((x) => <option key={x} value={x}>{x[0].toUpperCase() + x.slice(1)}</option>)}</select>
+                <span><span className="mono">{w.code}</span> <span className="muted small">{L(w.kind === "number" ? "number" : "link")}{w.operator === "all" ? "" : `, ${w.operator.toUpperCase()}`}</span> <span className={`chip prio-${w.priority || "normal"}`}>{L(w.priority || "normal")}</span></span>
+                <span className="muted small">{L("{n} checks, {m} in the last 7 days", { n: w.checks, m: w.recent_7d })}{w.first_seen ? " · " + L("first seen {d}", { d: day(w.first_seen) }) : ""}{(w.carriers || []).length ? " · " + L("number range: {list}", { list: w.carriers.map((c: string) => c.toUpperCase()).join(", ") }) : ""}</span>
+                <span className="muted small">{w.owner ? L("Owner: {who}", { who: w.owner }) : L("No owner")} · {w.due ? <span className={late ? "error" : ""}>{L(late ? "Review was due {d}" : "Review by {d}", { d: day(w.due) })}</span> : L("No review date")}</span>
+                <select value={w.status} aria-label={L("Status of {code}", { code: w.code })} onChange={(e) => set({ status: e.target.value })}>{d.statuses.map((x) => <option key={x} value={x}>{cap(L(x))}</option>)}</select>
+                <select value={w.priority || "normal"} aria-label={L("Priority of {code}", { code: w.code })} onChange={(e) => set({ priority: e.target.value })}>{d.priorities.map((x) => <option key={x} value={x}>{cap(L(x))}</option>)}</select>
                 {w.note && <span className="clip">{w.note}</span>}
-                <button className="link small" onClick={() => setOpenHist(openHist === k ? null : k)}>{openHist === k ? "Hide history" : "History"}</button>
-                {openHist === k && <ul className="plain small">{(w.history || []).map((h: any, i: number) => <li key={i}>{h.at.slice(0, 16).replace("T", " ")} · {h.who.split("@")[0]} · {h.change}</li>)}</ul>}
+                <button className="link small" onClick={() => setOpenHist(openHist === k ? null : k)}>{openHist === k ? L("Hide history") : L("History")}</button>
+                {openHist === k && <ul className="plain small">{(w.history || []).map((h: any, i: number) => <li key={i}>{when(h.at)} · {h.who.split("@")[0]} · {said(h.change)}</li>)}</ul>}
               </li>
             );
-          })}</ul> : <p className="muted small">No case files match.</p>}
-          {d.watchlist.length > 0 && <button className="link" onClick={download}>Download as a spreadsheet (CSV)</button>}
+          })}</ul> : <p className="muted small">{L("No case files match.")}</p>}
+          {d.watchlist.length > 0 && <button className="link" onClick={download}>{L("Download as a spreadsheet (CSV)")}</button>}
         </section>
       </div>
     </>
@@ -838,30 +707,30 @@ function Watchlist({ token, guard, say, go }: { token: string; guard: G; say: (m
 // Email starts only after the account holder types a code sent to the account's address, so a wrong address never receives anything.
 function MailSetting({ token, guard, say }: { token: string; guard: G; say: (m: string) => void }) {
   const [m, setM] = useState<{ available: boolean; email: string; on: boolean; lang: string } | null>(null);
-  const [lang, setLang] = useState<string>(pickLang());
+  const [lang, setLang] = useState<string>(deskLang());
   const [sent, setSent] = useState(false);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const load = () => guard(api.mail(token)).then((r) => { setM(r); if (r.on) setLang(r.lang); }).catch(() => {});
   useEffect(() => { load(); }, [token]);
-  const run = (p: Promise<any>, then: () => void) => { setBusy(true); guard(p).then(then).catch((e) => say(e.message || "That did not work. Try again.")).finally(() => setBusy(false)); };
+  const run = (p: Promise<any>, then: () => void) => { setBusy(true); guard(p).then(then).catch((e) => say(e.message || L("That did not work. Try again."))).finally(() => setBusy(false)); };
   if (!m) return null;
   return (
     <section className="card wide" style={{ marginBottom: 16 }}>
-      <h3>Email</h3>
-      {!m.available && !m.on ? <p className="muted small">Email is not set up on this service. Notices still appear here.</p> : (
+      <h3>{L("Email")}</h3>
+      {!m.available && !m.on ? <p className="muted small">{L("Email is not set up on this service. Notices still appear here.")}</p> : (
         <>
-          <p className="muted small">{m.on ? `Notices and weekly reports are announced by email to ${m.email}.` : `Receive these notices at ${m.email}. We first send a code to make sure the address is yours.`}</p>
+          <p className="muted small">{m.on ? L("Notices and weekly reports are announced by email to {email}.", { email: m.email }) : L("Receive these notices at {email}. We first send a code to make sure the address is yours.", { email: m.email })}</p>
           <div className="row">
-            <label className="field"><span>Language of the emails</span>
-              <select value={lang} disabled={busy} onChange={(e) => { setLang(e.target.value); if (m.on) run(api.mailLang(token, e.target.value), () => say("Saved.")); }}><option value="en">English</option><option value="fr">Français</option></select>
+            <label className="field"><span>{L("Language of the emails")}</span>
+              <select value={lang} disabled={busy} onChange={(e) => { setLang(e.target.value); if (m.on) run(api.mailLang(token, e.target.value), () => say(L("Saved."))); }}><option value="en">English</option><option value="fr">Français</option></select>
             </label>
-            {m.on && <button className="ghost inline" disabled={busy} onClick={() => run(api.mailOff(token), () => { setSent(false); say("Email is off."); load(); })}>Turn email off</button>}
-            {!m.on && <button className="ghost inline" disabled={busy} onClick={() => run(api.mailCode(token, lang), () => { setSent(true); say(`A code was sent to ${m.email}.`); })}>{sent ? "Send a new code" : "Send me a code"}</button>}
+            {m.on && <button className="ghost inline" disabled={busy} onClick={() => run(api.mailOff(token), () => { setSent(false); say(L("Email is off.")); load(); })}>{L("Turn email off")}</button>}
+            {!m.on && <button className="ghost inline" disabled={busy} onClick={() => run(api.mailCode(token, lang), () => { setSent(true); say(L("A code was sent to {email}.", { email: m.email })); })}>{sent ? L("Send a new code") : L("Send me a code")}</button>}
           </div>
-          {!m.on && sent && <form className="row" style={{ marginTop: 16 }} onSubmit={(e) => { e.preventDefault(); run(api.mailConfirm(token, code), () => { setCode(""); setSent(false); say("Email is on."); load(); }); }}>
-            <label className="field"><span>The 6 digits from the email</span><input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" maxLength={8} required /></label>
-            <button className="primary inline" disabled={busy || code.trim().length !== 6}>Turn email on</button>
+          {!m.on && sent && <form className="row" style={{ marginTop: 16 }} onSubmit={(e) => { e.preventDefault(); run(api.mailConfirm(token, code), () => { setCode(""); setSent(false); say(L("Email is on.")); load(); }); }}>
+            <label className="field"><span>{L("The 6 digits from the email")}</span><input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" maxLength={8} required /></label>
+            <button className="primary inline" disabled={busy || code.trim().length !== 6}>{L("Turn email on")}</button>
           </form>}
         </>
       )}
@@ -871,21 +740,21 @@ function MailSetting({ token, guard, say }: { token: string; guard: G; say: (m: 
 
 function Notifications({ token, role, guard, say, items, go }: { token: string; role: string; guard: G; say: (m: string) => void; items: any[]; go: (v: View) => void }) {
   const [open, setOpen] = useState<number | null>(null);
-  const fr = pickLang() === "fr";
+  const fr = deskLang() === "fr";
   const words = (n: any): string => (fr && n.text_fr) || n.text;
   const target = (n: any): View | null => (!n.link ? null : /^FB-/.test(n.link) ? { name: "feedback", id: n.link } : { name: "alert", id: n.link } as View);
   return (
     <>
-      <header className="pane-head"><h1>Notifications</h1><p className="muted">What happened that concerns your team. Select one to read it.</p></header>
+      <header className="pane-head"><h1>{L("Notifications")}</h1><p className="muted">{L("What happened that concerns your team. Select one to read it.")}</p></header>
       {role !== "judge" && <MailSetting token={token} guard={guard} say={say} />}
       <section className="card wide flat">
-        {items.length === 0 ? <p className="muted">Nothing yet.</p> : items.map((n) => {
+        {items.length === 0 ? <p className="muted">{L("Nothing yet.")}</p> : items.map((n) => {
           const t = target(n);
           return (
             <article key={n.id} className="fb-item">
               <button type="button" className="link" aria-expanded={open === n.id} onClick={() => setOpen(open === n.id ? null : n.id)}>{words(n).length > 70 ? words(n).slice(0, 70) + "…" : words(n)}</button>
-              <div className="muted small mono">{n.at.slice(0, 16).replace("T", " ")}{n.read ? "" : " · new"}</div>
-              {open === n.id && (<><p className="flag-text">{words(n)}</p>{t && <button type="button" className="fb-btn" onClick={() => go(t)}>Open</button>}</>)}
+              <div className="muted small mono">{when(n.at)}{n.read ? "" : ` · ${L("new")}`}</div>
+              {open === n.id && (<><p className="flag-text">{words(n)}</p>{t && <button type="button" className="fb-btn" onClick={() => go(t)}>{L("Open")}</button>}</>)}
             </article>
           );
         })}
@@ -901,24 +770,24 @@ function FeedbackDesk({ token, guard, say, focus }: { token: string; guard: G; s
   const [shots, setShots] = useState<Record<string, string>>({});
   const load = () => guard(api.feedbackList(token, status)).then((r) => setItems(r.items)).catch(() => setItems([]));
   useEffect(() => { setItems(null); load(); }, [token, status]);
-  const show = (id: string) => guard(api.feedbackImage(token, id)).then((u) => setShots((x) => ({ ...x, [id]: u }))).catch(() => say("The screenshot could not be loaded."));
-  const done = (id: string) => guard(api.feedbackDone(token, id)).then(() => { say("Marked as handled."); load(); }).catch(() => say("Could not save."));
+  const show = (id: string) => guard(api.feedbackImage(token, id)).then((u) => setShots((x) => ({ ...x, [id]: u }))).catch(() => say(L("The screenshot could not be loaded.")));
+  const done = (id: string) => guard(api.feedbackDone(token, id)).then(() => { say(L("Marked as handled.")); load(); }).catch(() => say(L("Could not save.")));
   return (
     <>
-      <header className="pane-head"><h1>Feedback</h1>
-        <p className="muted">Notes sent from the site by testers, friends and citizens. A screenshot may show private details, so open it only when you need it. Nothing here changes an answer.</p></header>
+      <header className="pane-head"><h1>{L("Feedback")}</h1>
+        <p className="muted">{L("Notes sent from the site by testers, friends and citizens. A screenshot may show private details, so open it only when you need it. Nothing here changes an answer.")}</p></header>
       <section className="card wide flat">
         <div className="fb-row">
-          <button type="button" className="fb-btn" disabled={status === "open"} onClick={() => setStatus("open")}>Open</button>
-          <button type="button" className="fb-btn ghost" disabled={status === "done"} onClick={() => setStatus("done")}>Handled</button>
+          <button type="button" className="fb-btn" disabled={status === "open"} onClick={() => setStatus("open")}>{L("Open")}</button>
+          <button type="button" className="fb-btn ghost" disabled={status === "done"} onClick={() => setStatus("done")}>{L("Handled")}</button>
         </div>
-        {!items ? <p className="muted">Loading…</p> : items.length === 0 ? <p className="muted">Nothing here.</p> : items.map((f) => (
+        {!items ? <p className="muted">{L("Loading…")}</p> : items.length === 0 ? <p className="muted">{L("Nothing here.")}</p> : items.map((f) => (
           <article key={f.id} className={"fb-item" + (f.id === focus ? " focus" : "")} id={f.id}>
-            <div className="flag-meta"><span className="mono">{f.created.slice(0, 16).replace("T", " ")}</span><span className="chip">{f.kind.replace("_", " ")}</span><span>{f.page}</span></div>
+            <div className="flag-meta"><span className="mono">{when(f.created)}</span><span className="chip">{cap(L(f.kind.replace("_", " ")))}</span><span>{f.page}</span></div>
             <p className="flag-text">{f.message}</p>
-            <p className="muted small">{f.contact ? <>Reply to: <a href={`mailto:${f.contact}`}>{f.contact}</a>. </> : "No email left. "}{f.device}</p>
-            {f.has_image && (shots[f.id] ? <img src={shots[f.id]} alt="Screenshot sent with this note" /> : <button type="button" className="fb-btn ghost" onClick={() => show(f.id)}>Show screenshot</button>)}
-            {status === "open" && <div className="fb-row"><button type="button" className="fb-btn" onClick={() => done(f.id)}>Mark handled</button></div>}
+            <p className="muted small">{f.contact ? <>{L("Reply to:")} <a href={`mailto:${f.contact}`}>{f.contact}</a> · </> : L("No email left.") + " "}{f.device}</p>
+            {f.has_image && (shots[f.id] ? <img src={shots[f.id]} alt={L("Screenshot sent with this note")} /> : <button type="button" className="fb-btn ghost" onClick={() => show(f.id)}>{L("Show screenshot")}</button>)}
+            {status === "open" && <div className="fb-row"><button type="button" className="fb-btn" onClick={() => done(f.id)}>{L("Mark handled")}</button></div>}
           </article>
         ))}
       </section>
@@ -939,46 +808,46 @@ function Memory({ token, guard, say, open }: { token: string; guard: G; say: (m:
   };
   useEffect(load, [token]);
   const act = (f: any, action: "confirm" | "dismiss", verdict = "") =>
-    guard(api.review(token, f.id, action, verdict, note[f.id] ?? "")).then(() => { say(action === "confirm" ? "Saved. CheckAm will remember this and recall it on similar messages." : "Report dismissed. The answer stays as it was."); load(); }).catch((e) => say(e.message || "Could not save."));
-  const sleep = () => guard(api.sleep(token)).then((r) => { say(`Memory tidied: ${r.report.consolidated} machine findings kept, ${r.report.archived} unused ones faded, ${r.preview.toSynthesize.length} near-duplicate groups merged. Analyst decisions are never touched.`); load(); }).catch(() => say("The memory engine is not reachable."));
+    guard(api.review(token, f.id, action, verdict, note[f.id] ?? "")).then(() => { say(action === "confirm" ? L("Saved. CheckAm will remember this and recall it on similar messages.") : L("Report dismissed. The answer stays as it was.")); load(); }).catch((e) => say(e.message || L("Could not save.")));
+  const sleep = () => guard(api.sleep(token)).then((r) => { say(L("Memory tidied: {a} machine findings kept, {b} unused ones faded, {c} near-duplicate groups merged. Analyst decisions are never touched.", { a: r.report.consolidated, b: r.report.archived, c: r.preview.toSynthesize.length })); load(); }).catch(() => say(L("The memory engine is not reachable.")));
   return (
     <>
-      <header className="pane-head"><h1>Review & memory</h1>
-        <p className="muted">When someone says an answer looks wrong, it waits here. Open a report to see the whole check, then confirm what it really was. CheckAm remembers what you confirm and recalls it on similar messages. Nothing a citizen sends changes an answer by itself.</p></header>
+      <header className="pane-head"><h1>{L("Review & memory")}</h1>
+        <p className="muted">{L("When someone says an answer looks wrong, it waits here. Open a report to see the whole check, then confirm what it really was. CheckAm remembers what you confirm and recalls it on similar messages. Nothing a citizen sends changes an answer by itself.")}</p></header>
       <section className="card wide flat">
-        <h3>Waiting for review {flags ? `(${flags.length})` : ""}</h3>
-        {!flags ? <p className="muted">Loading…</p> : flags.length === 0 ? <p className="muted">Nothing waiting.</p> : (
+        <h3>{L("Waiting for review")} {flags ? `(${flags.length})` : ""}</h3>
+        {!flags ? <p className="muted">{L("Loading…")}</p> : flags.length === 0 ? <p className="muted">{L("Nothing waiting.")}</p> : (
           <ul className="flag-list">{flags.map((f) => (
-            <li key={f.id} className="flag-card" title="Open the whole check" onClick={() => open(f.check_id)}>
+            <li key={f.id} className="flag-card" title={L("Open the whole check")} onClick={() => open(f.check_id)}>
               <div className="flag-meta">
-                <span className="mono">{f.created.slice(0, 16).replace("T", " ")}</span>
-                <span>Answer given <span className={`chip v-${f.verdict}`}>{VLABEL[f.verdict] ?? f.verdict}</span></span>
-                <span>Person says <b>{VLABEL[f.suggested] ?? "not sure"}</b></span>
-                <span className="go"><RowLink>Open the check ›</RowLink></span>
+                <span className="mono">{when(f.created)}</span>
+                <span>{L("Answer given")} <span className={`chip v-${f.verdict}`}>{L(VLABEL[f.verdict] ?? f.verdict)}</span></span>
+                <span>{L("Person says")} <b>{L(VLABEL[f.suggested] ?? "not sure")}</b></span>
+                <span className="go"><RowLink>{L("Open the check ›")}</RowLink></span>
               </div>
               <p className="flag-text">{f.masked_text}</p>
               <div className="flag-actions" onClick={(e) => e.stopPropagation()}>
-                <input className="mini" defaultValue={f.note} placeholder="Your note (optional)" onChange={(e) => setNote({ ...note, [f.id]: e.target.value })} aria-label="Analyst note" />
-                <button className="ghost small" title="Confirm this was a scam. CheckAm remembers it and warns on similar messages." onClick={() => act(f, "confirm", "scam")}>It is a scam</button>
-                <button className="ghost small" title="Confirm this was genuine. CheckAm remembers it so similar real messages are not flagged." onClick={() => act(f, "confirm", "looks_genuine")}>It is genuine</button>
-                <button className="link small" title="The report is mistaken. Close it and keep the answer as it was." onClick={() => act(f, "dismiss")}>Dismiss</button>
+                <input className="mini" defaultValue={f.note} placeholder={L("Your note (optional)")} onChange={(e) => setNote({ ...note, [f.id]: e.target.value })} aria-label={L("Analyst note")} />
+                <button className="ghost small" title={L("Confirm this was a scam. CheckAm remembers it and warns on similar messages.")} onClick={() => act(f, "confirm", "scam")}>{L("It is a scam")}</button>
+                <button className="ghost small" title={L("Confirm this was genuine. CheckAm remembers it so similar real messages are not flagged.")} onClick={() => act(f, "confirm", "looks_genuine")}>{L("It is genuine")}</button>
+                <button className="link small" title={L("The report is mistaken. Close it and keep the answer as it was.")} onClick={() => act(f, "dismiss")}>{L("Dismiss")}</button>
               </div>
             </li>
           ))}</ul>
         )}
       </section>
       <section className="card wide flat">
-        <h3>What CheckAm remembers {mem?.health ? `(${mem.health.memories}, ${mem.health.long_term} kept for good)` : ""}</h3>
-        <p className="muted small">When you confirm or correct a check, that decision is kept for good and the next check of the same message follows it. Published alerts are kept the same way. Once a day the memory tidies only what CheckAm noted by itself: near-identical notes with the same verdict merge and unused ones fade. Every change is recorded.</p>
-        <button className="ghost small" title="Runs the daily tidy now. It never changes analyst decisions or alerts. It also runs by itself once a day, so you rarely need this." onClick={sleep}>Tidy memory now</button>
-        {!mem ? <p className="muted">The memory engine is not reachable.</p> : (
+        <h3>{L("What CheckAm remembers")} {mem?.health ? L("({n}, {k} kept for good)", { n: mem.health.memories, k: mem.health.long_term }) : ""}</h3>
+        <p className="muted small">{L("When you confirm or correct a check, that decision is kept for good and the next check of the same message follows it. Published alerts are kept the same way. Once a day the memory tidies only what CheckAm noted by itself: near-identical notes with the same verdict merge and unused ones fade. Every change is recorded.")}</p>
+        <button className="ghost small" title={L("Runs the daily tidy now. It never changes analyst decisions or alerts. It also runs by itself once a day, so you rarely need this.")} onClick={sleep}>{L("Tidy memory now")}</button>
+        {!mem ? <p className="muted">{L("The memory engine is not reachable.")}</p> : (
           <div className="tbl-wrap">
             <table className="tbl static">
-              <thead><tr><th>Kind</th><th>Verdict</th><th>Memory</th><th>What was learned</th><th>From</th></tr></thead>
+              <thead><tr><th>{L("Kind")}</th><th>{L("Verdict")}</th><th>{L("Memory")}</th><th>{L("What was learned")}</th><th>{L("From")}</th></tr></thead>
               <tbody>{mem.memories.slice().reverse().map((m) => (
                 <Fragment key={m.id}>
-                  <tr className="clickable" title="Show everything held about this memory" {...hit(() => setOpenMem(openMem === m.id ? null : m.id))}><td className="nowrap"><RowLink expanded={openMem === m.id}>{m.kind}</RowLink></td><td><span className={`chip v-${m.verdict}`}>{VLABEL[m.verdict] ?? m.verdict}</span></td>
-                    <td className="nowrap" title={m.layer}>{({ long_term: "Kept for good", working: "Recent", short_term: "New" } as Record<string, string>)[m.layer] ?? m.layer}</td><td className="clip">{m.content}</td><td className="mono small">{m.source}</td></tr>
+                  <tr className="clickable" title={L("Show everything held about this memory")} {...hit(() => setOpenMem(openMem === m.id ? null : m.id))}><td className="nowrap"><RowLink expanded={openMem === m.id}>{cap(L(m.kind.replace(/_/g, " ")))}</RowLink></td><td><span className={`chip v-${m.verdict}`}>{L(VLABEL[m.verdict] ?? m.verdict)}</span></td>
+                    <td className="nowrap" title={m.layer}>{({ long_term: L("Kept for good"), working: L("Recent"), short_term: L("New") } as Record<string, string>)[m.layer] ?? m.layer}</td><td className="clip">{m.content}</td><td className="mono small">{m.source}</td></tr>
                   {openMem === m.id && <tr className="expand"><td colSpan={5}><FieldList rec={m} /></td></tr>}
                 </Fragment>
               ))}</tbody>
@@ -990,7 +859,7 @@ function Memory({ token, guard, say, open }: { token: string; guard: G; say: (m:
   );
 }
 
-function CheckDetail({ token, guard, id, say, back, go, decides }: { token: string; guard: G; id: string; say: (m: string) => void; back: () => void; go: Go; decides: boolean }) {
+function CheckDetail({ token, guard, id, say, go, decides }: { token: string; guard: G; id: string; say: (m: string) => void; go: Go; decides: boolean }) {
   const openCampaign = (cid: string) => go({ name: "dossier", id: cid });
   const [d, setD] = useState<any>(null);
   const [gone, setGone] = useState(false);
@@ -998,78 +867,77 @@ function CheckDetail({ token, guard, id, say, back, go, decides }: { token: stri
   const [drafting, setDrafting] = useState(false);
   const load = () => guard(api.checkDetail(token, id)).then((x) => { setD(x); setGone(false); }).catch(() => setGone(true));
   useEffect(() => { setD(null); setNote(""); load(); }, [id]);
-  if (gone) return <><button className="link" onClick={back}>← Back</button><p className="muted">This check is no longer in the live database. It may have been archived or deleted.</p></>;
-  if (!d) return <p className="muted">Loading…</p>;
+  if (gone) return <><p className="muted">{L("This check is no longer in the live database. It may have been archived or deleted.")}</p></>;
+  if (!d) return <p className="muted">{L("Loading…")}</p>;
   const c = d.check;
   const openFlags = d.flags.filter((f: any) => f.status === "open");
   const decide = (verdict: string) => {
     const call = openFlags.length ? api.review(token, openFlags[0].id, "confirm", verdict, note) : api.correct(token, c.id, verdict, note);
-    guard(call).then(() => { say("Saved. CheckAm will remember this and recall it on similar messages."); setNote(""); load(); }).catch((e) => say(e.message || "Could not save."));
+    guard(call).then(() => { say(L("Saved. CheckAm will remember this and recall it on similar messages.")); setNote(""); load(); }).catch((e) => say(e.message || L("Could not save.")));
   };
   const draft = (verdict: string) => {
     setDrafting(true);
-    guard(api.draftNote(token, c.id, verdict)).then((r) => { setNote(r.note); say("Draft ready. Read it and change what is wrong before you decide."); })
-      .catch((e) => say(e.message || "Could not draft a note.")).finally(() => setDrafting(false));
+    guard(api.draftNote(token, c.id, verdict, deskLang())).then((r) => { setNote(r.note); say(L("Draft ready. Read it and change what is wrong before you decide.")); })
+      .catch((e) => say(e.message || L("Could not draft a note."))).finally(() => setDrafting(false));
   };
-  const dismiss = () => guard(api.review(token, openFlags[0].id, "dismiss", "", note)).then(() => { say("Report dismissed. The answer stays as it was."); load(); }).catch((e) => say(e.message || "Could not save."));
+  const dismiss = () => guard(api.review(token, openFlags[0].id, "dismiss", "", note)).then(() => { say(L("Report dismissed. The answer stays as it was.")); load(); }).catch((e) => say(e.message || L("Could not save.")));
   const facts: [string, React.ReactNode][] = [
-    ["Checked", c.created.slice(0, 16).replace("T", " ")],
-    ["Answer given", <span className={`chip v-${c.verdict}`}>{VLABEL[c.verdict] ?? c.verdict}</span>],
-    ["Kind of scam", c.scheme || (c.scam_types || []).join(", ") || "–"],
-    ["Language", c.language || "–"], ["Arrived as", c.channel || "–"], ["Operator", c.operator || "–"],
-    ["Amount (FCFA)", c.amount_fcfa ?? "–"],
-    ["Numbers (codes)", (c.numbers || []).length ? <span className="mono">{c.numbers.map((n: string) => <button key={n} className="link mono" title="Open everything held about this number" onClick={() => go({ name: "number", code: n })}>{n}</button>)}</span> : "–"],
-    ["Links", <span className="mono">{(c.links || []).join(" ") || "–"}</span>],
-    ["Campaign", c.campaign_id ? <button className="link" onClick={() => openCampaign(c.campaign_id)}>Open campaign {String(c.campaign_id).slice(-6)} ›</button> : "–"],
+    [L("Checked"), when(c.created)],
+    [L("Answer given"), <span className={`chip v-${c.verdict}`}>{L(VLABEL[c.verdict] ?? c.verdict)}</span>],
+    [L("Kind of scam"), (c.scheme ? tag(c.scheme) : (c.scam_types || []).map(tag).join(", ")) || "–"],
+    [L("Language"), c.language ? L(LANG_NAME[c.language] ?? c.language) : "–"], [L("Arrived as"), c.channel ? cap(L(c.channel.replace(/_/g, " "))) : "–"], [L("Operator"), c.operator ? opName(c.operator) : "–"],
+    [L("Amount"), c.amount_fcfa ? `${num(c.amount_fcfa)} FCFA` : "–"],
+    [L("Numbers (codes)"), (c.numbers || []).length ? <span className="mono">{c.numbers.map((n: string) => <button key={n} className="link mono" title={L("Open everything held about this number")} onClick={() => go({ name: "number", code: n })}>{n}</button>)}</span> : "–"],
+    [L("Links"), <span className="mono">{(c.links || []).join(" ") || "–"}</span>],
+    [L("Campaign"), c.campaign_id ? <button className="link" onClick={() => openCampaign(c.campaign_id)}>{L("Open campaign {id}", { id: String(c.campaign_id).slice(-6) })} ›</button> : "–"],
   ];
   return (
     <>
-      <button className="link" onClick={back}>← Back</button>
-      <header className="pane-head"><h1>Check {c.id}</h1><p className="muted">Everything CheckAm holds about this check. The message is stored with numbers as codes.</p></header>
+      <header className="pane-head"><h1>{L("Check")} {c.id}</h1><p className="muted">{L("Everything CheckAm holds about this check. The message is stored with numbers as codes.")}</p></header>
       <section className="card wide">
-        <h3>Message (masked)</h3>
+        <h3>{L("Message (masked)")}</h3>
         <blockquote className="msg-quote">{c.masked_text}</blockquote>
       </section>
       <section className="card wide">
-        <h3>What was found</h3>
+        <h3>{L("What was found")}</h3>
         <dl className="detail-grid">{facts.map(([k, v]) => (<div key={k}><dt>{k}</dt><dd>{v}</dd></div>))}</dl>
-        {d.receipt && <p className="small"><a href={`/v/${c.id}`} target="_blank" rel="noreferrer">Open the signed answer people see when it is shared ›</a></p>}
+        {d.receipt && <p className="small"><a href={`/v/${c.id}`} target="_blank" rel="noreferrer">{L("Open the signed answer people see when it is shared ›")}</a></p>}
       </section>
       {(d.reputation?.length > 0 || d.forensics) && (
         <section className="card wide">
-          <h3>What people reported, and the image</h3>
+          <h3>{L("What people reported, and the image")}</h3>
           {d.reputation?.length > 0 && (
             <ul className="adm-list">{d.reputation.map((r: any) => (
-              <li key={r.kind + r.subject}><span className="mono small">{r.kind === "number" ? `number ${r.subject}` : r.subject}</span>
-                <span>{r.status}: {r.reporters} reporter{r.reporters === 1 ? "" : "s"}, {r.days} day{r.days === 1 ? "" : "s"}{r.quarantined ? `, ${r.quarantined} set aside` : ""}{r.analyst_confirmed ? ", analyst confirmed" : ""}</span>
-                <span className="muted small">{(r.reasons ?? []).join("; ")}</span></li>
+              <li key={r.kind + r.subject}><span className="mono small">{r.subject}</span>
+                <span>{!r.reporters && !r.quarantined ? L("Nobody has reported it.") : L("{status}: {n} reporter(s), {d} day(s)", { status: cap(L(r.status)), n: r.reporters, d: r.days })}{r.quarantined ? ` · ${L("{n} set aside", { n: r.quarantined })}` : ""}{r.analyst_confirmed ? ` · ${L("analyst confirmed")}` : ""}</span>
+                <span className="muted small">{(r.reasons ?? []).map(said).join("; ")}</span></li>
             ))}</ul>
           )}
           {d.forensics && (
-            <p className="small">Image signals (a hint for you, never proof, never shown to the person): {d.forensics.signals.length ? d.forensics.signals.map((x: any) => `${x.name} ${x.strength}`).join(", ") : "none"}. Score {d.forensics.score}{d.forensics.confident ? ", two strong signals, the person was told to check on the phone itself" : ""}.</p>
+            <p className="small">{L("Image signals (a hint for you, never proof, never shown to the person): {list}. Score {n}.", { list: d.forensics.signals.length ? d.forensics.signals.map((x: any) => `${L(x.name.replace(/_/g, " "))} ${x.strength}`).join(", ") : L("none"), n: d.forensics.score })}{d.forensics.confident ? " " + L("Two strong signals: the person was told to check on the phone itself.") : ""}</p>
           )}
         </section>
       )}
       {/* only accounts with the review permission (access.py) decide; the server refuses the others anyway */}
       {decides && <section className="card wide">
-        <h3>Your decision</h3>
-        {openFlags.length > 0 ? <p className="muted small">{openFlags.length === 1 ? "Someone reported this answer as wrong" : `${openFlags.length} people reported this answer as wrong`}
-          {openFlags[0].suggested ? `, saying it is ${VLABEL[openFlags[0].suggested] ?? "not sure"}` : ""}.</p>
-          : <p className="muted small">No one has reported this answer. You can still correct it if you know better.</p>}
-        <textarea className="mini wide-input" rows={3} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why (optional). Kept with the correction." aria-label="Note" />
-        <p className="muted small" aria-busy={drafting}>{drafting ? "Writing a draft…" : <>Draft the note for me: <button type="button" className="link" onClick={() => draft("scam")}>as a scam</button> or <button type="button" className="link" onClick={() => draft("looks_genuine")}>as genuine</button>. It uses only what this page holds and saves nothing.</>}</p>
+        <h3>{L("Your decision")}</h3>
+        {openFlags.length > 0 ? <p className="muted small">{L(openFlags.length === 1 ? "Someone reported this answer as wrong." : "{n} people reported this answer as wrong.", { n: openFlags.length })}
+          {openFlags[0].suggested ? " " + L("They say it is: {v}.", { v: L(VLABEL[openFlags[0].suggested] ?? "not sure") }) : ""}</p>
+          : <p className="muted small">{L("No one has reported this answer. You can still correct it if you know better.")}</p>}
+        <textarea className="mini wide-input" rows={3} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder={L("Why (optional). Kept with the correction.")} aria-label={L("Note")} />
+        <p className="muted small" aria-busy={drafting}>{drafting ? L("Writing a draft…") : <>{L("Draft the note for me:")} <button type="button" className="link" onClick={() => draft("scam")}>{L("as a scam")}</button> {L("or")} <button type="button" className="link" onClick={() => draft("looks_genuine")}>{L("as genuine")}</button>. {L("It uses only what this page holds and saves nothing.")}</>}</p>
         <div className="row">
-          <button className="ghost" title="Confirm this was a scam. CheckAm remembers it and warns on similar messages." onClick={() => decide("scam")}>It is a scam</button>
-          <button className="ghost" title="Confirm this was genuine. CheckAm remembers it so similar real messages are not flagged." onClick={() => decide("looks_genuine")}>It is genuine</button>
-          {openFlags.length > 0 && <button className="link" title="The report is mistaken. Close it and keep the answer as it was." onClick={dismiss}>Dismiss the report</button>}
+          <button className="ghost" title={L("Confirm this was a scam. CheckAm remembers it and warns on similar messages.")} onClick={() => decide("scam")}>{L("It is a scam")}</button>
+          <button className="ghost" title={L("Confirm this was genuine. CheckAm remembers it so similar real messages are not flagged.")} onClick={() => decide("looks_genuine")}>{L("It is genuine")}</button>
+          {openFlags.length > 0 && <button className="link" title={L("The report is mistaken. Close it and keep the answer as it was.")} onClick={dismiss}>{L("Dismiss the report")}</button>}
         </div>
-        {d.flags.length > 0 && (<><h4>Reports on this check</h4><ul className="adm-list">{d.flags.map((f: any) => (
-          <li key={f.id}><span className="mono small">{f.created.slice(0, 16).replace("T", " ")}</span><span>says {VLABEL[f.suggested] ?? "not sure"}{f.note ? `: ${f.note}` : ""}</span><span className="muted small">{f.status}{f.reviewed_by ? ` by ${f.reviewed_by}` : ""}</span></li>
+        {d.flags.length > 0 && (<><h4>{L("Reports on this check")}</h4><ul className="adm-list">{d.flags.map((f: any) => (
+          <li key={f.id}><span className="mono small">{when(f.created)}</span><span>{L("says: {v}", { v: L(VLABEL[f.suggested] ?? "not sure") })}{f.note ? `: ${f.note}` : ""}</span><span className="muted small">{cap(L(f.status))}{f.reviewed_by ? ` · ${f.reviewed_by}` : ""}</span></li>
         ))}</ul></>)}
       </section>}
       <details className="card wide how-checked">
-        <summary>Every step the agents took ({d.trace.length})</summary>
-        {d.trace.length ? <TraceView lines={d.trace} /> : <p className="muted small">The step log for this check is no longer available.</p>}
+        <summary>{L("Every step the agents took ({n})", { n: d.trace.length })}</summary>
+        {d.trace.length ? <TraceView lines={d.trace} /> : <p className="muted small">{L("The step log for this check is no longer available.")}</p>}
       </details>
     </>
   );
@@ -1083,28 +951,28 @@ function PublishedAlerts({ go, token, role }: { go: Go; token: string; role: str
   const [msg, setMsg] = useState("");
   const [sending, setSending] = useState(false);
   const publishOwn = () => {
-    if (!window.confirm("Publish this alert to every CheckAm user? It is signed, public and tied to your network. The desk is told when you publish.")) return;
+    if (!window.confirm(L("Publish this alert to every CheckAm user? It is signed, public and tied to your network. The desk is told when you publish."))) return;
     setSending(true);
-    api.publish(token, { ...f }).then(() => { setMsg("Published and signed."); setF({ title: "", body_en: "", body_fr: "" }); load(); }).catch((e) => setMsg(e.message || "Could not publish.")).finally(() => setSending(false));
+    api.publish(token, { ...f }).then(() => { setMsg(L("Published and signed.")); setF({ title: "", body_en: "", body_fr: "" }); load(); }).catch((e) => setMsg(e.message || L("Could not publish."))).finally(() => setSending(false));
   };
   return (
     <>
-      <header className="pane-head"><h1>Published alerts</h1><p className="muted">{role === "operator" ? "The public alerts that concern your network." : "Every alert shows who it concerns."} Each carries a signature and a link to the alert before it. Click one to see all of it.</p></header>
-      {role === "operator" && <div className="cards"><section className="card wide"><h3>Publish an alert about your network</h3>
-        <p className="muted small">Use this when your fraud team has confirmed a scam that abuses your name or uses your numbers. The alert is signed, shown to every CheckAm user, tied to your network and marked as issued by you. Do not write phone numbers or personal details in it.</p>
-        <label className="field"><span>Title</span><input value={f.title} maxLength={160} onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
-        <label className="field"><span>What people should know and do (English)</span><textarea rows={3} maxLength={1500} value={f.body_en} onChange={(e) => setF({ ...f, body_en: e.target.value })} /></label>
-        <label className="field"><span>Français (optional)</span><textarea rows={3} maxLength={1500} value={f.body_fr} onChange={(e) => setF({ ...f, body_fr: e.target.value })} /></label>
-        <button className="primary inline" disabled={sending || f.title.length < 5 || f.body_en.length < 20} onClick={publishOwn}>{sending ? "Publishing…" : "Sign and publish"}</button>
+      <header className="pane-head"><h1>{L("Published alerts")}</h1><p className="muted">{role === "operator" ? L("The public alerts that concern your network.") : L("Every alert shows who it concerns.")} {L("Each carries a signature and a link to the alert before it. Click one to see all of it.")}</p></header>
+      {role === "operator" && <div className="cards"><section className="card wide"><h3>{L("Publish an alert about your network")}</h3>
+        <p className="muted small">{L("Use this when your fraud team has confirmed a scam that abuses your name or uses your numbers. The alert is signed, shown to every CheckAm user, tied to your network and marked as issued by you. Do not write phone numbers or personal details in it.")}</p>
+        <label className="field"><span>{L("Title")}</span><input value={f.title} maxLength={160} onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
+        <label className="field"><span>{L("What people should know and do (English)")}</span><textarea rows={3} maxLength={1500} value={f.body_en} onChange={(e) => setF({ ...f, body_en: e.target.value })} /></label>
+        <label className="field"><span>{L("Français (optional)")}</span><textarea rows={3} maxLength={1500} value={f.body_fr} onChange={(e) => setF({ ...f, body_fr: e.target.value })} /></label>
+        <button className="primary inline" disabled={sending || f.title.length < 5 || f.body_en.length < 20} onClick={publishOwn}>{sending ? L("Publishing…") : L("Sign and publish")}</button>
         {msg && <p role="status" className="muted small">{msg}</p>}
       </section></div>}
       <div className="cards">{rows?.map((a) => (
-        <section key={a.id} className="card clickable" title="Open this alert" {...hit(() => go({ name: "alert", id: a.id }))}>
-          <h3><RowLink>{a.title}</RowLink></h3><p>{a.body_en}</p>
-          <p className="mono small">{a.id} · {a.created.slice(0, 16)}{a.source ? ` · issued by ${a.source}` : ""} · {(a.operators || []).length ? a.operators.map((o: string) => o.toUpperCase()).join(", ") : "National"}</p>
-          {a.signature && <p className="mono small sig">✓ signed {a.signature.slice(0, 24)}…</p>}
+        <section key={a.id} className="card clickable" title={L("Open this alert")} {...hit(() => go({ name: "alert", id: a.id }))}>
+          <h3><RowLink>{(deskLang() === "fr" && a.title_fr) || a.title}</RowLink></h3><p>{(deskLang() === "fr" && a.body_fr) || a.body_en}</p>
+          <p className="mono small">{a.id} · {when(a.created)}{a.source ? ` · ${L("issued by {who}", { who: a.source })}` : ""} · {(a.operators || []).length ? a.operators.map((o: string) => o.toUpperCase()).join(", ") : L("National")}</p>
+          {a.signature && <p className="mono small sig">✓ {L("signed")} {a.signature.slice(0, 24)}…</p>}
         </section>
-      ))}{rows && !rows.length && <p className="muted">{role === "operator" ? "No public alert concerns your network at the moment." : "No alerts are published."}</p>}</div>
+      ))}{rows && !rows.length && <p className="muted">{role === "operator" ? L("No public alert concerns your network at the moment.") : L("No alerts are published.")}</p>}</div>
     </>
   );
 }
@@ -1116,24 +984,24 @@ function AlertDetail({ id, go }: { id: string; go: Go }) {
     api.alerts().then((r) => setA(r.alerts.find((x: any) => x.id === id) ?? false)).catch(() => setA(false));
     fetch(`/alerts/verify/${id}`).then((r) => r.json()).then(setVerdict).catch(() => setVerdict(null));
   }, [id]);
-  if (a === false) return <p className="muted">This alert is no longer on the public feed.</p>;
-  if (!a) return <p className="muted">Loading…</p>;
+  if (a === false) return <p className="muted">{L("This alert is no longer on the public feed.")}</p>;
+  if (!a) return <p className="muted">{L("Loading…")}</p>;
   return (
     <>
-      <header className="pane-head"><h1>{a.title}</h1>{a.title_fr && <p className="muted">{a.title_fr}</p>}</header>
+      <header className="pane-head"><h1>{(deskLang() === "fr" && a.title_fr) || a.title}</h1></header>
       <div className="cards">
         <section className="card wide"><h3>English</h3><p>{a.body_en}</p></section>
         {a.body_fr && <section className="card wide"><h3>Français</h3><p>{a.body_fr}</p></section>}
-        <section className="card wide"><h3>Record and proof</h3>
+        <section className="card wide"><h3>{L("Record and proof")}</h3>
           <dl className="detail-grid">
-            <div><dt>Id</dt><dd className="mono">{a.id}</dd></div><div><dt>Published</dt><dd className="mono">{a.created.slice(0, 16).replace("T", " ")}</dd></div>
-            <div><dt>Campaign</dt><dd>{a.campaign_id ? <button className="link mono" onClick={() => go({ name: "dossier", id: a.campaign_id })}>{String(a.campaign_id).slice(-6)} ›</button> : "–"}</dd></div>
-            <div><dt>Contract</dt><dd className="mono">{a.contract_id || "–"}</dd></div>
-            <div><dt>Hash</dt><dd className="mono">{a.hash || "–"}</dd></div><div><dt>Previous hash</dt><dd className="mono">{a.prev_hash || "–"}</dd></div>
-            <div><dt>Signature</dt><dd className="mono">{a.signature || "–"}</dd></div>
-            <div><dt>Verification</dt><dd>{verdict ? (verdict.valid === false ? <span className="error">Does not verify</span> : <span className="sig">✓ verifies</span>) : "–"}</dd></div>
+            <div><dt>{L("Id")}</dt><dd className="mono">{a.id}</dd></div><div><dt>{L("Published")}</dt><dd className="mono">{when(a.created)}</dd></div>
+            <div><dt>{L("Campaign")}</dt><dd>{a.campaign_id ? <button className="link mono" onClick={() => go({ name: "dossier", id: a.campaign_id })}>{String(a.campaign_id).slice(-6)} ›</button> : "–"}</dd></div>
+            <div><dt>{L("Contract")}</dt><dd className="mono">{a.contract_id || "–"}</dd></div>
+            <div><dt>{L("Hash")}</dt><dd className="mono">{a.hash || "–"}</dd></div><div><dt>{L("Previous hash")}</dt><dd className="mono">{a.prev_hash || "–"}</dd></div>
+            <div><dt>{L("Signature")}</dt><dd className="mono">{a.signature || "–"}</dd></div>
+            <div><dt>{L("Verification")}</dt><dd>{verdict ? (verdict.valid === false ? <span className="error">{L("Does not verify")}</span> : <span className="sig">{L("✓ verifies")}</span>) : "–"}</dd></div>
           </dl>
-          {(a.numbers || []).length > 0 && <p>Numbers: {a.numbers.map((n: string) => <button key={n} className="link mono" onClick={() => go({ name: "number", code: n })}>{n}</button>)}</p>}
+          {(a.numbers || []).length > 0 && <p>{L("Numbers:")} {a.numbers.map((n: string) => <button key={n} className="link mono" onClick={() => go({ name: "number", code: n })}>{n}</button>)}</p>}
         </section>
       </div>
     </>
@@ -1165,197 +1033,197 @@ function AdminView({ token, guard, notify }: { token: string; guard: G; notify: 
   const [editing, setEditing] = useState<string | null>(null);
   const [ed, setEd] = useState({ name: "", org: "", password: "" });
   const load = () => {
-    guard(api.adminOverview(token)).then((x) => { setOv(x); setForm(x.settings); }).catch(() => setMsg("Could not load. Are you signed in as the administrator?"));
+    guard(api.adminOverview(token)).then((x) => { setOv(x); setForm(x.settings); }).catch(() => setMsg(L("Could not load. Are you signed in as the administrator?")));
     guard(api.adminAlerts(token)).then((x) => setAlerts(x.alerts)).catch(() => {});
     guard(api.adminAnalysts(token)).then((x) => setPeople(x.analysts)).catch(() => {});
   };
   useEffect(load, [token]);
   const say = (m: string) => { setMsg(m); notify(m); };
-  const saveSettings = () => guard(api.adminSettings(token, form)).then(() => { say("Settings saved."); load(); }).catch((e) => say(e.message || "Could not save"));
+  const saveSettings = () => guard(api.adminSettings(token, form)).then(() => { say(L("Settings saved.")); load(); }).catch((e) => say(e.message || L("Could not save")));
   const dry = () => guard(api.adminRetention(token, true)).then(setPreview).catch((e) => say(e.message));
   const run = () => {
-    if (!window.confirm("Archive and delete everything older than the keep period? This cannot be undone, apart from the compressed archive.")) return;
-    guard(api.adminRetention(token, false)).then((r) => { say(`Cleanup done: ${r.archived ?? 0} checks archived, ${r.deleted?.checks ?? 0} removed.`); setPreview(null); load(); }).catch((e) => say(e.message));
+    if (!window.confirm(L("Archive and delete everything older than the keep period? This cannot be undone, apart from the compressed archive."))) return;
+    guard(api.adminRetention(token, false)).then((r) => { say(L("Cleanup done: {a} checks archived, {b} removed.", { a: r.archived ?? 0, b: r.deleted?.checks ?? 0 })); setPreview(null); load(); }).catch((e) => say(e.message));
   };
   const retract = (a: any) => {
-    const reason = window.prompt(`Why take down "${a.title}"? (kept in the admin log)`, "");
+    const reason = window.prompt(L("Why take down “{title}”? (kept in the admin log)", { title: a.title }), "");
     if (reason === null) return;
-    guard(api.adminRetract(token, a.id, reason)).then(() => { say("Alert taken off the public page. The signed record is kept."); load(); }).catch((e) => say(e.message));
+    guard(api.adminRetract(token, a.id, reason)).then(() => { say(L("Alert taken off the public page. The signed record is kept.")); load(); }).catch((e) => say(e.message));
   };
-  const restore = (a: any) => guard(api.adminRestore(token, a.id)).then(() => { say("Alert is public again."); load(); }).catch((e) => say(e.message));
+  const restore = (a: any) => guard(api.adminRestore(token, a.id)).then(() => { say(L("Alert is public again.")); load(); }).catch((e) => say(e.message));
   const del = () => {
-    if (!window.confirm(`Delete check ${delId} everywhere (database, signed answer, review flags, campaign graph)?`)) return;
-    guard(api.adminDeleteCheck(token, delId.trim())).then((r) => { say(`Deleted: ${r.checks} check, ${r.receipts} signed answer, ${r.flags} flags.`); setDelId(""); load(); }).catch((e) => say(e.message || "Could not delete"));
+    if (!window.confirm(L("Delete check {id} everywhere (database, signed answer, review flags, campaign graph)?", { id: delId }))) return;
+    guard(api.adminDeleteCheck(token, delId.trim())).then((r) => { say(L("Deleted: {a} check, {b} signed answer, {c} flags.", { a: r.checks, b: r.receipts, c: r.flags })); setDelId(""); load(); }).catch((e) => say(e.message || L("Could not delete")));
   };
-  const addPerson = () => guard(api.adminAddAnalyst(token, { ...np, org: orgValue })).then((r: any) => { setShown({ email: np.email, code: r.setup_code }); say(`Account created for ${np.email}. Hand over the set-up code shown below: it appears only once.`); setNp({ email: "", name: "", org: "", password: "", role: "analyst" }); load(); }).catch((e) => say(e.message || "Could not create the account (password needs 12 characters or more)"));
+  const addPerson = () => guard(api.adminAddAnalyst(token, { ...np, org: orgValue })).then((r: any) => { setShown({ email: np.email, code: r.setup_code }); say(L("Account created for {email}. Hand over the set-up code shown below: it appears only once.", { email: np.email })); setNp({ email: "", name: "", org: "", password: "", role: "analyst" }); load(); }).catch((e) => say(e.message || L("Could not create the account (password needs 12 characters or more)")));
   const saveEdit = (email: string) => {
     const body: Record<string, string> = { email, name: ed.name, org: ed.org };
     if (ed.password) body.password = ed.password;
-    guard(api.adminUpdateAnalyst(token, body)).then(() => { say(ed.password ? `Updated ${email} and changed the password.` : `Updated ${email}.`); setEditing(null); load(); }).catch((e) => say(e.message || "Could not update (a new password needs 12 characters or more)."));
+    guard(api.adminUpdateAnalyst(token, body)).then(() => { say(L(ed.password ? "Updated {email} and changed the password." : "Updated {email}.", { email })); setEditing(null); load(); }).catch((e) => say(e.message || L("Could not update (a new password needs 12 characters or more).")));
   };
   const [shown, setShown] = useState<{ email: string; code: string; reset?: boolean } | null>(null);
   const [vt, setVt] = useState({ token: "", reason: "" });
   const [revealed, setRevealed] = useState<{ kind: string; value: string } | null>(null);
   const resetCode = (email: string) => {
-    if (!window.confirm(`Issue a password reset code for ${email}? It works once, lasts one day, and the person also needs their authenticator.`)) return;
-    guard(api.adminResetCode(token, email)).then((r) => { setShown({ email, code: r.reset_code, reset: true }); say("Reset code issued. It appears only once."); }).catch((e) => say(e.message || "Could not issue a code."));
+    if (!window.confirm(L("Issue a password reset code for {email}? It works once, lasts one day, and the person also needs their authenticator.", { email }))) return;
+    guard(api.adminResetCode(token, email)).then((r) => { setShown({ email, code: r.reset_code, reset: true }); say(L("Reset code issued. It appears only once.")); }).catch((e) => say(e.message || L("Could not issue a code.")));
   };
   const newCode = (email: string) => {
-    if (!window.confirm(`Issue a new set-up code for ${email}? Their current phone stops working at once.`)) return;
-    guard(api.adminSetupCode(token, email)).then((r) => { setShown({ email, code: r.setup_code }); say("New set-up code issued. It appears only once."); }).catch((e) => say(e.message || "Could not issue a code."));
+    if (!window.confirm(L("Issue a new set-up code for {email}? Their current phone stops working at once.", { email }))) return;
+    guard(api.adminSetupCode(token, email)).then((r) => { setShown({ email, code: r.setup_code }); say(L("New set-up code issued. It appears only once.")); }).catch((e) => say(e.message || L("Could not issue a code.")));
   };
-  const reveal = () => guard(api.adminVaultReveal(token, vt.token.trim(), vt.reason.trim())).then(setRevealed).catch((e) => { setRevealed(null); say(e.message || "Could not recover it."); });
+  const reveal = () => guard(api.adminVaultReveal(token, vt.token.trim(), vt.reason.trim())).then(setRevealed).catch((e) => { setRevealed(null); say(e.message || L("Could not recover it.")); });
   const removePerson = (email: string) => {
-    if (!window.confirm(`Remove the account ${email}? They will no longer be able to sign in.`)) return;
-    guard(api.adminRemoveAnalyst(token, email)).then(() => { say(`Removed ${email}.`); load(); }).catch((e) => say(e.message));
+    if (!window.confirm(L("Remove the account {email}? They will no longer be able to sign in.", { email }))) return;
+    guard(api.adminRemoveAnalyst(token, email)).then(() => { say(L("Removed {email}.", { email })); load(); }).catch((e) => say(e.message));
   };
   const [backing, setBacking] = useState(false);
   const backupNow = () => {
     setBacking(true);
-    guard(api.adminBackup(token)).then((r) => { say(`Copy made: ${r.checks ?? 0} checks, opened again and whole.`); load(); }).catch((e) => say(e.message)).finally(() => setBacking(false));
+    guard(api.adminBackup(token)).then((r) => { say(L("Copy made: {n} checks, opened again and whole.", { n: r.checks ?? 0 })); load(); }).catch((e) => say(e.message)).finally(() => setBacking(false));
   };
   const download = async (name: string, from = "archive") => {
     const r = await fetch(`/admin/${from}/${name}`, { headers: { Authorization: `Bearer ${token}` } });
-    if (!r.ok) return say("Could not download that file.");
+    if (!r.ok) return say(L("Could not download that file."));
     const a = document.createElement("a");
     a.href = URL.createObjectURL(await r.blob());
     a.download = name;
     a.click();
     URL.revokeObjectURL(a.href);
   };
-  if (!ov) return <p className="muted">{msg || "Loading administration…"}</p>;
+  if (!ov) return <p className="muted">{msg || L("Loading administration…")}</p>;
   const c = ov.counts;
   return (
     <>
-      <header className="pane-head"><h1>Administration</h1><p className="muted">Only this account can change retention, take alerts down or delete a check. Every action is written to the log at the bottom.</p></header>
+      <header className="pane-head"><h1>{L("Administration")}</h1><p className="muted">{L("Only this account can change retention, take alerts down or delete a check. Every action is written to the log at the bottom.")}</p></header>
       {msg && <p className="note" role="status">{msg}</p>}
-      {(ov.warnings ?? []).map((w: string) => <p key={w} className="error" role="alert">{w}</p>)}
+      {(ov.warnings ?? []).map((w: string) => <p key={w} className="error" role="alert">{said(w)}</p>)}
 
       <section className="card wide">
-        <h3>What is stored</h3>
+        <h3>{L("What is stored")}</h3>
         <div className="adm-tiles">
-          {([["Saved checks", c.checks], ["Archived checks (counted)", c.archived_checks], ["Cached answers", c.answers_cached], ["Open review flags", c.flags_open],
-            ["Published alerts", c.alerts], ["Taken down", c.alerts_hidden], ["Analyst accounts", c.analysts]] as [string, number][]).map(([k, v]) => (
-            <div key={k}><b>{v}</b><span>{k}</span></div>
+          {([[L("Saved checks"), c.checks], [L("Archived checks (counted)"), c.archived_checks], [L("Cached answers"), c.answers_cached], [L("Open review flags"), c.flags_open],
+            [L("Published alerts"), c.alerts], [L("Taken down"), c.alerts_hidden], [L("Analyst accounts"), c.analysts]] as [string, number][]).map(([k, v]) => (
+            <div key={k}><b>{num(v)}</b><span>{k}</span></div>
           ))}
         </div>
-        <p className="muted small">Campaign graph: {ov.engine ? `${ov.engine.observations} observations, ${ov.engine.edges} links` : "not reachable"}.</p>
+        <p className="muted small">{ov.engine ? L("Campaign graph: {n} observations, {m} links.", { n: num(ov.engine.observations), m: num(ov.engine.edges) }) : L("Campaign graph: not reachable.")}</p>
       </section>
 
       <section className="card wide">
-        <h3>Retention</h3>
+        <h3>{L("Retention")}</h3>
         <div className="adm-form">
           {SETTING_LABELS.map(([k, label, help]) => (
-            <label key={k} className="field"><span>{label}</span>
+            <label key={k} className="field"><span>{L(label)}</span>
               <input type="number" min={0} value={form[k] ?? ""} onChange={(e) => setForm({ ...form, [k]: Number(e.target.value) })} />
-              <small className="muted">{help}</small></label>
+              <small className="muted">{L(help)}</small></label>
           ))}
         </div>
         <div className="row">
-          <button className="primary inline" title="Save the retention periods above" onClick={saveSettings}>Save settings</button>
-          <button className="ghost" title="Shows what the cleanup would archive and delete, without changing anything" onClick={dry}>Preview the cleanup</button>
-          <button className="ghost danger" title="Archives and deletes everything older than the keep period, now. It also runs by itself every day." onClick={run}>Run the cleanup now</button>
+          <button className="primary inline" title={L("Save the retention periods above")} onClick={saveSettings}>{L("Save settings")}</button>
+          <button className="ghost" title={L("Shows what the cleanup would archive and delete, without changing anything")} onClick={dry}>{L("Preview the cleanup")}</button>
+          <button className="ghost danger" title={L("Archives and deletes everything older than the keep period, now. It also runs by itself every day.")} onClick={run}>{L("Run the cleanup now")}</button>
         </div>
-        {preview && <p className="mono small">Would archive {preview.checks_due} checks. Would remove: {Object.entries(preview.would_delete).map(([k, v]) => `${v} ${k}`).join(", ")}. Nothing has changed yet.</p>}
-        {ov.last_retention && <p className="muted small">Last cleanup {ov.last_retention.at?.slice(0, 16)} by {ov.last_retention.by}: {ov.last_retention.archived ?? 0} archived, {ov.last_retention.deleted?.checks ?? 0} removed.</p>}
-        <h4>Archive files</h4>
-        {ov.archive.length === 0 ? <p className="muted small">None yet.</p> : (
+        {preview && <p className="mono small">{L("Would archive {n} checks. Would remove: {list}. Nothing has changed yet.", { n: preview.checks_due, list: Object.entries(preview.would_delete).map(([k, v]) => `${v} ${L(k.replace(/_/g, " "))}`).join(", ") })}</p>}
+        {ov.last_retention && <p className="muted small">{L("Last cleanup {d} by {who}: {a} archived, {b} removed.", { d: when(ov.last_retention.at), who: L(ov.last_retention.by), a: ov.last_retention.archived ?? 0, b: ov.last_retention.deleted?.checks ?? 0 })}</p>}
+        <h4>{L("Archive files")}</h4>
+        {ov.archive.length === 0 ? <p className="muted small">{L("None yet.")}</p> : (
           <ul className="adm-list">{ov.archive.map((f: any) => (
-            <li key={f.name}><span className="mono">{f.name}</span><span className="muted small">{(f.bytes / 1024).toFixed(1)} KB</span><button className="link small" onClick={() => download(f.name)}>Download</button></li>
+            <li key={f.name}><span className="mono">{f.name}</span><span className="muted small">{(f.bytes / 1024).toFixed(1)} KB</span><button className="link small" onClick={() => download(f.name)}>{L("Download")}</button></li>
           ))}</ul>
         )}
       </section>
 
       <section className="card wide">
-        <h3>Backups</h3>
-        <p className="muted small">A locked copy of everything is made every day, opened again to prove it works, and kept 14 days. Download one now and then: a copy on the same server does not survive the loss of that server. It opens only with CHECKAM_SECRET, so keep that in a password manager.</p>
-        {!ov.backups.secret_set && <p className="error" role="alert">CHECKAM_SECRET is not set on this server. The key is then kept on the same disk as the copies, and is lost with it.</p>}
-        {ov.backups.last && <p className="small">Last copy {ov.backups.last.at.slice(0, 16).replace("T", " ")} UTC: {ov.backups.last.checks ?? "no"} checks, {ov.backups.last.files} files, opened and whole{ov.backups.last.cloud ? ", also in the cloud store" : ""}.</p>}
-        <div className="row"><button className="ghost" disabled={backing} title="Make one copy now and open it again to prove it works" onClick={backupNow}>{backing ? "Making a copy…" : "Back up now"}</button></div>
+        <h3>{L("Backups")}</h3>
+        <p className="muted small">{L("A locked copy of everything is made every day, opened again to prove it works, and kept 14 days. Download one now and then: a copy on the same server does not survive the loss of that server. It opens only with CHECKAM_SECRET, so keep that in a password manager.")}</p>
+        {!ov.backups.secret_set && <p className="error" role="alert">{L("CHECKAM_SECRET is not set on this server. The key is then kept on the same disk as the copies, and is lost with it.")}</p>}
+        {ov.backups.last && <p className="small">{L("Last copy {d} UTC: {n} checks, {f} files, opened and whole.", { d: when(ov.backups.last.at), n: num(ov.backups.last.checks ?? 0), f: ov.backups.last.files })}{ov.backups.last.cloud ? " " + L("It is also in the cloud store.") : ""}</p>}
+        <div className="row"><button className="ghost" disabled={backing} title={L("Make one copy now and open it again to prove it works")} onClick={backupNow}>{backing ? L("Making a copy…") : L("Back up now")}</button></div>
         {ov.backups.copies.length > 0 && <ul className="adm-list">{ov.backups.copies.map((f: any) => (
-          <li key={f.name}><span className="mono">{f.name}</span><span className="muted small">{(f.bytes / 1048576).toFixed(2)} MB</span><button className="link small" onClick={() => download(f.name, "backup")}>Download</button></li>
+          <li key={f.name}><span className="mono">{f.name}</span><span className="muted small">{(f.bytes / 1048576).toFixed(2)} MB</span><button className="link small" onClick={() => download(f.name, "backup")}>{L("Download")}</button></li>
         ))}</ul>}
       </section>
 
       <section className="card wide">
-        <h3>Published alerts</h3>
-        <p className="muted small">Taking an alert down removes it from the public page. The signed record stays in the log, so the chain still verifies.</p>
+        <h3>{L("Published alerts")}</h3>
+        <p className="muted small">{L("Taking an alert down removes it from the public page. The signed record stays in the log, so the chain still verifies.")}</p>
         <ul className="adm-list">{alerts.map((a) => (
           <li key={a.id}>
-            <span><b>{a.title}</b> <span className="muted small">{a.created.slice(0, 10)}{a.title_fr ? "" : " · no French title"}{a.hidden ? ` · taken down${a.reason ? `: ${a.reason}` : ""}` : ""}</span></span>
-            {a.hidden ? <button className="link small" title="Show this alert on the public page again" onClick={() => restore(a)}>Restore</button> : <button className="link small" title="Remove this alert from the public page. The signed record stays." onClick={() => retract(a)}>Take down</button>}
+            <span><b>{a.title}</b> <span className="muted small">{day(a.created)}{a.title_fr ? "" : ` · ${L("no French title")}`}{a.hidden ? ` · ${L("taken down")}${a.reason ? `: ${a.reason}` : ""}` : ""}</span></span>
+            {a.hidden ? <button className="link small" title={L("Show this alert on the public page again")} onClick={() => restore(a)}>{L("Restore")}</button> : <button className="link small" title={L("Remove this alert from the public page. The signed record stays.")} onClick={() => retract(a)}>{L("Take down")}</button>}
           </li>
         ))}</ul>
       </section>
 
       <section className="card wide">
-        <h3>Accounts</h3>
+        <h3>{L("Accounts")}</h3>
         <ul className="adm-list">{people.map((p) => (
           <li key={p.email} className="acct">
-            <span><b>{p.name}</b> <span className="muted small">{p.email} · {p.org || "no organisation"} · {p.role}</span></span>
+            <span><b>{p.name}</b> <span className="muted small">{p.email} · {p.org || L("no organisation")} · {L(ROLE_LABEL[p.role] ?? p.role)}</span></span>
             <span className="acct-actions">
-              <button className="link small" title="Change the name, the organisation or the password" onClick={() => { setEditing(editing === p.email ? null : p.email); setEd({ name: p.name, org: p.org || "", password: "" }); }}>{editing === p.email ? "Close" : "Edit"}</button>
-              {p.role === "admin" ? <span className="muted small">set on the host</span> : <><button className="link small" title="Give this person a new set-up code for their authenticator. Use it when they lose their phone." onClick={() => newCode(p.email)}>New set-up code</button> <button className="link small" title="For a forgotten password: a one-time code the person uses together with their authenticator." onClick={() => resetCode(p.email)}>Reset password</button> <button className="link small" title="Remove this account. They can no longer sign in." onClick={() => removePerson(p.email)}>Remove</button></>}
+              <button className="link small" title={L("Change the name, the organisation or the password")} onClick={() => { setEditing(editing === p.email ? null : p.email); setEd({ name: p.name, org: p.org || "", password: "" }); }}>{editing === p.email ? L("Close") : L("Edit")}</button>
+              {p.role === "admin" ? <span className="muted small">{L("set on the host")}</span> : <><button className="link small" title={L("Give this person a new set-up code for their authenticator. Use it when they lose their phone.")} onClick={() => newCode(p.email)}>{L("New set-up code")}</button> <button className="link small" title={L("For a forgotten password: a one-time code the person uses together with their authenticator.")} onClick={() => resetCode(p.email)}>{L("Reset password")}</button> <button className="link small" title={L("Remove this account. They can no longer sign in.")} onClick={() => removePerson(p.email)}>{L("Remove")}</button></>}
             </span>
             {editing === p.email && (
               <div className="acct-edit">
-                <label className="field"><span>Name</span><input value={ed.name} onChange={(e) => setEd({ ...ed, name: e.target.value })} /></label>
-                <label className="field"><span>Organisation</span><input value={ed.org} onChange={(e) => setEd({ ...ed, org: e.target.value })} /></label>
-                <label className="field"><span>New password (leave empty to keep the current one)</span><input type="password" value={ed.password} onChange={(e) => setEd({ ...ed, password: e.target.value })} autoComplete="new-password" /></label>
-                <button className="primary inline" disabled={!ed.name || (ed.password.length > 0 && ed.password.length < 12)} onClick={() => saveEdit(p.email)}>Save changes</button>
-                {ed.password.length > 0 && ed.password.length < 12 && <small className="muted">{ed.password.length} of 12 characters</small>}
+                <label className="field"><span>{L("Name")}</span><input value={ed.name} onChange={(e) => setEd({ ...ed, name: e.target.value })} /></label>
+                <label className="field"><span>{L("Organisation")}</span><input value={ed.org} onChange={(e) => setEd({ ...ed, org: e.target.value })} /></label>
+                <label className="field"><span>{L("New password (leave empty to keep the current one)")}</span><input type="password" value={ed.password} onChange={(e) => setEd({ ...ed, password: e.target.value })} autoComplete="new-password" /></label>
+                <button className="primary inline" disabled={!ed.name || (ed.password.length > 0 && ed.password.length < 12)} onClick={() => saveEdit(p.email)}>{L("Save changes")}</button>
+                {ed.password.length > 0 && ed.password.length < 12 && <small className="muted">{L("{n} of 12 characters", { n: ed.password.length })}</small>}
               </div>
             )}
           </li>
         ))}</ul>
-        <h4>Add an analyst</h4>
+        <h4>{L("Add an analyst")}</h4>
         <div className="adm-form">
-          <label className="field"><span>Work email</span><input value={np.email} onChange={(e) => setNp({ ...np, email: e.target.value })} autoComplete="off" /></label>
-          <label className="field"><span>Name</span><input value={np.name} onChange={(e) => setNp({ ...np, name: e.target.value })} /></label>
-          <label className="field"><span>Kind of account</span>
+          <label className="field"><span>{L("Work email")}</span><input value={np.email} onChange={(e) => setNp({ ...np, email: e.target.value })} autoComplete="off" /></label>
+          <label className="field"><span>{L("Name")}</span><input value={np.name} onChange={(e) => setNp({ ...np, name: e.target.value })} /></label>
+          <label className="field"><span>{L("Kind of account")}</span>
             <select value={np.role} onChange={(e) => { setNp({ ...np, role: e.target.value }); setOrgPick(""); setOrgOther(""); }}>
-              <option value="operator">Operator fraud team (sees only its own network)</option>
-              <option value="regulator">Authority (sees every operator, can publish national alerts)</option>
-              <option value="analyst">CheckAm desk analyst (sees and does everything except administration)</option>
+              <option value="operator">{L("Operator fraud team (sees only its own network)")}</option>
+              <option value="regulator">{L("Authority (sees every operator, can publish national alerts)")}</option>
+              <option value="analyst">{L("CheckAm desk analyst (sees and does everything except administration)")}</option>
             </select>
           </label>
-          {np.role !== "analyst" && <label className="field"><span>{np.role === "operator" ? "Operator" : "Authority"}</span>
+          {np.role !== "analyst" && <label className="field"><span>{np.role === "operator" ? L("Operator") : L("Authority")}</span>
             <select value={orgPick} onChange={(e) => setOrgPick(e.target.value)}>
-              <option value="">Choose…</option>
+              <option value="">{L("Choose…")}</option>
               {np.role === "operator" ? orgs?.operator.filter((o) => o.key !== "other").map((o) => <option key={o.key} value={o.name}>{o.name}</option>) : orgs?.regulator.map((o) => <option key={o} value={o}>{o}</option>)}
-              <option value="__other">Other (type its name)</option>
+              <option value="__other">{L("Other (type its name)")}</option>
             </select>
           </label>}
-          {np.role !== "analyst" && orgPick === "__other" && <label className="field"><span>Name of the {np.role === "operator" ? "operator" : "authority"}</span><input value={orgOther} onChange={(e) => setOrgOther(e.target.value)} maxLength={60} /></label>}
-          <label className="field"><span>Password (12 characters or more)</span><input type="password" value={np.password} onChange={(e) => setNp({ ...np, password: e.target.value })} autoComplete="new-password" /></label>
+          {np.role !== "analyst" && orgPick === "__other" && <label className="field"><span>{L(np.role === "operator" ? "Name of the operator" : "Name of the authority")}</span><input value={orgOther} onChange={(e) => setOrgOther(e.target.value)} maxLength={60} /></label>}
+          <label className="field"><span>{L("Password (12 characters or more)")}</span><input type="password" value={np.password} onChange={(e) => setNp({ ...np, password: e.target.value })} autoComplete="new-password" /></label>
         </div>
-        <button className="primary inline" disabled={!np.email || !np.name || np.password.length < 12 || (np.role !== "analyst" && (!orgPick || (orgPick === "__other" && orgOther.trim().length < 2)))} onClick={addPerson}>Create account</button>
-        {shown && <div className="note-box" role="status"><p><b>{shown.reset ? "Password reset code" : "Set-up code"} for {shown.email}:</b> <span className="mono">{shown.code}</span></p><p className="muted small">{shown.reset ? "Give it to that person only, in person or by a call, never by email. It works once and expires after one day. They also need a code from their authenticator app, so the code alone is useless to anyone else. The old password and every open session stop working when they use it." : "Give it to that person only, by a different channel from the password. It is shown once, works once and expires after three days. Without it they cannot add the authenticator."}</p><button className="link small" onClick={() => setShown(null)}>Done, hide it</button></div>}
-        {(!np.email || !np.name || np.password.length < 12) && <p className="muted small">{!np.email ? "Enter the work email." : !np.name ? "Enter the name." : `The password needs 12 characters or more (${np.password.length} so far).`}</p>}
+        <button className="primary inline" disabled={!np.email || !np.name || np.password.length < 12 || (np.role !== "analyst" && (!orgPick || (orgPick === "__other" && orgOther.trim().length < 2)))} onClick={addPerson}>{L("Create account")}</button>
+        {shown && <div className="note-box" role="status"><p><b>{L(shown.reset ? "Password reset code for {email}:" : "Set-up code for {email}:", { email: shown.email })}</b> <span className="mono">{shown.code}</span></p><p className="muted small">{shown.reset ? L("Give it to that person only, in person or by a call, never by email. It works once and expires after one day. They also need a code from their authenticator app, so the code alone is useless to anyone else. The old password and every open session stop working when they use it.") : L("Give it to that person only, by a different channel from the password. It is shown once, works once and expires after three days. Without it they cannot add the authenticator.")}</p><button className="link small" onClick={() => setShown(null)}>{L("Done, hide it")}</button></div>}
+        {(!np.email || !np.name || np.password.length < 12) && <p className="muted small">{!np.email ? L("Enter the work email.") : !np.name ? L("Enter the name.") : L("The password needs 12 characters or more ({n} so far).", { n: np.password.length })}</p>}
       </section>
 
       <section className="card wide">
-        <h3>Delete one check</h3>
-        <p className="muted small">Removes it from the database, its signed answer, any review flags and the campaign graph.</p>
+        <h3>{L("Delete one check")}</h3>
+        <p className="muted small">{L("Removes it from the database, its signed answer, any review flags and the campaign graph.")}</p>
         <div className="row">
-          <input value={delId} onChange={(e) => setDelId(e.target.value)} placeholder="C-1a2b3c4d" aria-label="Check id" />
-          <button className="ghost danger" disabled={!/^C-[0-9a-f]{8,16}$/.test(delId.trim())} onClick={del}>Delete</button>
+          <input value={delId} onChange={(e) => setDelId(e.target.value)} placeholder="C-1a2b3c4d" aria-label={L("Check id")} />
+          <button className="ghost danger" disabled={!/^C-[0-9a-f]{8,16}$/.test(delId.trim())} onClick={del}>{L("Delete")}</button>
         </div>
       </section>
 
       <section className="card wide">
-        <h3>Recover hidden details</h3>
-        <p className="muted small">Messages are stored with emails, bank accounts, cards and identity numbers replaced by a token such as [EMAIL:1a2b3c4d]. The numbers that a scam message tells people to call or pay are kept encrypted under their CheckAm code (for example 677-abcdef). Use this only when it is really necessary, for example to follow a campaign tied to a scammer's number. A reason is required and every recovery is written to the administration log. Citizens' own numbers are never kept, so they cannot be recovered.</p>
-        <label className="field"><span>Token</span><input value={vt.token} onChange={(e) => setVt({ ...vt, token: e.target.value })} placeholder="[EMAIL:1a2b3c4d] or 677-abcdef" /></label>
-        <label className="field"><span>Reason (at least 15 characters)</span><input value={vt.reason} onChange={(e) => setVt({ ...vt, reason: e.target.value })} maxLength={300} /></label>
-        <button className="ghost" disabled={!/^(\[(EMAIL|ACCOUNT|CARD|ID):[0-9a-f]{8}\]|\d{3}-[a-z]{6})$/.test(vt.token.trim()) || vt.reason.trim().length < 15} onClick={reveal}>Recover</button>
-        {revealed && <p role="status"><b>{revealed.kind}:</b> <span className="mono">{revealed.value}</span></p>}
+        <h3>{L("Recover hidden details")}</h3>
+        <p className="muted small">{L("Messages are stored with emails, bank accounts, cards and identity numbers replaced by a token such as [EMAIL:1a2b3c4d]. The numbers that a scam message tells people to call or pay are kept encrypted under their CheckAm code (for example 677-abcdef). Use this only when it is really necessary, for example to follow a campaign tied to a scammer's number. A reason is required and every recovery is written to the administration log. Citizens' own numbers are never kept, so they cannot be recovered.")}</p>
+        <label className="field"><span>{L("Token")}</span><input value={vt.token} onChange={(e) => setVt({ ...vt, token: e.target.value })} placeholder="[EMAIL:1a2b3c4d], 677-abcdef" /></label>
+        <label className="field"><span>{L("Reason (at least 15 characters)")}</span><input value={vt.reason} onChange={(e) => setVt({ ...vt, reason: e.target.value })} maxLength={300} /></label>
+        <button className="ghost" disabled={!/^(\[(EMAIL|ACCOUNT|CARD|ID):[0-9a-f]{8}\]|\d{3}-[a-z]{6})$/.test(vt.token.trim()) || vt.reason.trim().length < 15} onClick={reveal}>{L("Recover")}</button>
+        {revealed && <p role="status"><b>{cap(L(revealed.kind.toLowerCase()))}:</b> <span className="mono">{revealed.value}</span></p>}
       </section>
 
       <section className="card wide">
-        <h3>Administration log</h3>
+        <h3>{L("Administration log")}</h3>
         <ul className="adm-list">{ov.audit.map((a: any, i: number) => (
-          <li key={i}><span className="mono small">{a.at.slice(0, 16)}</span><span>{a.who}</span><span><b>{a.action}</b> <span className="muted small">{a.detail}</span></span></li>
+          <li key={i}><span className="mono small">{when(a.at)}</span><span>{a.who}</span><span><b>{action(a.action)}</b> <span className="muted small">{a.detail}</span></span></li>
         ))}</ul>
       </section>
     </>

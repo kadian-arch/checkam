@@ -427,8 +427,8 @@ def same_story(_: str = Depends(need(Perm.READ_CAMPAIGNS))):
 
 
 @app.get("/analyst/campaigns/{campaign_id}")
-def campaign(campaign_id: str, _: str = Depends(need(Perm.READ_CAMPAIGNS))):
-    return dossier.investigate(campaign_id)
+def campaign(campaign_id: str, lang: str = "en", _: str = Depends(need(Perm.READ_CAMPAIGNS))):
+    return dossier.investigate(campaign_id, lang)
 
 
 def scope(email: str) -> str:
@@ -995,6 +995,7 @@ def correct(check_id: str, body: ReviewIn, email: str = Depends(need(Perm.REVIEW
 
 class DraftIn(BaseModel):
     verdict: str = Field(max_length=20)
+    lang: str = Field("en", pattern=r"^(en|fr)$")
 
 
 @app.post("/analyst/checks/{check_id}/draft-note")
@@ -1006,7 +1007,7 @@ def draft_note(check_id: str, body: DraftIn, email: str = Depends(need(Perm.REVI
     if body.verdict not in notedraft.DECISION:
         raise HTTPException(400, "Unknown verdict")
     seen = {n: len(store.checks_with_number(n, exclude=c.get("case_id") or check_id)) for n in (c.get("numbers") or [])[:3]}
-    return notedraft.draft(c, body.verdict, store.flags_for_check(check_id), seen)
+    return notedraft.draft(c, body.verdict, store.flags_for_check(check_id), seen, body.lang)
 
 
 @app.get("/analyst/memory")
