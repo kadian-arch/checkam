@@ -481,9 +481,10 @@ def _tell(audience: str, text: str, link: str = "") -> None:
 
 
 def _audiences(acc: Account) -> list[str]:
+    own = ["org:" + acc.org.strip().lower()] if acc.role in access.EXTERNAL and (acc.org or "").strip() else []  # news for this organisation only
     if acc.operator:
-        return ["operator:" + acc.operator]
-    return ["desk", "admin"] if acc.role == "admin" else ["desk"]  # product feedback goes to the administrators only
+        return ["operator:" + acc.operator] + own
+    return (["desk", "admin"] if acc.role == "admin" else ["desk"]) + own  # product feedback goes to the administrators only
 
 
 @app.get("/analyst/notifications")
