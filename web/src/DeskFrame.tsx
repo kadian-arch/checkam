@@ -1,5 +1,5 @@
 // The door and the frame of the workspace: the sign-in screens, the side menu and the bar at the top.
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, type LoginResult, type PublicStats } from "./api";
 import { L, deskLang, num, setDeskLang } from "./desk";
 import Logo from "./Logo";
@@ -289,15 +289,20 @@ export function Login({ onIn }: { onIn: (s: Session) => void }) {
   );
 }
 
-// what each kind of account sees; the server checks the permission again on every call
-function menu(role: string): [string, [View["name"], string][]][] {
-  const desk = role === "admin" || role === "analyst", admin = role === "admin", operator = role === "operator";
-  const only = (ok: boolean, name: View["name"], label: string): [View["name"], string][] => (ok ? [[name, label]] : []);
-  return [
-    ["Watch", [["overview", "Overview"], ...only(!operator, "campaigns", "Campaigns"), ["checks", "Citizen checks"], ...only(desk || role === "regulator" || role === "judge", "oversight", "Operators")]],
-    ["Act", [["watchlist", "Watchlist"], ...only(desk, "memory", "Review & memory"), ["alerts", "Published alerts"], ["reports", "Reports"]]],
-    ["Manage", [...only(desk, "contributions", "Contributions"), ...only(admin, "feedback", "Feedback"), ...only(admin, "admin", "Administration")]],
-  ];
+/** What the signed-in account may do. Pages ask this, never the role's name, so a new kind of account (one more line in
+ * access.py) gets exactly the pages and buttons the server allows it. The server checks again on every call. */
+export const Can = createContext<(perm: string) => boolean>(() => false);
+export const useCan = () => useContext(Can);
+
+// each page and the permission that opens it
+const PAGES: [string, [View["name"], string, string][]][] = [
+  ["Watch", [["overview", "Overview", "read_checks"], ["campaigns", "Campaigns", "read_campaigns"], ["checks", "Citizen checks", "read_checks"], ["oversight", "Operators", "oversight"]]],
+  ["Act", [["watchlist", "Watchlist", "watch_read"], ["memory", "Review & memory", "memory"], ["alerts", "Published alerts", "read_checks"], ["reports", "Reports", "reports"]]],
+  ["Manage", [["contributions", "Contributions", "contributions"], ["feedback", "Feedback", "admin"], ["admin", "Administration", "admin"]]],
+];
+export const pageAllowed = (can: (p: string) => boolean, name: View["name"]) => PAGES.every(([, items]) => items.every(([n, , p]) => n !== name || can(p)));
+function menu(can: (p: string) => boolean): [string, [View["name"], string][]][] {
+  return PAGES.map(([group, items]) => [group, items.filter(([, , p]) => can(p)).map(([n, label]) => [n, label] as [View["name"], string])]);
 }
 
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";
@@ -307,7 +312,8 @@ export function Shell({ s, here, unread, top, go, out, say, children }: { s: Ses
   const [q, setQ] = useState("");
   const find = useRef<HTMLInputElement>(null);
   const account = useRef<HTMLDetailsElement>(null);
-  const groups = menu(s.role).filter(([, items]) => items.length);
+  const can = useCan();
+  const groups = menu(can).filter(([, items]) => items.length);
   const pick = (v: View) => { setOpen(false); top(v); };
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {

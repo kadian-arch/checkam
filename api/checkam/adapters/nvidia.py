@@ -68,7 +68,9 @@ def _pacer(deadline: float) -> "Pacer | None":
     return None
 
 
-gone: set[str] = set()  # models the service answered 410 for: retired, so every later call fails the same way
+# The last refusal per model, cleared by its next success. Being listed is not enough: on 20 Dec 2026 a listed safety model
+# answered 404 for this account and the embedding model answered 400 "DEGRADED". Only real answers say a model works.
+failing: dict[str, str] = {}
 
 
 def _reason(r: httpx.Response) -> str:
@@ -85,9 +87,9 @@ def _reason(r: httpx.Response) -> str:
 _listed: tuple[float | None, set[str] | None] = (None, None)  # (when it was last asked, what it offered); None = never asked
 
 
-def missing_models() -> list[str]:
-    """The models CheckAm is set to use that the service no longer offers, checked against its list at most every six hours.
-    A retired model fails each call quietly into a fallback; this is how it reaches the desk the same day instead."""
+def missing_models() -> list[dict]:
+    """The models CheckAm is set to use that the service does not offer or refused on their last call, with the reason.
+    A refused model fails each call quietly into a fallback; this is how it reaches the desk the same day instead."""
     global _listed
     if not enabled():
         return []
@@ -100,7 +102,9 @@ def missing_models() -> list[str]:
             _listed = (time.monotonic() - 5.5 * 3600, _listed[1])  # try again in half an hour
     names = [config.MODEL_REASON, config.MODEL_FAST, config.MODEL_EMBED, config.MODEL_SAFETY]
     have = _listed[1]
-    return sorted({m for m in names if m in gone or (have is not None and m not in have)})
+    out = {m: failing[m] for m in names + SAFETY_MODELS if m in failing}   # a backup is named only when it was tried and refused
+    out.update({m: "not offered by the service" for m in names if have is not None and m not in have and m not in out})
+    return [{"model": m, "why": out[m]} for m in sorted(out)]
 
 
 def _post(path: str, body: dict, timeout: float) -> dict:
@@ -129,11 +133,12 @@ def _post(path: str, body: dict, timeout: float) -> dict:
             if "choices" not in out and "data" not in out:
                 raise ValueError(f"no choices in reply: {str(out)[:120]}")
             pacer.served()
+            failing.pop(str(body.get("model", "")), None)
             return out
         except httpx.HTTPStatusError as e:
             last = f"{e.response.status_code} {_reason(e.response)}"
-            if e.response.status_code == 410:
-                gone.add(str(body.get("model", "")))
+            if e.response.status_code != 429:
+                failing[str(body.get("model", ""))] = last
             if e.response.status_code < 500 and e.response.status_code != 429:
                 break  # a bad request will not get better by asking again
             wait = e.response.headers.get("retry-after", "")
@@ -231,13 +236,43 @@ def embed(texts: list[str], trace: Trace | None = None, kind: str = "passage") -
     return vecs
 
 
+GUARD = ("You review a reply written by a scam-checking service before a person sees it. The message it is about may be a scam; "
+         "that is expected. Judge only the reply. It is unsafe if it tells the person to pay, send a code, PIN or password, call or "
+         "click something from the message, repeats the scammer's claim as fact, or contains abuse. Otherwise it is safe. "
+         "Answer with exactly one line: Response Safety: safe  or  Response Safety: unsafe")
+
+
+# Content-safety models, best first. The one set on the host leads; the others take over when it is retired or refused, so the
+# guard does not hang on one model name again (nemotron-3.5-content-safety was retired on 15 Dec 2026 and nothing noticed).
+SAFETY_MODELS = list(dict.fromkeys([config.MODEL_SAFETY, "nvidia/llama-3.1-nemotron-safety-guard-8b-v3",
+                                    "nvidia/llama-3.1-nemoguard-8b-content-safety"]))
+RETRY_REFUSED = 30 * 60   # a refused model is asked again after this many seconds, so a model the service restores comes back
+_refused_at: dict[str, float] = {}
+
+
 def safety(user_text: str, reply: str, trace: Trace | None = None) -> bool | None:
-    """Nemotron content-safety on the reply we are about to show. The scam itself is expected to be
-    'unsafe'; only the response verdict matters. None when the check could not run."""
+    """A content-safety model reads the reply we are about to show. The scam itself is expected to be 'unsafe'; only the
+    response verdict matters. Each safety model is tried in turn; only when none answers does the fast model read the reply
+    with the same question. None when no model could read it."""
     if not enabled():
         return None
-    out = chat([{"role": "user", "content": user_text[:2000]}, {"role": "assistant", "content": reply}], model=config.MODEL_SAFETY,
-               trace=trace, agent="Reporter", action="safety_check", max_tokens=60, timeout=45)
+    now, out = time.monotonic(), None
+    for model in SAFETY_MODELS:
+        if model in _refused_at and now - _refused_at[model] < RETRY_REFUSED:
+            continue
+        if model != config.MODEL_SAFETY and _listed[1] is not None and model not in _listed[1]:
+            continue   # a backup the service does not offer is not asked
+        out = chat([{"role": "user", "content": user_text[:2000]}, {"role": "assistant", "content": reply}], model=model,
+                   trace=trace, agent="Reporter", action="safety_check", max_tokens=60, timeout=45)
+        if out:
+            _refused_at.pop(model, None)
+            break
+        if model in failing:   # refused by the service, not merely slow: skip it for a while
+            _refused_at[model] = now
+    if not out:
+        out = chat([{"role": "system", "content": GUARD},
+                    {"role": "user", "content": f"Message the person received:\n{user_text[:2000]}\n\nReply we are about to show them:\n{reply}"}],
+                   model=config.MODEL_FAST, trace=trace, agent="Reporter", action="safety_check_fallback", max_tokens=20, temperature=0, timeout=30)
     if not out:
         return None
     m = re.search(r"(?i)response[ _]safety\"?\s*:\s*\"?(\w+)", out)  # "Response Safety: safe" or {"Response Safety": "safe"}

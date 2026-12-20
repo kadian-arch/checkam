@@ -46,7 +46,7 @@ def due(org: str, monday: str, lang: str = "en", email: str = "") -> bool:
     whatever the organisation was called then. An account opened this week waits for next Monday."""
     if email and (opened(email) or "")[:10] >= monday:
         return False
-    made = [r for r in store.reports_list(org, limit=200) + ([r for r in store.reports_list("", limit=500) if r.get("issued_to") == email] if email else [])]
+    made = [r for r in store.reports_list(org, limit=200) + ([r for r in store.reports_list(None, limit=500) if r.get("issued_to") == email] if email else [])]
     return not any(r["kind"] == "weekly" and r["created"][:10] >= monday and (r["lang"] or "en") == lang for r in made)
 
 

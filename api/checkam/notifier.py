@@ -49,9 +49,9 @@ def recipients(audience: str) -> list[str]:
     out = []
     for a in store.list_analysts():
         acc = access.Account(a["email"], a["role"], a["org"])
-        if audience == "desk" and not acc.operator:
+        if audience == "desk" and acc.desk and not acc.operator:
             out.append(acc.email)
-        elif audience == "admin" and acc.role == "admin" and not acc.operator:
+        elif audience == "admin" and acc.can(access.Perm.ADMIN) and not acc.operator:
             out.append(acc.email)
         elif audience.startswith("operator:") and acc.operator == audience.split(":", 1)[1]:
             out.append(acc.email)

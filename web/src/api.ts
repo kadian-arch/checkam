@@ -19,6 +19,8 @@ export type Card = {
   receipt?: { id: string; url: string }; cached?: number; scheme?: string | null; image_note?: string; qr_note?: string;
 };
 
+/** What the signed-in account may do, as the server decides it (api/checkam/access.py). */
+export type Me = { email: string; role: string; label: string; org: string; operator: string; permissions: string[] };
 export type LoginResult = { token?: string; analyst?: { name: string; email: string; org: string; role?: string }; step?: "setup" | "code"; challenge?: string; setup_code_required?: boolean; recovery_codes?: string[] };
 
 // sign-in calls answer with their own sentence (wrong password, wrong code, too many tries), so they are read as they come
@@ -171,6 +173,7 @@ export const api = {
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
     return r.blob();
   },
+  me: (t: string) => call<Me>("/analyst/me", {}, t),
   adminOrganisations: (t: string) => call<{ operator: { key: string; name: string }[]; regulator: string[]; analyst: string[] }>("/admin/organisations", {}, t),
   adminResetCode: (t: string, email: string) => call<{ reset_code: string }>("/admin/analysts/reset-code", { method: "POST", body: JSON.stringify({ email }) }, t),
   resetPassword: (body: { email: string; reset_code: string; second_code: string; new_password: string }) => authPost<{ ok: boolean }>("/auth/reset", body),
