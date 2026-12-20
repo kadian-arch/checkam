@@ -93,6 +93,30 @@ change is deployed, raise the version and run `python api/scripts/telegram_profi
 `POST /forget` on the campaign engine (port 8790, local to the service) removes old citizen-check observations, the links
 from them and entities nothing refers to any more. The open dataset is never touched.
 
+A check the team marks as its own trial leaves the campaign graph at once, and **Count again** puts it back as it was made.
+Once a day, and at every start, the service also removes from the graph every check still marked as a trial, so a trial
+marked while the graph was down cannot keep feeding a campaign.
+
+## Weekly reports and email
+
+Every Monday (Cameroon time) the service makes a signed report for each partner organisation, one in English and one in
+French, for the week that ended the day before. An organisation is any authority or operator account with an organisation
+name; an operator's report holds only its own records. A report belongs to the organisation and to the account that stands
+for it, so renaming an organisation does not start a second report for the same week. An organisation opened during a week
+gets its first report the next Monday. If the service was down on Monday, the report is made when it comes back, never twice.
+
+People of that organisation who turned on email and typed the confirmation code receive a notice in the language they chose.
+It greets them by the first name on their account, gives the week, the number of messages checked (with the week before),
+the number flagged and the most common scheme, and its button opens **Reports** directly (`/analyst?open=reports`). It never
+quotes a message. Mail goes out through the SMTP settings (`CHECKAM_SMTP_HOST`, `CHECKAM_SMTP_PORT`, `CHECKAM_SMTP_USER`,
+`CHECKAM_SMTP_PASSWORD`, `CHECKAM_MAIL_FROM`), one message per person so nobody sees the other addresses.
+
+The round picture next to the sender in Gmail is the profile photo of the sending Google account, not something the email
+carries. To show the CheckAm shield there, sign in to the sending account, open `myaccount.google.com`, then **Personal info**,
+**Profile picture**, and upload the square CheckAm icon (`web/public/icon-maskable-512.png`, which survives the round crop).
+When mail moves to an address on `checkam.me`, the same picture in Gmail needs BIMI: DMARC at `p=quarantine` or `p=reject`
+and a mark certificate, which is paid.
+
 ## Backups and long-term data
 
 The masked checks are the project's long-term asset: they are kept live for 24 months, then in a compressed archive for up to 6 years (both periods can be changed by the administrator; a longer archive needs legal review and a clear notice first).

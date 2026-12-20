@@ -77,6 +77,16 @@ class Account:
         return sorted(p.value for p in ROLES.get(self.role, frozenset()))
 
 
+def org_label(org: str) -> str:
+    """The organisation's own name as people read it: "Other operator: Blue Mobile" is Blue Mobile."""
+    o = (org or "").strip()
+    low = o.lower()
+    for head in ("other operator:", "other:"):
+        if low.startswith(head):
+            return o[len(head):].strip() or o
+    return o
+
+
 def valid_org(role: str, org: str) -> bool:
     """An operator account must name one of the listed operators, or "Other operator: <name>". Any other kind needs a name."""
     o = org.strip().lower()

@@ -156,6 +156,24 @@ def last_run() -> dict | None:
     return json.loads(raw) if raw else None
 
 
+def trial_switched(check_id: str, test: bool) -> None:
+    """The campaign graph follows the team's trial switch: a trial leaves the campaigns, a check counted again comes back as it was made."""
+    rows = store.case_rows(check_id)
+    if not rows:
+        return
+    if test:
+        world.forget(ids=sorted({r["id"] for r in rows} | {r["case_id"] for r in rows if r.get("case_id")}))
+    else:
+        latest = [r for r in rows if not r.get("superseded_by")] or rows[-1:]
+        world.ingest([world.check_observation(latest[-1])])
+
+
+def sync_trials() -> dict | None:
+    """Trials marked before the graph followed the switch, or while it was down, leave the campaigns here. Forgetting twice is harmless."""
+    ids = store.trial_ids()
+    return world.forget(ids=ids) if ids else None
+
+
 def forget_check(check_id: str, who: str) -> dict:
     """Delete one check everywhere it lives: the database, its signed-answer record, review flags and the campaign graph."""
     out = store.delete_check(check_id)

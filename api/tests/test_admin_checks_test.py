@@ -45,3 +45,28 @@ def test_after_the_development_phase_nothing_can_be_left_out(monkeypatch):
         assert testers.command("wa:someone", "test on") == "" and not testers.active("wa:someone")
     finally:
         app.dependency_overrides.clear()
+
+
+def test_a_team_trial_leaves_the_campaigns_too_and_comes_back_as_it_was(monkeypatch):
+    from checkam import retention
+    from checkam.adapters import world
+    calls = []
+    monkeypatch.setattr(world, "forget", lambda before=None, ids=None: calls.append(("forget", sorted(ids or []))) or {})
+    monkeypatch.setattr(world, "ingest", lambda obs, trace=None, agent="": calls.append(("ingest", obs)) or {})
+    store.save_check({"id": "C-7e57000d01", "created": "2026-11-29T02:43:00+00:00", "masked_text": "trial with codes", "verdict": "scam", "confidence": 0.9,
+                      "language": "en", "numbers": ["677-zztrl1"], "links": ["trial-example.xyz"], "scam_types": ["prize"], "campaign_id": None, "run_id": "r", "channel": "text"})
+    app.dependency_overrides[admin] = lambda: "admin@local.test"
+    try:
+        c = TestClient(app)
+        c.post("/admin/checks/test", json={"check_id": "C-7e57000d01", "test": True})
+        assert calls[-1] == ("forget", ["C-7e57000d01"])
+        assert "C-7e57000d01" in store.trial_ids()
+        retention.sync_trials()
+        assert "C-7e57000d01" in calls[-1][1]
+        c.post("/admin/checks/test", json={"check_id": "C-7e57000d01", "test": False})
+        kind, (obs,) = calls[-1]
+        assert kind == "ingest" and obs["externalId"] == "C-7e57000d01" and obs["kind"] == "check" and obs["source"]["kind"] == world.CHECKS
+        assert {"type": "number", "name": "677-zztrl1"} in obs["entities"] and {"type": "link", "name": "trial-example.xyz"} in obs["entities"]
+        assert "C-7e57000d01" not in store.trial_ids()
+    finally:
+        app.dependency_overrides.clear()

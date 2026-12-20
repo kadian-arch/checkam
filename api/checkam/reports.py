@@ -528,7 +528,8 @@ def weekly(org: str, operator: str = "", monday: str = "", lang: str = "en") -> 
     flagged, flagged_b = (sum(x["by_verdict"].get(v, 0) for v in ("scam", "suspicious")) for x in (a, b))
     d1, d2, total = L.day(start), L.day(store.day_before(1, monday)), a["total"]
     s = "s" if total != 1 else ""
-    rep = ReportBuilder("weekly", L(f"Weekly fraud report for {org}", f"Rapport hebdomadaire sur la fraude, {org}"),
+    who = access.org_label(org)
+    rep = ReportBuilder("weekly", L(f"Weekly fraud report for {who}", f"Rapport hebdomadaire sur la fraude, {who}"),
                         L(f"{d1} to {d2}. Scope: {name}", f"Du {d1} au {d2}. Périmètre : {name}"), org, lang)
     rep.heading(L("This week", "Cette semaine"))
     if not total:

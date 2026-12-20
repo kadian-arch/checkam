@@ -63,6 +63,10 @@ def _startup():
         agents._scam_messages(Trace(echo=False))  # data session open and the meaning vectors on their way first
         if config.flag("CHECKAM_SEED_ON_START", True):
             seed.run()
+        try:
+            retention.sync_trials()  # trials marked while the campaign graph was away leave its campaigns
+        except Exception:
+            pass
 
     threading.Thread(target=warm, daemon=True).start()
 
@@ -74,6 +78,10 @@ def _startup():
             except Exception:
                 pass  # tidying never takes the service down
             backup.daily()
+            try:
+                retention.sync_trials()
+            except Exception:
+                pass
             try:
                 weekly.run(tell=_tell)
             except Exception:
@@ -474,11 +482,11 @@ def public_stats():
             "alerts": len(store.alerts(500)), "evidence": _evidence_count(), "radar": store.radar(), "retention": _retention_words()}
 
 
-def _tell(audience: str, text: str, link: str = "", fr: str = "", mail: str = "", mail_fr: str = "") -> None:
+def _tell(audience: str, text: str, link: str = "", fr: str = "", mail: str = "", mail_fr: str = "", notices: dict | None = None) -> None:
     """The bell inside the desk, and an email to the same people when a mail channel is set up. mail replaces the text in the email when the
     bell quotes something a person wrote, which an email never carries."""
     store.notify(audience, text, link, fr)
-    notifier.dispatch(audience, mail or text, link, fr=mail_fr or fr)
+    notifier.dispatch(audience, mail or text, link, fr=mail_fr or fr, notices=notices)
 
 
 def _audiences(acc: Account) -> list[str]:
@@ -1091,6 +1099,7 @@ def admin_test_check(body: TestCheckIn, who: str = Depends(admin)):
     if not n:
         raise HTTPException(404, "No check has that id")
     store.admin_log(who, "mark_test" if body.test else "unmark_test", body.check_id)
+    retention.trial_switched(body.check_id, body.test)
     after = store.check_stats()
     return {"changed": n, "checks_before": before["total"], "checks_after": after["total"]}
 

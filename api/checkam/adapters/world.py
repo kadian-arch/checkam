@@ -35,6 +35,18 @@ def campaigns(trace: Trace | None = None, agent: str = "Investigator") -> list[d
     return (out or {}).get("campaigns", [])
 
 
+def check_observation(row: dict) -> dict:
+    """A saved check as the campaign graph receives it when the check is made: masked text, number codes, links and scam types."""
+    import json
+
+    def arr(v):
+        return v if isinstance(v, list) else json.loads(v or "[]")
+    return {"externalId": row.get("case_id") or row["id"], "kind": "check", "at": row["created"], "text": row.get("masked_text") or "",
+            "source": {"kind": CHECKS, "at": row["created"], "runId": row.get("run_id") or ""},
+            "entities": [{"type": "number", "name": n} for n in arr(row.get("numbers")) if n] + [{"type": "link", "name": h} for h in arr(row.get("links")) if h] +
+                        [{"type": "scam_type", "name": t} for t in arr(row.get("scam_types")) if t]}
+
+
 def context(obs_id: str, source: str = CHECKS, trace: Trace | None = None, agent: str = "Investigator") -> dict | None:
     return _call("GET", f"/context?source={source}&id={obs_id}", trace, agent, "world_context")
 

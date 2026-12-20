@@ -23,10 +23,12 @@ export default function Portal() {
   return s ? <Desk s={s} out={() => save(null)} /> : <Login onIn={save} />;
 }
 
-// where an email link points: /analyst?alert=A-… opens that alert, and a feedback number opens the feedback page
+// where an email link points: /analyst?alert=A-… opens that alert, a feedback number opens the feedback page, ?open=reports the reports
 function landing(): View {
-  const id = new URLSearchParams(location.search).get("alert") ?? "";
-  if (id) history.replaceState(null, "", "/analyst");
+  const q = new URLSearchParams(location.search);
+  const id = q.get("alert") ?? "", open = q.get("open") ?? "";
+  if (id || open) history.replaceState(null, "", "/analyst");
+  if (open === "reports") return { name: "reports" } as View;
   return /^FB-/.test(id) ? { name: "feedback", id } : id ? { name: "alert", id } : history.state?.desk ?? { name: "overview" };
 }
 
