@@ -103,3 +103,13 @@ def test_a_trial_is_seen_only_by_the_administrator_and_moves_nothing_real():
 
     assert store.mark_tests(["C-7e57000e01"], False) == 1  # counted again, everything it carried counts again
     assert "C-7e57000e01" in {f["check_id"] for f in store.open_flags(500)} and crowd.standing("number", "677-zztrlb").reported
+
+
+def test_the_list_shows_what_the_figures_count():
+    """A conversation answered again after more context is one check in the figures, so it is one row in the list: the latest answer."""
+    _check("C-7e57000c01", "2026-09-01T08:00:00+00:00")
+    _check("C-7e57000c02", "2026-09-01T08:05:00+00:00")
+    store.conn().execute("UPDATE checks SET superseded_by = ? WHERE id = ?", ("C-7e57000c02", "C-7e57000c01"))
+    listed = {r["id"] for r in store.checks_in_scope("", 500, "2026-09-02T00:00:00+00:00")}
+    counted = {r[0] for r in store.conn().execute("SELECT id FROM cases WHERE created < ?", ("2026-09-02T00:00:00+00:00",))}
+    assert listed == counted and "C-7e57000c02" in listed and "C-7e57000c01" not in listed

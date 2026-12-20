@@ -37,7 +37,8 @@ def test_a_retired_model_is_remembered_and_the_reason_is_said(monkeypatch, one_k
 def test_the_overview_names_models_the_service_no_longer_lists(monkeypatch, one_key):
     listed = {"data": [{"id": m} for m in (config.MODEL_REASON, config.MODEL_FAST, config.MODEL_EMBED)]}
     monkeypatch.setattr(nvidia._client, "get", lambda *a, **k: httpx.Response(200, json=listed, request=httpx.Request("GET", "https://x/v1/models")))
-    monkeypatch.setattr(nvidia, "_listed", (0.0, None))
+    monkeypatch.setattr(nvidia, "_listed", (None, None))
+    monkeypatch.setattr(nvidia.time, "monotonic", lambda: 60.0)  # a machine started a minute ago must still ask on the first look
     assert nvidia.missing_models() == [config.MODEL_SAFETY]
     nvidia.gone.add(config.MODEL_FAST)
     assert set(nvidia.missing_models()) == {config.MODEL_SAFETY, config.MODEL_FAST}

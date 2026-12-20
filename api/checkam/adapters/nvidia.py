@@ -82,7 +82,7 @@ def _reason(r: httpx.Response) -> str:
     return privacy.mask(" ".join(why.split()))[:240] or r.reason_phrase
 
 
-_listed: tuple[float, set[str] | None] = (0.0, None)
+_listed: tuple[float | None, set[str] | None] = (None, None)  # (when it was last asked, what it offered); None = never asked
 
 
 def missing_models() -> list[str]:
@@ -91,7 +91,7 @@ def missing_models() -> list[str]:
     global _listed
     if not enabled():
         return []
-    if time.monotonic() - _listed[0] > 6 * 3600:
+    if _listed[0] is None or time.monotonic() - _listed[0] > 6 * 3600:  # a clock reading is uptime, never a sign of "long ago"
         try:
             r = _client.get(f"{config.MODEL_BASE_URL.rstrip('/')}/models", timeout=10, headers={"Authorization": f"Bearer {_pacers[0].key}", **_app_headers})
             r.raise_for_status()
