@@ -54,7 +54,7 @@ MODEL_API_KEY = env("MODEL_API_KEY")
 MODEL_REASON = env("NEMOTRON_MODEL", "nvidia/nemotron-3.5-super-vl-120b-a12b")
 MODEL_FAST = env("NEMOTRON_FAST_MODEL", "nvidia/nemotron-3.5-lightning-30b-a3b")
 MODEL_EMBED = env("NEMOTRON_EMBED_MODEL", "nvidia/nemotron-3.5-embed-1b")
-MODEL_SAFETY = env("NEMOTRON_SAFETY_MODEL", "nvidia/nemotron-3.5-content-safety")
+MODEL_SAFETY = env("NEMOTRON_SAFETY_MODEL", "nvidia/llama-3.1-nemotron-safety-guard-8b-v3")  # nemotron-3.5-content-safety retired 15 Dec 2026
 
 WORLD_MODEL_URL = os.environ.get("WORLD_MODEL_URL", "http://127.0.0.1:8790")
 HMEM_URL = os.environ.get("HMEM_URL", "http://127.0.0.1:8792")

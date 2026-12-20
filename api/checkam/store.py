@@ -211,10 +211,12 @@ def _scope_sql(operator: str, where_word: str = "WHERE") -> tuple[str, tuple]:
 def checks_in_scope(operator: str = "", limit: int = 100, before: str = "", trials: bool = False) -> list[dict]:
     """Recent checks, newest first, only those of one operator when an operator account asks. `before` pages back in time:
     it returns the checks made before that moment, so the whole store can be read a page at a time. The team's trials are
-    listed only when `trials` is set, which only the administrator's view does."""
+    listed only when `trials` is set, which only the administrator's view does. An answer replaced by a later one in the same
+    conversation is not listed: the list shows the checks the figures count, one row a conversation, the latest answer."""
     sql, args = _scope_sql(operator)
+    sql = f"{sql} {'AND' if sql else 'WHERE'} superseded_by IS NULL"
     if not trials:
-        sql = f"{sql} {'AND' if sql else 'WHERE'} test IS NULL"
+        sql = f"{sql} AND test IS NULL"
     if before:
         sql, args = f"{sql} {'AND' if sql else 'WHERE'} created < ?", (*args, before)
     rows = conn().execute(f"SELECT * FROM checks {sql} ORDER BY created DESC LIMIT ?", (*args, limit)).fetchall()

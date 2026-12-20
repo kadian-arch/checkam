@@ -135,6 +135,7 @@ function Overview({ token, guard, go, role }: { token: string; guard: G; go: Go;
   return (
     <>
       <header className="pane-head"><h1>{L("Overview")}</h1><p className="muted">{own ? L("Messages that name your network or carry numbers from its number ranges.") : L("Live from the case store and the campaign graph.")}</p></header>
+      {(st.models_missing ?? []).length > 0 && <p className="error small" role="alert">{L("The AI service no longer offers {list}. CheckAm answers without it until the setting names a model it offers.", { list: st.models_missing.join(", ") })}</p>}
       {!own && <div className="ops" role="group" aria-label={L("Operator")}>
         {OPS.map(([k, label]) => (
           <button key={k} className={`op ${k || "all"} ${op === k ? "on" : ""}`} onClick={() => setOp(k)} aria-pressed={op === k}>
@@ -282,7 +283,7 @@ function CampTable({ camps, open }: { camps: any[]; open: (id: string) => void }
         {camps.map((c) => (
           <tr key={c.id} className="clickable" title={L("Open this campaign")} {...hit(() => open(c.id))}>
             <td><RowLink><Grade tier={c.tier} /></RowLink></td>
-            <td><b>{L("{n} times", { n: c.sightings })}</b> <small className="muted">{L("{d} days", { d: c.days })} · {Object.entries<any>(c.kinds).map(([k, v]) => kindCount(k, v)).join(" · ")}</small></td>
+            <td><b>{L("{n:time|times}", { n: c.sightings })}</b> <small className="muted">{L("{d:day|days}", { d: c.days })} · {Object.entries<any>(c.kinds).map(([k, v]) => kindCount(k, v)).join(" · ")}</small></td>
             <td>{c.citizen_checks ? <span className="chip signal">{c.citizen_checks}</span> : "–"}</td>
             <td>{c.signals.map(signal).join(", ")}</td>
             <td className="mono">{c.numbers.slice(0, 2).join(" ") || "–"}</td>
@@ -309,7 +310,7 @@ function SameStory({ token, guard, go }: { token: string; guard: G; go: Go }) {
         : r.groups.length === 0 ? <p className="muted">{L("None in the last 90 days.")}</p>
         : r.groups.map((g) => (
           <details key={g.checks[0].id} className="small">
-            <summary>{L("{n} checks, {a} to {b}", { n: g.size, a: day(g.first), b: day(g.last) })}</summary>
+            <summary>{L("{n:check|checks}, {a} to {b}", { n: g.size, a: day(g.first), b: day(g.last) })}</summary>
             <ul className="adm-list">{g.checks.map((c: any) => (
               <li key={c.id}><button className="link mono" onClick={() => go({ name: "check", id: c.id })}>{day(c.created)}</button><span>{c.masked_text.slice(0, 160)}</span></li>
             ))}</ul>
@@ -329,7 +330,7 @@ function Campaigns({ token, guard, open, go }: { token: string; guard: G; open: 
       <section className="card wide grades">
         <p><Grade tier="confirmed" /> {L("Seen 3 or more separate times on 2 or more days, and tied by the scammer's own number or site, or by two kinds of source.")}</p>
         <p><Grade tier="likely" /> {L("Seen twice that way, or 3 times by wording alone. Read the members before acting on it.")}</p>
-        {watching > 0 && <p className="muted small">{L("{n} smaller groups are being watched. They appear here once they meet this bar.", { n: watching })}</p>}
+        {watching > 0 && <p className="muted small">{L("Smaller groups being watched: {n}. Each appears here once it meets this bar.", { n: watching })}</p>}
       </section>
       {camps ? <section className="card wide flat"><CampTable camps={camps} open={open} /></section> : <p className="muted">{L("Loading the campaign graph…")}</p>}
       <SameStory token={token} guard={guard} go={go} />
@@ -368,7 +369,7 @@ function SealedDetails({ token, guard, go, onDone }: { token: string; guard: G; 
   const why: Record<string, string> = {
     trial: L("Only a team trial carried this detail. Trials keep nothing that can be opened."),
     not_flagged: L("CheckAm saw this detail only in messages it did not flag as a scam or a risk. Those details are never sealed: they usually belong to the person who checked or to their contacts."),
-    none: L("No check CheckAm holds carries this detail. It was never seen, or every check that named it has passed its retention time ({d} days).", { d: st?.keep_days ?? "" }),
+    none: L("No check CheckAm holds carries this detail. It was never seen, or every check that named it has passed its retention time ({d:day|days}).", { d: st?.keep_days ?? "" }),
   };
   const ready = form.purpose && form.reason.trim().length >= 15 && form.owned;
   return (
@@ -387,7 +388,7 @@ function SealedDetails({ token, guard, go, onDone }: { token: string; guard: G; 
           {st && (st.held ? (
             <dl className="facts">
               <div><dt>{L("Kind")}</dt><dd>{L(KINDS[st.kind] ?? st.kind)}</dd></div>
-              <div><dt>{L("Named in")}</dt><dd>{L("{n} flagged checks", { n: st.checks })}</dd></div>
+              <div><dt>{L("Named in")}</dt><dd>{L("{n:flagged check|flagged checks}", { n: st.checks })}</dd></div>
               <div><dt>{L("Seen")}</dt><dd className="mono">{day(st.first_seen)} → {day(st.last_seen)}</dd></div>
               <div><dt>{L("Kept until")}</dt><dd className="mono">{day(st.kept_until)}</dd></div>
               <div className="wide"><dt>{L("Latest checks")}</dt><dd>{st.check_ids.map((c: string) => <button key={c} className="link mono" onClick={() => go({ name: "check", id: c })}>{c}</button>)}</dd></div>
@@ -408,7 +409,7 @@ function SealedDetails({ token, guard, go, onDone }: { token: string; guard: G; 
             <label className="check"><input type="checkbox" checked={form.owned} onChange={(e) => setForm({ ...form, owned: e.target.checked })} /> {L("I understand this opening is recorded under my name, with this purpose and reason.")}</label>
             <div className="row">
               <button className="primary inline" disabled={!ready} onClick={open}>{L("Open the sealed detail")}</button>
-              <span className="muted small">{L("{n} of {m} openings left today", { n: Math.max(0, st.per_day - st.opened_today), m: st.per_day })}</span>
+              <span className="muted small">{L("{n} of {m:opening|openings} left today", { n: Math.max(0, st.per_day - st.opened_today), m: st.per_day })}</span>
             </div>
           </>}
         </li>
@@ -484,7 +485,7 @@ function Dossier({ token, guard, id, go }: { token: string; guard: G; id: string
       <header className="pane-head"><h1>{d.name}</h1><p>{d.summary}</p>{d.how_it_works && <p className="muted">{d.how_it_works}</p>}</header>
       <div className="kpis">
         <Kpi label={L("Grade")} value={d.tier === "confirmed" ? L("Confirmed") : d.tier === "likely" ? L("Likely") : L("Watching")} tone={d.tier === "confirmed" ? "danger" : undefined} />
-        <Kpi label={L("Seen separately")} value={d.sightings} sub={L("{d} days · {n} linked records", { d: d.days, n: d.facts.members })} />
+        <Kpi label={L("Seen separately")} value={d.sightings} sub={L("{d:day|days} · {n:linked record|linked records}", { d: d.days, n: d.facts.members })} />
         <Kpi label={L("Citizen checks")} value={d.facts.citizen_checks} tone="signal" />
         <Kpi label={L("Reported loss")} value={d.facts.reported_loss_fcfa ?? 0} money tone="danger" />
         <Kpi label={L("First seen")} value={day(d.facts.first_seen)} />
@@ -516,7 +517,7 @@ function Dossier({ token, guard, id, go }: { token: string; guard: G; id: string
         </section>
         <section className="card">
           <h3>{L("Numbers involved")}</h3>
-          <ul className="bars plain">{d.numbers.map((n: any) => <li key={n.phone_id} className="clickable" title={L("Open everything held about this number")} {...hit(() => go({ name: "number", code: n.phone_id }))}><span className="mono"><RowLink>{n.phone_id}</RowLink></span><b>{L("{r} reports · {a} alerts", { r: n.times_reported ?? 0, a: n.times_in_alerts ?? 0 })}</b></li>)}</ul>
+          <ul className="bars plain">{d.numbers.map((n: any) => <li key={n.phone_id} className="clickable" title={L("Open everything held about this number")} {...hit(() => go({ name: "number", code: n.phone_id }))}><span className="mono"><RowLink>{n.phone_id}</RowLink></span><b>{L("{r:report|reports} · {a:alert|alerts}", { r: n.times_reported ?? 0, a: n.times_in_alerts ?? 0 })}</b></li>)}</ul>
         </section>
         <section className="card">
           <h3>{L("Recommended actions")}</h3>
@@ -827,12 +828,12 @@ function Watchlist({ token, guard, say, go }: { token: string; guard: G; say: (m
             <button className={`op ${fStatus === "" ? "on" : ""}`} onClick={() => setFStatus("")} aria-pressed={fStatus === ""}>{L("All")}<small>{d.watchlist.length}</small></button>
             {d.statuses.map((x) => <button key={x} className={`op ${fStatus === x ? "on" : ""}`} onClick={() => setFStatus(fStatus === x ? "" : x)} aria-pressed={fStatus === x} title={L(DESC[x])}>{cap(L(x))}<small>{count(x)}</small></button>)}
           </div>
-          {overdue > 0 && <p className="error small">{L(overdue === 1 ? "{n} file is past its review date." : "{n} files are past their review date.", { n: overdue })}</p>}
+          {overdue > 0 && <p className="error small">{L("{n:file is past its|files are past their} review date.", { n: overdue })}</p>}
         </section>
         <section className="card wide"><h3>{L("Look up a real number")}</h3>
           <p className="muted small">{L("Type a number your team holds. CheckAm turns it into its code on the server, shows what is known about it and does not store the number.")}</p>
           <div className="row"><label className="field"><span>{L("Phone number")}</span><input value={number} inputMode="tel" onChange={(e) => setNumber(e.target.value)} /></label><button className="primary inline" disabled={number.length < 6} onClick={look}>{L("Look up")}</button></div>
-          {found && <p><span className="mono">{found.code}</span>: {L("{r} reports, {a} public alerts, {c} citizen checks.", { r: found.reports.length, a: found.alerts.length, c: found.checks.length })} <button className="link" onClick={() => go({ name: "number", code: found.code })}>{L("Open")}</button></p>}
+          {found && <p><span className="mono">{found.code}</span>: {L("{r:report|reports}, {a:public alert|public alerts}, {c:citizen check|citizen checks}.", { r: found.reports.length, a: found.alerts.length, c: found.checks.length })} <button className="link" onClick={() => go({ name: "number", code: found.code })}>{L("Open")}</button></p>}
         </section>
         <section className="card wide"><h3>{L("Open or update a case file")}</h3>
           <div className="row">
@@ -860,7 +861,7 @@ function Watchlist({ token, guard, say, go }: { token: string; guard: G; say: (m
             return (
               <li key={k}>
                 <span><span className="mono">{w.code}</span> <span className="muted small">{L(w.kind === "number" ? "number" : "link")}{w.operator === "all" ? "" : `, ${w.operator.toUpperCase()}`}</span> <span className={`chip prio-${w.priority || "normal"}`}>{L(w.priority || "normal")}</span></span>
-                <span className="muted small">{L("{n} checks, {m} in the last 7 days", { n: w.checks, m: w.recent_7d })}{w.first_seen ? " · " + L("first seen {d}", { d: day(w.first_seen) }) : ""}{(w.carriers || []).length ? " · " + L("number range: {list}", { list: w.carriers.map((c: string) => c.toUpperCase()).join(", ") }) : ""}</span>
+                <span className="muted small">{L("{n:check|checks}, {m} in the last 7 days", { n: w.checks, m: w.recent_7d })}{w.first_seen ? " · " + L("first seen {d}", { d: day(w.first_seen) }) : ""}{(w.carriers || []).length ? " · " + L("number range: {list}", { list: w.carriers.map((c: string) => c.toUpperCase()).join(", ") }) : ""}</span>
                 <span className="muted small">{w.owner ? L("Owner: {who}", { who: w.owner }) : L("No owner")} · {w.due ? <span className={late ? "error" : ""}>{L(late ? "Review was due {d}" : "Review by {d}", { d: day(w.due) })}</span> : L("No review date")}</span>
                 <select value={w.status} aria-label={L("Status of {code}", { code: w.code })} onChange={(e) => set({ status: e.target.value })}>{d.statuses.map((x) => <option key={x} value={x}>{cap(L(x))}</option>)}</select>
                 <select value={w.priority || "normal"} aria-label={L("Priority of {code}", { code: w.code })} onChange={(e) => set({ priority: e.target.value })}>{d.priorities.map((x) => <option key={x} value={x}>{cap(L(x))}</option>)}</select>
@@ -983,7 +984,7 @@ function Memory({ token, guard, say, open }: { token: string; guard: G; say: (m:
   useEffect(load, [token]);
   const act = (f: any, action: "confirm" | "dismiss", verdict = "") =>
     guard(api.review(token, f.id, action, verdict, note[f.id] ?? "")).then(() => { say(action === "confirm" ? L("Saved. CheckAm will remember this and recall it on similar messages.") : L("Report dismissed. The answer stays as it was.")); load(); }).catch((e) => say(e.message || L("Could not save.")));
-  const sleep = () => guard(api.sleep(token)).then((r) => { say(L("Memory tidied: {a} machine findings kept, {b} unused ones faded, {c} near-duplicate groups merged. Analyst decisions are never touched.", { a: r.report.consolidated, b: r.report.archived, c: r.preview.toSynthesize.length })); load(); }).catch(() => say(L("The memory engine is not reachable.")));
+  const sleep = () => guard(api.sleep(token)).then((r) => { say(L("Memory tidied: {a:machine finding kept|machine findings kept}, {b:unused one faded|unused ones faded}, {c:near-duplicate group merged|near-duplicate groups merged}. Analyst decisions are never touched.", { a: r.report.consolidated, b: r.report.archived, c: r.preview.toSynthesize.length })); load(); }).catch(() => say(L("The memory engine is not reachable.")));
   return (
     <>
       <header className="pane-head"><h1>{L("Review & memory")}</h1>
@@ -1217,7 +1218,7 @@ function AdminView({ token, guard, notify, go }: { token: string; guard: G; noti
   const dry = () => guard(api.adminRetention(token, true)).then(setPreview).catch((e) => say(e.message));
   const run = () => {
     if (!window.confirm(L("Archive and delete everything older than the keep period? This cannot be undone, apart from the compressed archive."))) return;
-    guard(api.adminRetention(token, false)).then((r) => { say(L("Cleanup done: {a} checks archived, {b} removed.", { a: r.archived ?? 0, b: r.deleted?.checks ?? 0 })); setPreview(null); load(); }).catch((e) => say(e.message));
+    guard(api.adminRetention(token, false)).then((r) => { say(L("Cleanup done: {a:check|checks} archived, {b} removed.", { a: r.archived ?? 0, b: r.deleted?.checks ?? 0 })); setPreview(null); load(); }).catch((e) => say(e.message));
   };
   const retract = (a: any) => {
     const reason = window.prompt(L("Why take down “{title}”? (kept in the admin log)", { title: a.title }), "");
@@ -1227,7 +1228,7 @@ function AdminView({ token, guard, notify, go }: { token: string; guard: G; noti
   const restore = (a: any) => guard(api.adminRestore(token, a.id)).then(() => { say(L("Alert is public again.")); load(); }).catch((e) => say(e.message));
   const del = () => {
     if (!window.confirm(L("Delete check {id} everywhere (database, signed answer, review flags, campaign graph)?", { id: delId }))) return;
-    guard(api.adminDeleteCheck(token, delId.trim())).then((r) => { say(L("Deleted: {a} check, {b} signed answer, {c} flags.", { a: r.checks, b: r.receipts, c: r.flags })); setDelId(""); load(); }).catch((e) => say(e.message || L("Could not delete")));
+    guard(api.adminDeleteCheck(token, delId.trim())).then((r) => { say(L("Deleted: {a:check|checks}, {b:signed answer|signed answers}, {c:flag|flags}.", { a: r.checks, b: r.receipts, c: r.flags })); setDelId(""); load(); }).catch((e) => say(e.message || L("Could not delete")));
   };
   const addPerson = () => guard(api.adminAddAnalyst(token, { ...np, org: orgValue })).then((r: any) => { setShown({ email: np.email, code: r.setup_code }); say(L("Account created for {email}. Hand over the set-up code shown below: it appears only once.", { email: np.email })); setNp({ email: "", name: "", org: "", password: "", role: "analyst" }); load(); }).catch((e) => say(e.message || L("Could not create the account (password needs 12 characters or more)")));
   const saveEdit = (email: string) => {
@@ -1251,7 +1252,7 @@ function AdminView({ token, guard, notify, go }: { token: string; guard: G; noti
   const [backing, setBacking] = useState(false);
   const backupNow = () => {
     setBacking(true);
-    guard(api.adminBackup(token)).then((r) => { say(L("Copy made: {n} checks, opened again and whole.", { n: r.checks ?? 0 })); load(); }).catch((e) => say(e.message)).finally(() => setBacking(false));
+    guard(api.adminBackup(token)).then((r) => { say(L("Copy made: {n:check|checks}, opened again and whole.", { n: r.checks ?? 0 })); load(); }).catch((e) => say(e.message)).finally(() => setBacking(false));
   };
   const download = async (name: string, from = "archive") => {
     const r = await fetch(`/admin/${from}/${name}`, { headers: { Authorization: `Bearer ${token}` } });
@@ -1278,7 +1279,7 @@ function AdminView({ token, guard, notify, go }: { token: string; guard: G; noti
             <div key={k}><b>{num(v)}</b><span>{k}</span></div>
           ))}
         </div>
-        <p className="muted small">{ov.engine ? L("Campaign graph: {n} observations, {m} links.", { n: num(ov.engine.observations), m: num(ov.engine.edges) }) : L("Campaign graph: not reachable.")}</p>
+        <p className="muted small">{ov.engine ? L("Campaign graph: {n:observation|observations}, {m:link|links}.", { n: num(ov.engine.observations), m: num(ov.engine.edges) }) : L("Campaign graph: not reachable.")}</p>
       </section>
 
       <section className="card wide">
@@ -1295,7 +1296,7 @@ function AdminView({ token, guard, notify, go }: { token: string; guard: G; noti
           <button className="ghost" title={L("Shows what the cleanup would archive and delete, without changing anything")} onClick={dry}>{L("Preview the cleanup")}</button>
           <button className="ghost danger" title={L("Archives and deletes everything older than the keep period, now. It also runs by itself every day.")} onClick={run}>{L("Run the cleanup now")}</button>
         </div>
-        {preview && <p className="mono small">{L("Would archive {n} checks. Would remove: {list}. Nothing has changed yet.", { n: preview.checks_due, list: Object.entries(preview.would_delete).map(([k, v]) => `${v} ${L(k.replace(/_/g, " "))}`).join(", ") })}</p>}
+        {preview && <p className="mono small">{L("Would archive {n:check|checks}. Would remove: {list}. Nothing has changed yet.", { n: preview.checks_due, list: Object.entries(preview.would_delete).map(([k, v]) => `${v} ${L(k.replace(/_/g, " "))}`).join(", ") })}</p>}
         {ov.last_retention && <p className="muted small">{L("Last cleanup {d} by {who}: {a} archived, {b} removed.", { d: when(ov.last_retention.at), who: L(ov.last_retention.by), a: ov.last_retention.archived ?? 0, b: ov.last_retention.deleted?.checks ?? 0 })}</p>}
         <h4>{L("Archive files")}</h4>
         {ov.archive.length === 0 ? <p className="muted small">{L("None yet.")}</p> : (
@@ -1309,7 +1310,7 @@ function AdminView({ token, guard, notify, go }: { token: string; guard: G; noti
         <h3>{L("Backups")}</h3>
         <p className="muted small">{L("A locked copy of everything is made every day, opened again to prove it works, and kept 14 days. Download one now and then: a copy on the same server does not survive the loss of that server. It opens only with CHECKAM_SECRET, so keep that in a password manager.")}</p>
         {!ov.backups.secret_set && <p className="error" role="alert">{L("CHECKAM_SECRET is not set on this server. The key is then kept on the same disk as the copies, and is lost with it.")}</p>}
-        {ov.backups.last && <p className="small">{L("Last copy {d} UTC: {n} checks, {f} files, opened and whole.", { d: when(ov.backups.last.at), n: num(ov.backups.last.checks ?? 0), f: ov.backups.last.files })}{ov.backups.last.cloud ? " " + L("It is also in the cloud store.") : ""}</p>}
+        {ov.backups.last && <p className="small">{L("Last copy {d} UTC: {n:check|checks}, {f:file|files}, opened and whole.", { d: when(ov.backups.last.at), n: num(ov.backups.last.checks ?? 0), f: ov.backups.last.files })}{ov.backups.last.cloud ? " " + L("It is also in the cloud store.") : ""}</p>}
         <div className="row"><button className="ghost" disabled={backing} title={L("Make one copy now and open it again to prove it works")} onClick={backupNow}>{backing ? L("Making a copy…") : L("Back up now")}</button></div>
         {ov.backups.copies.length > 0 && <ul className="adm-list">{ov.backups.copies.map((f: any) => (
           <li key={f.name}><span className="mono">{f.name}</span><span className="muted small">{(f.bytes / 1048576).toFixed(2)} MB</span><button className="link small" onClick={() => download(f.name, "backup")}>{L("Download")}</button></li>

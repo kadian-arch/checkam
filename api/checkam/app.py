@@ -463,7 +463,9 @@ def stats(operator: str = "", email: str = Depends(need(Perm.READ_CHECKS))):
     w = world.health() or {}
     operator = scope(email) or operator.lower()  # an operator account always sees its own operator, whatever it asks for
     return {**store.analytics(operator=operator), "world": {"observations": w.get("observations"), "entities": w.get("entities"), "edges": w.get("edges")},
-            "data_backend": data().mode}
+            "data_backend": data().mode,
+            # a retired model fails into a fallback without a sound; the administrator is told on the first page they open
+            "models_missing": nvidia.missing_models() if sees_trials(email) else []}
 
 
 def _retention_words() -> dict:
