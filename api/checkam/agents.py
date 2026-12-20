@@ -1501,20 +1501,21 @@ def _tool_campaign(case: Case, trace: Trace) -> list[Finding]:
         return []
     ctx = world.context(case.case_id, trace=trace) or {}
     camp = ctx.get("campaign")
-    if not camp:
+    # the graph grades every group (engines/world-model/src/campaigns.ts); one on watch is not a campaign and is never said to be
+    if not camp or camp.get("tier", "watch") == "watch":
         return [Finding(_fid(), "campaign", L(case, "It is not linked to a known scam wave yet; the CheckAm team can now see it", "Il n'est lié à aucune vague d'arnaques connue pour l'instant ; l'équipe CheckAm peut maintenant le voir"), "context", "weak")]
     case.campaign = camp
     others = [m for m in camp["members"] if not m.endswith(case.case_id)]
-    why = sorted({l["why"] for l in camp["links"]})[:4]
+    seen, days = int(camp.get("sightings") or 0), int(camp.get("days") or 0)
     kinds = camp.get("kinds", {})
-    if not (kinds.get("report") or kinds.get("alert")):
-        # only other citizen checks so far: worth watching, not proof of a scam
-        return [Finding(_fid(), "campaign", L(case, f"{len(others)} other people checked a message like this one", f"{len(others)} autres personnes ont vérifié un message comme celui-ci"), "context", "weak",
-                        [{"table": "world_model", "id": camp["id"], "members": others[:10]}])]
-    return [Finding(_fid(), "campaign", L(case, f"It is part of a scam wave: {len(camp['members'])} linked reports, warnings and checks",
-                            f"Il fait partie d'une vague d'arnaques : {len(camp['members'])} signalements, alertes et vérifications liés"), "scam", "strong",
-                    [{"table": "world_model", "id": camp["id"], "count": len(others), "members": others[:10]}],
-                    verify={"kind": "campaign", "id": camp["id"]})]
+    ev = [{"table": "world_model", "id": camp["id"], "tier": camp["tier"], "sightings": seen, "days": days, "fingerprints": camp.get("fingerprints", [])[:4], "members": others[:10]}]
+    if not (kinds.get("report") or kinds.get("alert")) or camp["tier"] != "confirmed":
+        # citizen checks alone, or not yet confirmed: worth knowing, never proof of a scam on its own
+        return [Finding(_fid(), "campaign", L(case, f"A message like this one reached CheckAm {max(seen - 1, 1)} other times, on {days} different days",
+                                             f"Un message comme celui-ci est arrivé à CheckAm {max(seen - 1, 1)} autres fois, sur {days} jours différents"), "context", "weak", ev)]
+    return [Finding(_fid(), "campaign", L(case, f"It is part of a confirmed scam wave: seen {seen} separate times over {days} days, in reports, warnings and checks",
+                            f"Il fait partie d'une vague d'arnaques confirmée : vue {seen} fois séparément sur {days} jours, dans des signalements, alertes et vérifications"), "scam", "strong",
+                    ev, verify={"kind": "campaign", "id": camp["id"]})]
 
 
 # ======================= Critic =======================
@@ -2570,7 +2571,7 @@ def report(case: Case, verdict: str, confidence: float, trace: Trace) -> dict:
         "questions": claims.questions(case.facts, lang) if verdict in ("cant_tell", "suspicious") and not case.facts.get("relayed") else [],
         "ask_sender": verdict in ("cant_tell", "suspicious") and not (case.facts.get("sender") or "").strip(),
         "genuine_twin": next((e for f in case.findings if f.tool == "genuine_twin" for e in f.evidence if "text" in e), None) if verdict != "looks_genuine" else None,  # nothing is being imitated
-        "campaign": {"id": case.campaign["id"], "size": len(case.campaign["members"])}
+        "campaign": {"id": case.campaign["id"], "size": int(case.campaign.get("sightings") or len(case.campaign["members"]))}
         if case.campaign and any(f.tool == "campaign" and f.direction == "scam" and f.status == "accepted" for f in case.findings) else None,  # two people checking one message is no campaign
         "facts": {k: case.facts[k] for k in ("numbers", "links", "asks", "brands", "hidden_characters", "channel")},
     }
@@ -2639,7 +2640,7 @@ def run_check(text: str = "", *, image: tuple[str, str] | None = None, sender: s
         trace.log("Reporter", "cache_hit", output={"verdict": hit["verdict"], "earlier_checks": hit["cached"]}, target="Reporter",
                   why="same message, same sender, checked before; the earlier agents' answer and trace are reused")
         # saved in the same form as a full check, sender line first, or the repeat would look like another message and be counted
-        saved = privacy.mask((sender + "\n" if sender else "") + privacy.normalize_spoken(text), store.vault_put)
+        saved = privacy.mask((sender + "\n" if sender else "") + privacy.normalize_spoken(text), store.sealer(check_id, hit["verdict"], test))
         store.save_check({"id": check_id, "created": store.now(), "masked_text": saved[:2000], "verdict": hit["verdict"],
                           "confidence": hit["confidence"], "language": hit.get("language", "en"), "numbers": [n["code"] for n in hit.get("facts", {}).get("numbers", []) if n.get("code")],
                           "links": hit.get("facts", {}).get("links", []), "scam_types": [], "campaign_id": (hit.get("campaign") or {}).get("id"),
@@ -2685,9 +2686,9 @@ def run_check(text: str = "", *, image: tuple[str, str] | None = None, sender: s
             break
     verdict, confidence, score = decide(case)
     trace.log("Critic", "verdict_gate", output={"verdict": verdict, "score": score, "rounds": case.rounds}, confidence=confidence, target="Reporter")
-    if persist and verdict == "looks_genuine" and "campaign" in case.tools_run:
-        # a genuine message never seeds a campaign: re-file it as genuine (idempotent update)
-        world.ingest([{"externalId": case.case_id, "kind": "genuine", "at": store.now(), "text": privacy.mask(facts["text"]),
+    if persist and verdict not in ("scam", "suspicious") and "campaign" in case.tools_run:
+        # only a scam or a warning feeds a campaign: a genuine or undecided message is re-filed as set aside (idempotent update)
+        world.ingest([{"externalId": case.case_id, "kind": world.set_aside_kind(verdict), "at": store.now(), "text": privacy.mask(facts["text"]),
                        "source": {"kind": world.CHECKS, "at": store.now(), "runId": trace.run_id}, "entities": []}], trace, agent="Reporter")
         case.campaign = None
     card = report(case, verdict, confidence, trace)
@@ -2698,7 +2699,7 @@ def run_check(text: str = "", *, image: tuple[str, str] | None = None, sender: s
         shown = ", ".join(privacy.mask(re.sub(r"(?i)^https?://(?:www\.)?", "", a).rstrip("/"))[:60] for a in facts["qr_links"])
         card["qr_note"] = L(case, f"The QR code in the picture leads to: {shown}", f"Le code QR de l'image mène à : {shown}")
     if persist:
-        store.save_check({"id": check_id, "created": store.now(), "masked_text": privacy.mask(facts["text"], store.vault_put)[:2000], "verdict": verdict,
+        store.save_check({"id": check_id, "created": store.now(), "masked_text": privacy.mask(facts["text"], store.sealer(check_id, verdict, test))[:2000], "verdict": verdict,
                           "confidence": confidence, "language": case.language, "numbers": [n["code"] for n in facts["numbers"] if n["code"]],
                           "links": facts["links"], "scam_types": facts.get("scam_types", []), "campaign_id": case.campaign["id"] if case.campaign else None,
                           "run_id": trace.run_id, "channel": facts["channel"],
@@ -2709,7 +2710,7 @@ def run_check(text: str = "", *, image: tuple[str, str] | None = None, sender: s
         if verdict in ("scam", "suspicious") and not test:
             # the number a scam message tells people to call or pay is kept encrypted so a fraud team or authority can act on it
             for code, digits in privacy.raw_numbers(facts["text"]):
-                store.vault_put("NUMBER", code, digits)
+                store.vault_put("NUMBER", code, digits, check_id)
         if test:
             pass  # nothing waits on the desk for a test
         elif card.get("scheme_note") and verdict in ("scam", "suspicious"):

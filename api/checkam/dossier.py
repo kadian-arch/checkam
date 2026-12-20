@@ -14,26 +14,34 @@ def _split(member: str) -> tuple[str, str]:
     return source, ext
 
 
+def graded(c: dict) -> dict:
+    """What the desk is told about one group: its grade and the facts the grade rests on (engines/world-model/src/campaigns.ts)."""
+    kinds = c.get("kinds", {})
+    return {"id": c["id"], "size": len(c["members"]), "kinds": kinds, "numbers": c["numbers"], "scam_types": c["scamTypes"],
+            "brands": c["brands"], "first_seen": c["firstSeenAt"], "last_seen": c["lastSeenAt"],
+            "citizen_checks": kinds.get("check", 0), "review_pairs": len(c["review"]),
+            "tier": c.get("tier", "watch"), "sightings": c.get("sightings", len(c["members"])), "days": c.get("days", 1),
+            "sources": c.get("sourceKinds", sorted(kinds)), "fingerprints": c.get("fingerprints", []),
+            "signals": sorted({l["why"].split(" ")[0] + " " + l["why"].split(" ")[1] for l in c["links"]})}
+
+
 def overview() -> dict:
+    """Confirmed campaigns first, then likely ones. Groups on watch are counted, not listed: they are not campaigns yet."""
     trace = Trace(echo=False)
-    camps = world.campaigns(trace, agent="Planner")
-    out = []
-    for c in camps:
-        kinds = c.get("kinds", {})
-        out.append({"id": c["id"], "size": len(c["members"]), "kinds": kinds, "numbers": c["numbers"], "scam_types": c["scamTypes"],
-                    "brands": c["brands"], "first_seen": c["firstSeenAt"], "last_seen": c["lastSeenAt"],
-                    "citizen_checks": kinds.get("check", 0), "review_pairs": len(c["review"]),
-                    "signals": sorted({l["why"].split(" ")[0] + " " + l["why"].split(" ")[1] for l in c["links"]})})
-    out.sort(key=lambda c: (-c["citizen_checks"], -c["size"]))
-    return {"campaigns": out, "run_id": trace.run_id, "checks": store.check_stats()}
+    rows = [graded(c) for c in world.campaigns(trace, agent="Planner")]
+    out = [c for c in rows if c["tier"] != "watch"]
+    out.sort(key=lambda c: (c["tier"] != "confirmed", -c["sightings"], -c["citizen_checks"]))
+    return {"campaigns": out, "watching": len(rows) - len(out), "run_id": trace.run_id, "checks": store.check_stats()}
 
 
 # the sentences CheckAm writes itself when no model answers, and the actions it always recommends
 WORDS = {
     "en": {"name": "Campaign {n}", "summary": "{n} records linked by {links}.", "limits": "Linked records show a shared signal, not proof of one person behind them.",
-           "ask": "Ask operators to review number {n}", "publish": "Publish the public alert below in English and French"},
+           "ask": "Ask operators to review number {n}", "publish": "Publish the public alert below in English and French",
+           "wait": "Hold the public alert until the campaign is confirmed: seen 3 separate times on 2 or more days"},
     "fr": {"name": "Campagne {n}", "summary": "{n} éléments reliés par : {links}.", "limits": "Des éléments reliés montrent un signal commun, pas la preuve qu'une seule personne est derrière.",
-           "ask": "Demander aux opérateurs d'examiner le numéro {n}", "publish": "Publier l'alerte ci-dessous en français et en anglais"},
+           "ask": "Demander aux opérateurs d'examiner le numéro {n}", "publish": "Publier l'alerte ci-dessous en français et en anglais",
+           "wait": "Attendre que la campagne soit confirmée avant l'alerte publique : vue 3 fois séparément sur 2 jours ou plus"},
 }
 
 
@@ -44,7 +52,7 @@ def investigate(campaign_id: str | None, lang: str = "en") -> dict:
     camps = world.campaigns(trace, agent="Planner")
     if not camps:
         return {"error": "no campaigns yet", "run_id": trace.run_id}
-    camp = next((c for c in camps if c["id"] == campaign_id), None) if campaign_id else max(camps, key=lambda c: len(c["members"]))
+    camp = next((c for c in camps if c["id"] == campaign_id), None) if campaign_id else max([c for c in camps if c.get("tier") != "watch"] or camps, key=lambda c: c.get("sightings", len(c["members"])))
     if not camp:
         return {"error": f"unknown campaign {campaign_id}", "run_id": trace.run_id}
     trace.log("Planner", "plan", input=camp["id"], output={"members": len(camp["members"]), "tools": ["members", "number_stats", "verify_links", "write_dossier"]}, target="Investigator")
@@ -57,7 +65,7 @@ def investigate(campaign_id: str | None, lang: str = "en") -> dict:
     q = ",".join("'" + i.replace("'", "") + "'" for i in ids) or "''"
     reps = data().sql(f"SELECT id, message_text, call_description, scam_types, region, amount_lost_fcfa, channel FROM {DB}.reports WHERE id IN ({q})", trace, why="campaign reports")
     alr = data().sql(f"SELECT id, title, summary, source, source_url, date_published, impersonated FROM {DB}.public_alerts WHERE id IN ({q})", trace, why="campaign alerts")
-    checks = [c for c in store.recent_checks(500) if c["campaign_id"] == camp["id"]]
+    checks = store.cases_by_id(by_src.get(world.CHECKS, []))  # the members themselves; a trial has already left the graph
     members = ([{"kind": "report", "id": r["id"], "text": (r["message_text"] or r["call_description"] or "")[:300], "region": r["region"],
                  "lost_fcfa": r["amount_lost_fcfa"], "scam_types": r["scam_types"]} for r in reps] +
                [{"kind": "alert", "id": a["id"], "text": a["title"], "outlet": a["source"], "url": a["source_url"], "date": a["date_published"],
@@ -78,7 +86,9 @@ def investigate(campaign_id: str | None, lang: str = "en") -> dict:
     review = [{"a": l["a"].split(":")[-1], "b": l["b"].split(":")[-1], "why": l["why"]} for l in camp["review"]]
 
     lost = sum(int(m.get("lost_fcfa") or 0) for m in members if m["kind"] == "report")
+    g = graded(camp)
     facts = {"members": len(camp["members"]), "reports": len(reps), "alerts": len(alr), "citizen_checks": len(checks),
+             "grade": g["tier"], "separate_sightings": g["sightings"], "days_seen": g["days"], "fingerprints": g["fingerprints"],
              "numbers": camp["numbers"], "kinds_of_scam_en": advice.tag_names(camp["scamTypes"], "en"),
              "kinds_of_scam_fr": advice.tag_names(camp["scamTypes"], "fr"), "brands": camp["brands"],
              "first_seen": camp["firstSeenAt"][:10], "last_seen": camp["lastSeenAt"][:10], "reported_loss_fcfa": lost,
@@ -101,8 +111,9 @@ def investigate(campaign_id: str | None, lang: str = "en") -> dict:
         "run_id": trace.run_id, "campaign_id": camp["id"], "name": name,
         "summary": d.get("summary") or say["summary"].format(n=len(camp["members"]), links=", ".join(facts["links"][:2])),
         "how_it_works": d.get("how_it_works", ""), "limitations": d.get("limitations") or say["limits"],
+        "tier": g["tier"], "sightings": g["sightings"], "days": g["days"], "sources": g["sources"], "fingerprints": g["fingerprints"],
         "facts": facts, "members": members, "numbers": num_stats, "links": camp["links"], "review": review,
-        "recommended_actions": ([say["ask"].format(n=n) for n in camp["numbers"][:3]] + [say["publish"]]),
+        "recommended_actions": ([say["ask"].format(n=n) for n in camp["numbers"][:3]] + [say["publish"] if g["tier"] == "confirmed" else say["wait"]]),
         "alert": {"title": d.get("alert_title") or name, "title_fr": d.get("alert_title_fr", ""), "body_en": alert_en, "body_fr": d.get("alert_fr", ""),
                   "numbers": camp["numbers"][:5]},
     }

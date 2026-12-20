@@ -38,8 +38,9 @@ CODE = re.compile(r"[0-9a-z]{3}-[a-z]{6}|intl-[a-z]{6}")  # a pseudonymised numb
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS report_events (
-  id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, subject TEXT, fp TEXT, at REAL, analyst TEXT DEFAULT ''
+  id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, subject TEXT, fp TEXT, at REAL, analyst TEXT DEFAULT '', check_id TEXT DEFAULT ''
 )"""
+TRIALS = "CREATE TABLE IF NOT EXISTS trial_ids (check_id TEXT PRIMARY KEY, at TEXT)"
 
 
 @dataclass(frozen=True)
@@ -219,21 +220,26 @@ def ensure_schema(conn) -> None:
     import sqlite3
     if isinstance(conn, sqlite3.Connection):
         conn.execute(SCHEMA)
+        conn.execute(TRIALS)
+        if "check_id" not in {r[1] for r in conn.execute("PRAGMA table_info(report_events)")}:
+            conn.execute("ALTER TABLE report_events ADD COLUMN check_id TEXT DEFAULT ''")
         conn.commit()
 
 
-def record(conn, kind: str, value: str, fp: str, at: float | None = None, analyst: str = "") -> None:
-    """File one report event. `fp` must already be a fingerprint(); `analyst` is "", "confirm" or "reject"."""
+def record(conn, kind: str, value: str, fp: str, at: float | None = None, analyst: str = "", check_id: str = "") -> None:
+    """File one report event. `fp` must already be a fingerprint(); `analyst` is "", "confirm" or "reject". `check_id` is the check
+    the report was made on, so a report on what turns out to be the team's own trial stops counting."""
     if analyst not in ("", "confirm", "reject"):
         raise ValueError("analyst decision must be confirm or reject")
     t = at if at is not None else datetime.now(timezone.utc).timestamp()
-    conn.execute("INSERT INTO report_events (kind, subject, fp, at, analyst) VALUES (?,?,?,?,?)", (kind, subject_key(kind, value), fp, t, analyst))
+    conn.execute("INSERT INTO report_events (kind, subject, fp, at, analyst, check_id) VALUES (?,?,?,?,?,?)", (kind, subject_key(kind, value), fp, t, analyst, check_id or ""))
     conn.commit()
 
 
 def standing(conn, kind: str, value: str, now: float | None = None, policy: Policy = POLICY, extra_protected: tuple[str, ...] = ()) -> Standing:
     subject = subject_key(kind, value)
-    rows = conn.execute("SELECT kind, subject, fp, at, analyst FROM report_events WHERE kind=? AND subject=?", (kind, subject)).fetchall()
+    rows = conn.execute("SELECT kind, subject, fp, at, analyst FROM report_events WHERE kind=? AND subject=? "
+                        "AND coalesce(check_id, '') NOT IN (SELECT check_id FROM trial_ids)", (kind, subject)).fetchall()
     reports = [Report(r[0], r[1], r[2], float(r[3]), r[4] or "") for r in rows]
     t = now if now is not None else datetime.now(timezone.utc).timestamp()
     return evaluate(reports, t, policy, protected=is_protected(kind, value, extra_protected))

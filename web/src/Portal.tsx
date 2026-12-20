@@ -87,7 +87,7 @@ function Desk({ s, out }: { s: Session; out: () => void }) {
         {view.name === "memory" && <Memory token={s.token} guard={guard} say={say} open={(id) => go({ name: "check", id })} />}
         {view.name === "alerts" && <PublishedAlerts go={go} token={s.token} role={s.role} />}
         {view.name === "alert" && <AlertDetail id={view.id} go={go} />}
-        {view.name === "admin" && s.role === "admin" && <AdminView token={s.token} guard={guard} notify={say} />}
+        {view.name === "admin" && s.role === "admin" && <AdminView token={s.token} guard={guard} notify={say} go={go} />}
       </div>
       {toast && <div className="toast" role="status" aria-live="polite"><span>{toast}</span><button type="button" className="link" onClick={() => setToast("")} aria-label={L("Dismiss")}>×</button></div>}
     </Shell>
@@ -268,15 +268,21 @@ function Bars({ rows, mono, onOpen }: { rows: { key: string; n: number }[]; mono
   ))}</ul>;
 }
 
+/** The grade the campaign graph gives a group (engines/world-model/src/campaigns.ts). */
+function Grade({ tier }: { tier: string }) {
+  return <span className={`chip grade-${tier}`}>{tier === "confirmed" ? L("Confirmed") : tier === "likely" ? L("Likely") : L("Watching")}</span>;
+}
+
 function CampTable({ camps, open }: { camps: any[]; open: (id: string) => void }) {
   if (!camps.length) return <p className="muted small">{L("The graph has not linked anything yet.")}</p>;
   return (
     <table className="tbl">
-      <thead><tr><th>{L("Records")}</th><th>{L("Citizen checks")}</th><th>{L("Signals")}</th><th>{L("Numbers")}</th><th>{L("Scam types")}</th><th>{L("Last seen")}</th><th /></tr></thead>
+      <thead><tr><th>{L("Grade")}</th><th>{L("Seen")}</th><th>{L("Citizen checks")}</th><th>{L("Signals")}</th><th>{L("Numbers")}</th><th>{L("Scam types")}</th><th>{L("Last seen")}</th><th /></tr></thead>
       <tbody>
         {camps.map((c) => (
           <tr key={c.id} className="clickable" title={L("Open this campaign")} {...hit(() => open(c.id))}>
-            <td><RowLink><b>{c.size}</b> <small className="muted">{Object.entries<any>(c.kinds).map(([k, v]) => kindCount(k, v)).join(" · ")}</small></RowLink></td>
+            <td><RowLink><Grade tier={c.tier} /></RowLink></td>
+            <td><b>{L("{n} times", { n: c.sightings })}</b> <small className="muted">{L("{d} days", { d: c.days })} · {Object.entries<any>(c.kinds).map(([k, v]) => kindCount(k, v)).join(" · ")}</small></td>
             <td>{c.citizen_checks ? <span className="chip signal">{c.citizen_checks}</span> : "–"}</td>
             <td>{c.signals.map(signal).join(", ")}</td>
             <td className="mono">{c.numbers.slice(0, 2).join(" ") || "–"}</td>
@@ -315,13 +321,143 @@ function SameStory({ token, guard, go }: { token: string; guard: G; go: Go }) {
 
 function Campaigns({ token, guard, open, go }: { token: string; guard: G; open: (id: string) => void; go: Go }) {
   const [camps, setCamps] = useState<any[] | null>(null);
-  useEffect(() => { guard(api.campaigns(token)).then((r) => setCamps(r.campaigns)).catch(() => {}); }, [token]);
+  const [watching, setWatching] = useState(0);
+  useEffect(() => { guard(api.campaigns(token)).then((r) => { setCamps(r.campaigns); setWatching(r.watching ?? 0); }).catch(() => {}); }, [token]);
   return (
     <>
-      <header className="pane-head"><h1>{L("Campaigns")}</h1><p className="muted">{L("Records the World Model links by a shared number, a shared link, or near-identical wording. Citizen-fed campaigns first.")}</p></header>
+      <header className="pane-head"><h1>{L("Campaigns")}</h1><p className="muted">{L("One scam reaching people again and again. A message repeated from one place on one day counts once, and team trials never count.")}</p></header>
+      <section className="card wide grades">
+        <p><Grade tier="confirmed" /> {L("Seen 3 or more separate times on 2 or more days, and tied by the scammer's own number or site, or by two kinds of source.")}</p>
+        <p><Grade tier="likely" /> {L("Seen twice that way, or 3 times by wording alone. Read the members before acting on it.")}</p>
+        {watching > 0 && <p className="muted small">{L("{n} smaller groups are being watched. They appear here once they meet this bar.", { n: watching })}</p>}
+      </section>
       {camps ? <section className="card wide flat"><CampTable camps={camps} open={open} /></section> : <p className="muted">{L("Loading the campaign graph…")}</p>}
       <SameStory token={token} guard={guard} go={go} />
     </>
+  );
+}
+
+const TOKEN_RE = /^(\[(EMAIL|ACCOUNT|CARD|ID):[0-9a-f]{8}\]|\d{3}-[a-z]{6})$/;
+const PURPOSES: [string, string][] = [["campaign", "Following an active scam campaign"], ["operator", "A written request from an operator's fraud team"],
+  ["authority", "A written request from an authority or a court"], ["victim", "Helping a person who lost money to this scam"]];
+const KINDS: Record<string, string> = { NUMBER: "Phone number", EMAIL: "Email address", ACCOUNT: "Bank account", CARD: "Card number", ID: "Identity number" };
+
+/** Break-glass access to what masking sealed: look first, then open for a stated purpose; the value shows for a minute and is never kept by the page. */
+function SealedDetails({ token, guard, go, onDone }: { token: string; guard: G; go: Go; onDone: () => void }) {
+  const [tok, setTok] = useState("");
+  const [st, setSt] = useState<any>(null);
+  const [form, setForm] = useState({ purpose: "", reference: "", reason: "", owned: false });
+  const [shown, setShown] = useState<any>(null);
+  const [left, setLeft] = useState(0);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    if (!shown) return;
+    const t = setInterval(() => setLeft((n) => { if (n <= 1) { setShown(null); return 0; } return n - 1; }), 1000);
+    return () => clearInterval(t);
+  }, [shown]);
+  const look = () => {
+    setErr(""); setShown(null); setSt(null);
+    guard(api.adminVaultLookup(token, tok.trim())).then((r) => { setSt(r); onDone(); }).catch((e) => setErr(e.message));
+  };
+  const open = () => {
+    setErr("");
+    guard(api.adminVaultReveal(token, { token: tok.trim(), purpose: form.purpose, reference: form.reference.trim(), reason: form.reason.trim() }))
+      .then((r) => { setShown(r); setLeft(r.show_seconds); setForm({ purpose: "", reference: "", reason: "", owned: false }); onDone(); })
+      .catch((e) => setErr(e.message));
+  };
+  const why: Record<string, string> = {
+    trial: L("Only a team trial carried this detail. Trials keep nothing that can be opened."),
+    not_flagged: L("CheckAm saw this detail only in messages it did not flag as a scam or a risk. Those details are never sealed: they usually belong to the person who checked or to their contacts."),
+    none: L("No check CheckAm holds carries this detail. It was never seen, or every check that named it has passed its retention time ({d} days).", { d: st?.keep_days ?? "" }),
+  };
+  const ready = form.purpose && form.reason.trim().length >= 15 && form.owned;
+  return (
+    <section className="card wide sealed">
+      <header className="sealed-head">
+        <h3>{L("Sealed details")}</h3>
+        <p className="muted small">{L("Stored messages never show emails, bank accounts, cards or identity numbers, only a token such as [EMAIL:1a2b3c4d]. From a message flagged as a scam, CheckAm also seals the number it tells people to call or pay, under its code (677-abcdef). A sealed detail lives exactly as long as the flagged checks that name it, and each new check renews it.")}</p>
+      </header>
+      <ol className="steps">
+        <li className={st ? "done" : "on"}>
+          <b>{L("1. Look it up")}</b>
+          <div className="row">
+            <input value={tok} onChange={(e) => { setTok(e.target.value); setSt(null); }} placeholder={"677-abcdef · [EMAIL:1a2b3c4d]"} aria-label={L("Token")} className="mono" />
+            <button className="ghost" disabled={!TOKEN_RE.test(tok.trim())} onClick={look}>{L("Look up")}</button>
+          </div>
+          {st && (st.held ? (
+            <dl className="facts">
+              <div><dt>{L("Kind")}</dt><dd>{L(KINDS[st.kind] ?? st.kind)}</dd></div>
+              <div><dt>{L("Named in")}</dt><dd>{L("{n} flagged checks", { n: st.checks })}</dd></div>
+              <div><dt>{L("Seen")}</dt><dd className="mono">{day(st.first_seen)} → {day(st.last_seen)}</dd></div>
+              <div><dt>{L("Kept until")}</dt><dd className="mono">{day(st.kept_until)}</dd></div>
+              <div className="wide"><dt>{L("Latest checks")}</dt><dd>{st.check_ids.map((c: string) => <button key={c} className="link mono" onClick={() => go({ name: "check", id: c })}>{c}</button>)}</dd></div>
+            </dl>
+          ) : <p className="note-box" role="status">{why[st.why] ?? why.none}</p>)}
+        </li>
+        <li className={!st?.held ? "off" : shown ? "done" : "on"}>
+          <b>{L("2. State why")}</b>
+          {st?.held && !shown && <>
+            <label className="field"><span>{L("Purpose")}</span>
+              <select value={form.purpose} onChange={(e) => setForm({ ...form, purpose: e.target.value })}>
+                <option value="">{L("Choose…")}</option>
+                {PURPOSES.map(([k, l]) => <option key={k} value={k}>{L(l)}</option>)}
+              </select>
+            </label>
+            <label className="field"><span>{L("Reference (letter, case file or campaign, if there is one)")}</span><input value={form.reference} maxLength={80} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></label>
+            <label className="field"><span>{L("Reason (at least 15 characters)")}</span><textarea rows={2} value={form.reason} maxLength={300} onChange={(e) => setForm({ ...form, reason: e.target.value })} /></label>
+            <label className="check"><input type="checkbox" checked={form.owned} onChange={(e) => setForm({ ...form, owned: e.target.checked })} /> {L("I understand this opening is recorded under my name, with this purpose and reason.")}</label>
+            <div className="row">
+              <button className="primary inline" disabled={!ready} onClick={open}>{L("Open the sealed detail")}</button>
+              <span className="muted small">{L("{n} of {m} openings left today", { n: Math.max(0, st.per_day - st.opened_today), m: st.per_day })}</span>
+            </div>
+          </>}
+        </li>
+        <li className={shown ? "on" : "off"}>
+          <b>{L("3. Use it")}</b>
+          {shown && <div className="reveal" role="status">
+            <span className="muted small">{L(KINDS[shown.kind] ?? shown.kind)}</span>
+            <span className="value mono">{shown.value}</span>
+            <div className="row">
+              <button className="ghost" onClick={() => navigator.clipboard?.writeText(shown.value)}>{L("Copy")}</button>
+              <button className="link" onClick={() => setShown(null)}>{L("Hide now")}</button>
+              <span className="muted small">{L("Hidden in {n} s", { n: left })}</span>
+            </div>
+            <i className="timer" style={{ width: `${(100 * left) / (shown.show_seconds || 60)}%` }} />
+          </div>}
+        </li>
+      </ol>
+      {err && <p className="error">{err}</p>}
+    </section>
+  );
+}
+
+const LOG_GROUPS: [string, string, RegExp][] = [["all", "All", /./], ["sealed", "Sealed details", /^vault_/], ["checks", "Checks", /^(mark_test|delete_check|correct|flag_|lookup)/],
+  ["alerts", "Alerts", /alert|publish/], ["accounts", "Accounts", /analyst|setup_code|reset|account|login/], ["data", "Retention and backups", /retention|cleanup|backup|purge|archive/]];
+
+/** The administration log: newest first, filtered by kind, with a run of the same action by the same person in the same minute shown once. */
+function AdminLog({ audit }: { audit: any[] }) {
+  const [only, setOnly] = useState("all");
+  const test = (LOG_GROUPS.find((g) => g[0] === only) ?? LOG_GROUPS[0])[2];
+  const rows: { at: string; who: string; action: string; details: string[] }[] = [];
+  for (const a of audit.filter((x) => test.test(x.action))) {
+    const last = rows[rows.length - 1];
+    if (last && last.who === a.who && last.action === a.action && last.at.slice(0, 16) === String(a.at).slice(0, 16)) last.details.push(a.detail);
+    else rows.push({ at: a.at, who: a.who, action: a.action, details: [a.detail] });
+  }
+  return (
+    <section className="card wide">
+      <h3>{L("Administration log")}</h3>
+      <div className="chips" role="group" aria-label={L("Show")}>{LOG_GROUPS.map(([k, l]) => <button key={k} className={`chip ${only === k ? "on" : ""}`} aria-pressed={only === k} onClick={() => setOnly(k)}>{L(l)}</button>)}</div>
+      <ul className="adm-list log">{rows.map((r, i) => (
+        <li key={i} className={r.action.startsWith("vault_") ? "sealed-row" : ""}>
+          <span className="mono small" title={r.at}>{when(r.at)}</span><span>{r.who}</span>
+          <span><b>{action(r.action)}</b>{r.details.length > 1 && <> <span className="chip">{r.details.length}</span></>}{" "}
+            {r.details.length > 1 ? <details className="small"><summary className="muted">{L("Show all")}</summary><span className="muted mono">{r.details.join(" · ")}</span></details>
+              : <span className="muted small">{r.details[0]}</span>}</span>
+        </li>
+      ))}</ul>
+      {rows.length === 0 && <p className="muted small">{L("Nothing of this kind yet.")}</p>}
+    </section>
   );
 }
 
@@ -332,12 +468,13 @@ function Dossier({ token, guard, id, go }: { token: string; guard: G; id: string
   const [done, setDone] = useState<any>(null);
   const [err, setErr] = useState("");
   const [concerns, setConcerns] = useState<string[]>([]);
+  const [reviewed, setReviewed] = useState(false);
   useEffect(() => { guard(api.dossier(token, id, deskLang())).then((x) => { setD(x); setAlert(x.alert); }).catch(() => {}); }, [id, deskLang()]);
   if (!d) return <><p className="muted">{L("The agents are investigating this campaign: pulling the records, checking every link, writing the dossier…")}</p></>;
   const publish = async () => {
     setErr("");
     try {
-      setDone(await guard(api.publish(token, { ...alert, campaign_id: d.campaign_id, run_id: d.run_id, operators: concerns })));
+      setDone(await guard(api.publish(token, { ...alert, campaign_id: d.campaign_id, run_id: d.run_id, operators: concerns, reviewed })));
     } catch (e: any) {
       setErr(e.message);
     }
@@ -346,7 +483,8 @@ function Dossier({ token, guard, id, go }: { token: string; guard: G; id: string
     <>
       <header className="pane-head"><h1>{d.name}</h1><p>{d.summary}</p>{d.how_it_works && <p className="muted">{d.how_it_works}</p>}</header>
       <div className="kpis">
-        <Kpi label={L("Linked records")} value={d.facts.members} />
+        <Kpi label={L("Grade")} value={d.tier === "confirmed" ? L("Confirmed") : d.tier === "likely" ? L("Likely") : L("Watching")} tone={d.tier === "confirmed" ? "danger" : undefined} />
+        <Kpi label={L("Seen separately")} value={d.sightings} sub={L("{d} days · {n} linked records", { d: d.days, n: d.facts.members })} />
         <Kpi label={L("Citizen checks")} value={d.facts.citizen_checks} tone="signal" />
         <Kpi label={L("Reported loss")} value={d.facts.reported_loss_fcfa ?? 0} money tone="danger" />
         <Kpi label={L("First seen")} value={day(d.facts.first_seen)} />
@@ -407,7 +545,8 @@ function Dossier({ token, guard, id, go }: { token: string; guard: G; id: string
                 <p className="muted small">{L("Leave all unticked for a national alert (fake jobs, scholarships, ministry scams). Tick an operator when the scam abuses its name or uses its numbers: that operator's team will see the alert in its own list.")}</p>
                 {[["mtn", "MTN"], ["orange", "Orange"], ["nexttel", "Nexttel"], ["camtel", "Camtel"]].map(([k, l]) => <label key={k} className="check"><input type="checkbox" checked={concerns.includes(k)} onChange={(e) => setConcerns(e.target.checked ? [...concerns, k] : concerns.filter((x) => x !== k))} /> {l}</label>)}
               </fieldset>
-              <button className="primary inline" onClick={publish}>{L("Approve, sign and publish")}</button>
+              {d.tier !== "confirmed" && <label className="check warn"><input type="checkbox" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} /> {L("This campaign is not confirmed yet. I have read every member myself and they are one scam.")}</label>}
+              <button className="primary inline" disabled={d.tier !== "confirmed" && !reviewed} onClick={publish}>{L("Approve, sign and publish")}</button>
               {err && <p className="error">{err}</p>}
             </div>
           )}
@@ -1051,7 +1190,7 @@ const SETTING_LABELS: [string, string, string][] = [
   ["alert_show_days", "Show an alert on the public page (days)", "Older alerts leave the page but stay in the signed log, so their proof still verifies."],
 ];
 
-function AdminView({ token, guard, notify }: { token: string; guard: G; notify: (m: string) => void }) {
+function AdminView({ token, guard, notify, go }: { token: string; guard: G; notify: (m: string) => void; go: Go }) {
   const [ov, setOv] = useState<any>(null);
   const [alerts, setAlerts] = useState<any[]>([]);
   const [form, setForm] = useState<Record<string, number>>({});
@@ -1097,8 +1236,6 @@ function AdminView({ token, guard, notify }: { token: string; guard: G; notify: 
     guard(api.adminUpdateAnalyst(token, body)).then(() => { say(L(ed.password ? "Updated {email} and changed the password." : "Updated {email}.", { email })); setEditing(null); load(); }).catch((e) => say(e.message || L("Could not update (a new password needs 12 characters or more).")));
   };
   const [shown, setShown] = useState<{ email: string; code: string; reset?: boolean } | null>(null);
-  const [vt, setVt] = useState({ token: "", reason: "" });
-  const [revealed, setRevealed] = useState<{ kind: string; value: string } | null>(null);
   const resetCode = (email: string) => {
     if (!window.confirm(L("Issue a password reset code for {email}? It works once, lasts one day, and the person also needs their authenticator.", { email }))) return;
     guard(api.adminResetCode(token, email)).then((r) => { setShown({ email, code: r.reset_code, reset: true }); say(L("Reset code issued. It appears only once.")); }).catch((e) => say(e.message || L("Could not issue a code.")));
@@ -1107,7 +1244,6 @@ function AdminView({ token, guard, notify }: { token: string; guard: G; notify: 
     if (!window.confirm(L("Issue a new set-up code for {email}? Their current phone stops working at once.", { email }))) return;
     guard(api.adminSetupCode(token, email)).then((r) => { setShown({ email, code: r.setup_code }); say(L("New set-up code issued. It appears only once.")); }).catch((e) => say(e.message || L("Could not issue a code.")));
   };
-  const reveal = () => guard(api.adminVaultReveal(token, vt.token.trim(), vt.reason.trim())).then(setRevealed).catch((e) => { setRevealed(null); say(e.message || L("Could not recover it.")); });
   const removePerson = (email: string) => {
     if (!window.confirm(L("Remove the account {email}? They will no longer be able to sign in.", { email }))) return;
     guard(api.adminRemoveAnalyst(token, email)).then(() => { say(L("Removed {email}.", { email })); load(); }).catch((e) => say(e.message));
@@ -1246,21 +1382,9 @@ function AdminView({ token, guard, notify }: { token: string; guard: G; notify: 
         </div>
       </section>
 
-      <section className="card wide">
-        <h3>{L("Recover hidden details")}</h3>
-        <p className="muted small">{L("Messages are stored with emails, bank accounts, cards and identity numbers replaced by a token such as [EMAIL:1a2b3c4d]. The numbers that a scam message tells people to call or pay are kept encrypted under their CheckAm code (for example 677-abcdef). Use this only when it is really necessary, for example to follow a campaign tied to a scammer's number. A reason is required and every recovery is written to the administration log. Citizens' own numbers are never kept, so they cannot be recovered.")}</p>
-        <label className="field"><span>{L("Token")}</span><input value={vt.token} onChange={(e) => setVt({ ...vt, token: e.target.value })} placeholder="[EMAIL:1a2b3c4d], 677-abcdef" /></label>
-        <label className="field"><span>{L("Reason (at least 15 characters)")}</span><input value={vt.reason} onChange={(e) => setVt({ ...vt, reason: e.target.value })} maxLength={300} /></label>
-        <button className="ghost" disabled={!/^(\[(EMAIL|ACCOUNT|CARD|ID):[0-9a-f]{8}\]|\d{3}-[a-z]{6})$/.test(vt.token.trim()) || vt.reason.trim().length < 15} onClick={reveal}>{L("Recover")}</button>
-        {revealed && <p role="status"><b>{cap(L(revealed.kind.toLowerCase()))}:</b> <span className="mono">{revealed.value}</span></p>}
-      </section>
+      <SealedDetails token={token} guard={guard} go={go} onDone={load} />
 
-      <section className="card wide">
-        <h3>{L("Administration log")}</h3>
-        <ul className="adm-list">{ov.audit.map((a: any, i: number) => (
-          <li key={i}><span className="mono small">{when(a.at)}</span><span>{a.who}</span><span><b>{action(a.action)}</b> <span className="muted small">{a.detail}</span></span></li>
-        ))}</ul>
-      </section>
+      <AdminLog audit={ov.audit} />
     </>
   );
 }

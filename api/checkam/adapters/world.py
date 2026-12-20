@@ -35,13 +35,19 @@ def campaigns(trace: Trace | None = None, agent: str = "Investigator") -> list[d
     return (out or {}).get("campaigns", [])
 
 
+def set_aside_kind(verdict: str) -> str:
+    """How the graph files a check that is not a scam or a warning, so it never seeds or joins a campaign."""
+    return "genuine" if verdict == "looks_genuine" else "unclear"
+
+
 def check_observation(row: dict) -> dict:
     """A saved check as the campaign graph receives it when the check is made: masked text, number codes, links and scam types."""
     import json
 
     def arr(v):
         return v if isinstance(v, list) else json.loads(v or "[]")
-    return {"externalId": row.get("case_id") or row["id"], "kind": "check", "at": row["created"], "text": row.get("masked_text") or "",
+    kind = "check" if row.get("verdict") in ("scam", "suspicious") else set_aside_kind(row.get("verdict") or "")
+    return {"externalId": row.get("case_id") or row["id"], "kind": kind, "at": row["created"], "text": row.get("masked_text") or "",
             "source": {"kind": CHECKS, "at": row["created"], "runId": row.get("run_id") or ""},
             "entities": [{"type": "number", "name": n} for n in arr(row.get("numbers")) if n] + [{"type": "link", "name": h} for h in arr(row.get("links")) if h] +
                         [{"type": "scam_type", "name": t} for t in arr(row.get("scam_types")) if t]}

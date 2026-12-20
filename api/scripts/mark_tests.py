@@ -27,7 +27,7 @@ def main(argv: list[str]) -> int:
     if a.between:
         rows = store.checks_between(*a.between)
     else:
-        rows = store.recent_checks(a.last)
+        rows = store.recent_checks(a.last, trials=True)
     if a.unmark:
         done = store.mark_tests(a.unmark, False)
     elif a.mark is not None:

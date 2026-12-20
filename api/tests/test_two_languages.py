@@ -26,12 +26,16 @@ def test_what_the_server_refuses_is_said_in_french():
     """Every fixed sentence of an error under /analyst and /admin has its French."""
     tree = ast.parse((ROOT / "api" / "checkam" / "app.py").read_text(encoding="utf-8"))
     missing = []
-    for fn in ast.walk(tree):
-        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
+    funcs = {f.name: f for f in ast.walk(tree) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    desk = []
+    for fn in funcs.values():
         paths = [a.value for d in fn.decorator_list if isinstance(d, ast.Call) for a in d.args if isinstance(a, ast.Constant)]
-        if not any(str(p).startswith(("/analyst", "/admin")) for p in paths):
-            continue
+        if any(str(p).startswith(("/analyst", "/admin")) for p in paths):
+            desk.append(fn)
+    # a helper a desk route calls refuses on the desk's behalf, so its sentences need French too
+    called = {c.func.id for fn in desk for c in ast.walk(fn) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)}
+    desk += [funcs[n] for n in called if n in funcs and not funcs[n].decorator_list]
+    for fn in desk:
         for c in ast.walk(fn):
             if isinstance(c, ast.Call) and getattr(c.func, "id", "") == "HTTPException" and len(c.args) > 1 and isinstance(c.args[1], ast.Constant):
                 if c.args[1].value not in FR and not ELSEWHERE.search(c.args[1].value):

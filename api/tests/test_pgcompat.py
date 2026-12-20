@@ -77,3 +77,13 @@ def test_opengauss_gets_on_duplicate_key_instead_of_on_conflict():
     out = for_opengauss(sql)
     assert "ON CONFLICT" not in out and "ON DUPLICATE KEY UPDATE" in out
     assert "ON CONFLICT" not in for_opengauss("INSERT INTO t (id) VALUES (%s) ON CONFLICT (id) DO NOTHING")
+
+
+def test_no_statement_is_written_in_a_form_only_sqlite_understands():
+    """INSERT OR IGNORE and INSERT OR ROLLBACK are not translated for PostgreSQL; ON CONFLICT ... DO NOTHING works on both."""
+    import re
+    from pathlib import Path
+    src = Path(__file__).resolve().parents[1] / "checkam"
+    bad = [f"{p.name}:{i}" for p in src.rglob("*.py") for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+           if re.search(r"INSERT\s+OR\s+(IGNORE|ROLLBACK|ABORT|FAIL)\b", line, re.I)]
+    assert not bad, bad
