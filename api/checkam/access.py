@@ -73,6 +73,12 @@ class Account:
         """May this account see a record that belongs to this operator?"""
         return not self.operator or (operator or "other") == self.operator
 
+    @property
+    def desk(self) -> bool:
+        """Part of the CheckAm desk: it reviews checks, so it sees every organisation's reports and hears the desk's news.
+        A permission and not a role list, so an account kind added later is outside the desk unless it is given REVIEW."""
+        return self.can(Perm.REVIEW)
+
     def permissions(self) -> list[str]:
         return sorted(p.value for p in ROLES.get(self.role, frozenset()))
 

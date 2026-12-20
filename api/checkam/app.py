@@ -508,7 +508,7 @@ def _audiences(acc: Account) -> list[str]:
     own = ["org:" + acc.org.strip().lower()] if acc.role in access.EXTERNAL and (acc.org or "").strip() else []  # news for this organisation only
     if acc.operator:
         return ["operator:" + acc.operator] + own
-    return (["desk", "admin"] if acc.role == "admin" else ["desk"]) + own  # product feedback goes to the administrators only
+    return (["desk"] if acc.desk else []) + (["admin"] if acc.can(Perm.ADMIN) else []) + own  # product feedback goes to the administrators only
 
 
 @app.get("/analyst/notifications")
@@ -600,9 +600,9 @@ def analyst_reports(acc: Account = Depends(account)):
     return {"reports": store.reports_list(_report_org(acc))}
 
 
-def _report_org(acc: Account) -> str:
-    """Whose reports an account may see: an operator or authority only its own organisation's, the desk every one ("")."""
-    return acc.org if acc.role in access.EXTERNAL else ""
+def _report_org(acc: Account) -> str | None:
+    """Whose reports an account may see: None for the desk, which sees every one; any other account only its own organisation's."""
+    return None if acc.desk else (acc.org or "").strip()
 
 
 NO_COPY = "No copy was kept for reports issued before 6 December 2026. The signed register entry and its hash are still valid."
@@ -617,7 +617,7 @@ def analyst_report_pdf(report_id: str, acc: Account = Depends(account)):
         raise HTTPException(404, "No such report")
     row = store.report_get(report_id)
     org = _report_org(acc)
-    if not row or (org and (row.get("issued_org") or "").lower() != org.lower()):
+    if not row or (org is not None and (not org or (row.get("issued_org") or "").strip().lower() != org.lower())):
         raise HTTPException(404, "No such report")
     pdf = store.report_file(report_id)
     if pdf is None:

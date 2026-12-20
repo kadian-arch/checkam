@@ -975,12 +975,12 @@ def report_add(row: dict) -> None:
 _REPORT_COLS = "r.id, r.created, r.kind, r.subject, r.issued_to, r.issued_name, r.issued_org, r.scope, r.lang, r.sha256, (f.id IS NOT NULL) AS has_copy"
 
 
-def reports_list(org: str = "", limit: int = 100) -> list[dict]:
-    """Reports that were issued. An external account lists only those made by its own organisation; "" lists every one.
+def reports_list(org: str | None = None, limit: int = 100) -> list[dict]:
+    """Reports that were issued. None lists every one (the desk); an organisation's name lists only those it made.
     Each row says whether a copy of the PDF was kept (reports issued before copies were kept have none)."""
     base = f"SELECT {_REPORT_COLS} FROM reports_issued r LEFT JOIN report_files f ON f.id = r.id"
-    if org:
-        rows = conn().execute(base + " WHERE lower(r.issued_org) = ? ORDER BY r.created DESC LIMIT ?", (org.lower(), limit)).fetchall()
+    if org is not None:
+        rows = conn().execute(base + " WHERE lower(trim(r.issued_org)) = ? AND ? <> '' ORDER BY r.created DESC LIMIT ?", (org.lower(), org, limit)).fetchall()
     else:
         rows = conn().execute(base + " ORDER BY r.created DESC LIMIT ?", (limit,)).fetchall()
     return [{**dict(r), "has_copy": bool(r["has_copy"])} for r in rows]

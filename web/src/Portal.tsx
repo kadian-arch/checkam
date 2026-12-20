@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, Fragment, type ReactNode } from "react";
-import { api, type LoginResult } from "./api";
+import { api, type LoginResult, type Me } from "./api";
 import { L, action, cap, day, deskLang, kindCount, num, opName, said, short, signal, tag, when, useDeskLang } from "./desk";
-import { Login, ROLE_LABEL, Shell, type Filter, type Go, type Session, type View } from "./DeskFrame";
+import { Can, Login, ROLE_LABEL, Shell, pageAllowed, useCan, type Filter, type Go, type Session, type View } from "./DeskFrame";
 import "./desk.css";
 import Logo from "./Logo";
 import TraceView from "./TraceView";
@@ -47,7 +47,6 @@ function Desk({ s, out }: { s: Session; out: () => void }) {
   const [toast, setToast] = useState("");
   const timer = useRef(0);
   const say = (m: string) => { setToast(L(m)); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setToast(""), 8000); };
-  const desk = s.role === "admin" || s.role === "analyst";
   const leave = () => { history.replaceState(null, "", "/analyst"); out(); };
   // a page that could not be loaded says so and can be loaded again, instead of waiting for ever
   const [stuck, setStuck] = useState<{ why: string; go: number }>({ why: "", go: 0 });
@@ -67,30 +66,42 @@ function Desk({ s, out }: { s: Session; out: () => void }) {
   useEffect(() => { if (view.name === "notifications" && notes.unread) api.notificationsRead(s.token).then(() => setNotes((n) => ({ ...n, unread: 0 }))).catch(() => {}); }, [view.name, notes.unread]);
   const deep = view.name in PARENT || (view.name === "checks" && !!view.filter);
   const ctx = { token: s.token, guard, go };
+  // what this account may do comes from the server, so the menu and every button match what the server allows
+  const [me, setMe] = useState<Me | null>(null);
+  useEffect(() => { guard(api.me(s.token)).then(setMe).catch(() => {}); }, [s.token]);
+  if (!me) return <p className="muted">{L("Loading the desk…")}</p>;
+  const can = (p: string) => me.permissions.includes(p);
+  const own = !!me.operator; // an account limited to one operator's network
+  const shown = pageAllowed(can, view.name);
   return (
+    <Can.Provider value={can}>
     <Shell s={s} here={PARENT[view.name] ?? view.name} unread={notes.unread} top={top} go={go} out={leave} say={say}>
       {stuck.why && <div className="stuck" role="alert"><p><b>{L("This page did not load in full.")}</b> {L(stuck.why)}</p><button type="button" className="ghost" onClick={() => setStuck((x) => ({ why: "", go: x.go + 1 }))}>{L("Load it again")}</button></div>}
       <div className="page" key={view.name + ("id" in view ? view.id : "code" in view ? view.code : "") + stuck.go}>
         {deep && <button type="button" className="link back" onClick={back}>← {L("Back")}</button>}
-        {view.name === "overview" && <Overview {...ctx} role={s.role} />}
+        {!shown && <p className="muted">{L("This page is not part of your account.")}</p>}
+        {shown && <>
+        {view.name === "overview" && <Overview {...ctx} own={own} />}
         {view.name === "campaigns" && <Campaigns {...ctx} open={(id) => go({ name: "dossier", id })} />}
         {view.name === "dossier" && <Dossier {...ctx} id={view.id} />}
-        {view.name === "checks" && <Checks {...ctx} filter={view.filter} clear={() => top({ name: "checks" })} admin={s.role === "admin"} say={say} />}
-        {view.name === "check" && <CheckDetail {...ctx} id={view.id} say={say} decides={desk} />}
+        {view.name === "checks" && <Checks {...ctx} filter={view.filter} clear={() => top({ name: "checks" })} admin={can("admin")} say={say} />}
+        {view.name === "check" && <CheckDetail {...ctx} id={view.id} say={say} decides={can("review")} />}
         {view.name === "number" && <NumberDetail {...ctx} code={view.code} />}
         {view.name === "oversight" && <Oversight {...ctx} />}
         {view.name === "notifications" && <Notifications {...ctx} role={s.role} say={say} items={notes.items} />}
-        {view.name === "feedback" && s.role === "admin" && <FeedbackDesk token={s.token} guard={guard} say={say} focus={view.id} />}
+        {view.name === "feedback" && <FeedbackDesk token={s.token} guard={guard} say={say} focus={view.id} />}
         {view.name === "reports" && <ReportsView token={s.token} guard={guard} say={say} />}
-        {view.name === "contributions" && desk && <Contributions token={s.token} guard={guard} say={say} />}
+        {view.name === "contributions" && <Contributions token={s.token} guard={guard} say={say} />}
         {view.name === "watchlist" && <Watchlist {...ctx} say={say} />}
         {view.name === "memory" && <Memory token={s.token} guard={guard} say={say} open={(id) => go({ name: "check", id })} />}
-        {view.name === "alerts" && <PublishedAlerts go={go} token={s.token} role={s.role} />}
+        {view.name === "alerts" && <PublishedAlerts go={go} token={s.token} own={own} />}
         {view.name === "alert" && <AlertDetail id={view.id} go={go} />}
-        {view.name === "admin" && s.role === "admin" && <AdminView token={s.token} guard={guard} notify={say} go={go} />}
+        {view.name === "admin" && <AdminView token={s.token} guard={guard} notify={say} go={go} />}
+        </>}
       </div>
       {toast && <div className="toast" role="status" aria-live="polite"><span>{toast}</span><button type="button" className="link" onClick={() => setToast("")} aria-label={L("Dismiss")}>×</button></div>}
     </Shell>
+    </Can.Provider>
   );
 }
 
@@ -112,8 +123,8 @@ type G = (p: Promise<any>) => Promise<any>;
 const VERDICTS = ["scam", "suspicious", "cant_tell", "looks_genuine"] as const;
 const VLABEL: Record<string, string> = { scam: "Scam", suspicious: "Be careful", cant_tell: "Can't tell", looks_genuine: "Genuine" };
 
-function Overview({ token, guard, go, role }: { token: string; guard: G; go: Go; role: string }) {
-  const own = role === "operator"; // an operator account sees its own network only: no operator tabs, no cross-operator figures
+function Overview({ token, guard, go, own }: { token: string; guard: G; go: Go; own: boolean }) {
+  // an account limited to one operator sees its own network only: no operator tabs, no cross-operator figures
   const open = (id: string) => go({ name: "dossier", id });
   const [st, setSt] = useState<any>(null);
   const [camps, setCamps] = useState<any[]>([]);
@@ -135,7 +146,10 @@ function Overview({ token, guard, go, role }: { token: string; guard: G; go: Go;
   return (
     <>
       <header className="pane-head"><h1>{L("Overview")}</h1><p className="muted">{own ? L("Messages that name your network or carry numbers from its number ranges.") : L("Live from the case store and the campaign graph.")}</p></header>
-      {(st.models_missing ?? []).length > 0 && <p className="error small" role="alert">{L("The AI service no longer offers {list}. CheckAm answers without it until the setting names a model it offers.", { list: st.models_missing.join(", ") })}</p>}
+      {(st.models_missing ?? []).length > 0 && <div className="error small" role="alert">
+        <p>{L("The AI service is refusing these models. CheckAm answers without them, and uses each again as soon as it answers.")}</p>
+        <ul>{st.models_missing.map((m: any) => <li key={m.model}><span className="mono">{m.model}</span>: {m.why}</li>)}</ul>
+      </div>}
       {!own && <div className="ops" role="group" aria-label={L("Operator")}>
         {OPS.map(([k, label]) => (
           <button key={k} className={`op ${k || "all"} ${op === k ? "on" : ""}`} onClick={() => setOp(k)} aria-pressed={op === k}>
@@ -463,6 +477,7 @@ function AdminLog({ audit }: { audit: any[] }) {
 }
 
 function Dossier({ token, guard, id, go }: { token: string; guard: G; id: string; go: Go }) {
+  const can = useCan();
   const [openMember, setOpenMember] = useState<string | null>(null);
   const [d, setD] = useState<any>(null);
   const [alert, setAlert] = useState<any>(null);
@@ -524,7 +539,7 @@ function Dossier({ token, guard, id, go }: { token: string; guard: G; id: string
           <ul className="actions-list">{d.recommended_actions.map((a: string) => <li key={a}>{a}</li>)}</ul>
           <p className="muted small">{L("Limitation: {text}", { text: d.limitations })}</p>
         </section>
-        <section className="card wide publish">
+        {can("publish") && <section className="card wide publish">
           <h3>{L("Public alert")} <small>{L("signed and published to every CheckAm user")}</small></h3>
           {done ? (
             <div className="published">
@@ -551,7 +566,7 @@ function Dossier({ token, guard, id, go }: { token: string; guard: G; id: string
               {err && <p className="error">{err}</p>}
             </div>
           )}
-        </section>
+        </section>}
         <details className="card wide"><summary>{L("How the agents built this dossier")}</summary><TraceView lines={d.trace} /></details>
       </div>
     </>
@@ -1118,7 +1133,8 @@ function CheckDetail({ token, guard, id, say, go, decides }: { token: string; gu
   );
 }
 
-function PublishedAlerts({ go, token, role }: { go: Go; token: string; role: string }) {
+function PublishedAlerts({ go, token, own }: { go: Go; token: string; own: boolean }) {
+  const can = useCan();
   const [rows, setRows] = useState<any[] | null>(null);
   const load = () => api.analystAlerts(token).then((r) => setRows(r.alerts)).catch(() => setRows([]));
   useEffect(() => { load(); }, [token]);
@@ -1132,8 +1148,8 @@ function PublishedAlerts({ go, token, role }: { go: Go; token: string; role: str
   };
   return (
     <>
-      <header className="pane-head"><h1>{L("Published alerts")}</h1><p className="muted">{role === "operator" ? L("The public alerts that concern your network.") : L("Every alert shows who it concerns.")} {L("Each carries a signature and a link to the alert before it. Click one to see all of it.")}</p></header>
-      {role === "operator" && <div className="cards"><section className="card wide"><h3>{L("Publish an alert about your network")}</h3>
+      <header className="pane-head"><h1>{L("Published alerts")}</h1><p className="muted">{own ? L("The public alerts that concern your network.") : L("Every alert shows who it concerns.")} {L("Each carries a signature and a link to the alert before it. Click one to see all of it.")}</p></header>
+      {own && can("publish_own") && <div className="cards"><section className="card wide"><h3>{L("Publish an alert about your network")}</h3>
         <p className="muted small">{L("Use this when your fraud team has confirmed a scam that abuses your name or uses your numbers. The alert is signed, shown to every CheckAm user, tied to your network and marked as issued by you. Do not write phone numbers or personal details in it.")}</p>
         <label className="field"><span>{L("Title")}</span><input value={f.title} maxLength={160} onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
         <label className="field"><span>{L("What people should know and do (English)")}</span><textarea rows={3} maxLength={1500} value={f.body_en} onChange={(e) => setF({ ...f, body_en: e.target.value })} /></label>
@@ -1147,7 +1163,7 @@ function PublishedAlerts({ go, token, role }: { go: Go; token: string; role: str
           <p className="mono small">{a.id} · {when(a.created)}{a.source ? ` · ${L("issued by {who}", { who: a.source })}` : ""} · {(a.operators || []).length ? a.operators.map((o: string) => o.toUpperCase()).join(", ") : L("National")}</p>
           {a.signature && <p className="mono small sig">✓ {L("signed")} {a.signature.slice(0, 24)}…</p>}
         </section>
-      ))}{rows && !rows.length && <p className="muted">{role === "operator" ? L("No public alert concerns your network at the moment.") : L("No alerts are published.")}</p>}</div>
+      ))}{rows && !rows.length && <p className="muted">{own ? L("No public alert concerns your network at the moment.") : L("No alerts are published.")}</p>}</div>
     </>
   );
 }
@@ -1191,6 +1207,9 @@ const SETTING_LABELS: [string, string, string][] = [
   ["alert_show_days", "Show an alert on the public page (days)", "Older alerts leave the page but stay in the signed log, so their proof still verifies."],
 ];
 
+// the new-account form starts, and starts again after each account, from this
+const EMPTY_PERSON = { email: "", name: "", org: "", password: "", role: "operator" };
+
 function AdminView({ token, guard, notify, go }: { token: string; guard: G; notify: (m: string) => void; go: Go }) {
   const [ov, setOv] = useState<any>(null);
   const [alerts, setAlerts] = useState<any[]>([]);
@@ -1199,7 +1218,7 @@ function AdminView({ token, guard, notify, go }: { token: string; guard: G; noti
   const [preview, setPreview] = useState<any>(null);
   const [delId, setDelId] = useState("");
   const [people, setPeople] = useState<any[]>([]);
-  const [np, setNp] = useState({ email: "", name: "", org: "", password: "", role: "operator" });
+  const [np, setNp] = useState(EMPTY_PERSON);
   const [orgs, setOrgs] = useState<{ operator: { key: string; name: string }[]; regulator: string[]; analyst: string[] } | null>(null);
   const [orgPick, setOrgPick] = useState("");
   const [orgOther, setOrgOther] = useState("");
@@ -1230,7 +1249,7 @@ function AdminView({ token, guard, notify, go }: { token: string; guard: G; noti
     if (!window.confirm(L("Delete check {id} everywhere (database, signed answer, review flags, campaign graph)?", { id: delId }))) return;
     guard(api.adminDeleteCheck(token, delId.trim())).then((r) => { say(L("Deleted: {a:check|checks}, {b:signed answer|signed answers}, {c:flag|flags}.", { a: r.checks, b: r.receipts, c: r.flags })); setDelId(""); load(); }).catch((e) => say(e.message || L("Could not delete")));
   };
-  const addPerson = () => guard(api.adminAddAnalyst(token, { ...np, org: orgValue })).then((r: any) => { setShown({ email: np.email, code: r.setup_code }); say(L("Account created for {email}. Hand over the set-up code shown below: it appears only once.", { email: np.email })); setNp({ email: "", name: "", org: "", password: "", role: "analyst" }); load(); }).catch((e) => say(e.message || L("Could not create the account (password needs 12 characters or more)")));
+  const addPerson = () => guard(api.adminAddAnalyst(token, { ...np, org: orgValue })).then((r: any) => { setShown({ email: np.email, code: r.setup_code }); say(L("Account created for {email}. Hand over the set-up code shown below: it appears only once.", { email: np.email })); setNp(EMPTY_PERSON); setOrgPick(""); setOrgOther(""); load(); }).catch((e) => say(e.message || L("Could not create the account (password needs 12 characters or more)")));
   const saveEdit = (email: string) => {
     const body: Record<string, string> = { email, name: ed.name, org: ed.org };
     if (ed.password) body.password = ed.password;

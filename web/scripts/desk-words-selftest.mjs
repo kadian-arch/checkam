@@ -34,6 +34,8 @@ for (const f of FILES) {
         ts.forEachChild(m, deep);
       })(n.initializer);
     }
+    // the menu's pages: group names and labels start with a capital; page and permission keys do not
+    if (ts.isVariableDeclaration(n) && n.name.getText() === "PAGES" && n.initializer) (function deep(m) { if (ts.isStringLiteral(m) && /^[A-Z]/.test(m.text)) add(m.text, m); ts.forEachChild(m, deep); })(n.initializer);
     if (ts.isFunctionDeclaration(n) && n.name?.text === "menu") (function deep(m) { if (ts.isStringLiteral(m) && /^[A-Z]/.test(m.text)) add(m.text, m); ts.forEachChild(m, deep); })(n.body);
     ts.forEachChild(n, walk);
   })(sf);
