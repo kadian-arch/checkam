@@ -13,6 +13,9 @@
   try {
     var l = localStorage.getItem("checkam.lang") || (navigator.language || "en").slice(0, 2);
     if (l === "fr" || l === "en") document.documentElement.setAttribute("lang", l);
+    // the tab shows the reader's language from the first instant; the page then sets its own title
+    if (l === "fr" && location.pathname.indexOf("/analyst") !== 0) document.title = "CheckAm : l'intelligence antifraude du Cameroun";
+    if (l === "fr" && location.pathname.indexOf("/analyst") === 0) document.title = "CheckAm Intel : espace de travail";
   } catch (e) {}
   // Lite (low-data) mode, same rule as src/lite.ts: the person's choice, else Data Saver or a 2G link.
   // In Lite the web fonts are never requested and the page uses the phone's own fonts.

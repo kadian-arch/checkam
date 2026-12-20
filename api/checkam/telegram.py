@@ -66,23 +66,27 @@ COMMANDS = [
 # What Telegram shows before /start (long) and on the bot's profile (short). Set with api/scripts/telegram_profile.py.
 PROFILE = {
     "en": {"name": "CheckAm",
-           "short": "Free fraud checker for Cameroon. Send a message, link, number or screenshot. I tell you what to do.",
-           "long": "CheckAm is a free fraud checker for Cameroon. Forward a message, a link or a phone number, send a screenshot, or write what happened on a call. "
+           "short": "Fraud intelligence for Cameroon. Send a message, link, number or screenshot. I tell you what to do.",
+           "long": "CheckAm checks fraud for everyone in Cameroon. Forward a message, a link or a phone number, send a screenshot, or write what happened on a call. "
                    "I compare it with real scam reports, public alerts and genuine MTN and Orange messages. Then I tell you what it is, why and what to do.\n\n"
                    "About to pay? /pay. On a call? /call. Already paid? /paid.\n"
                    "No sign-up. English and French. Your number is never kept.\n\nVersion {version}"},
     "fr": {"name": "CheckAm",
-           "short": "Vérificateur de fraude gratuit pour le Cameroun. Envoyez un message, un lien, un numéro ou une capture.",
-           "long": "CheckAm vérifie gratuitement les fraudes au Cameroun. Transférez un message, un lien ou un numéro, envoyez une capture, ou écrivez ce qui s'est passé lors d'un appel. "
+           "short": "L'intelligence antifraude du Cameroun. Envoyez un message, un lien, un numéro ou une capture.",
+           "long": "CheckAm vérifie les fraudes pour tout le Cameroun. Transférez un message, un lien ou un numéro, envoyez une capture, ou écrivez ce qui s'est passé lors d'un appel. "
                    "Je le compare à de vrais signalements, aux alertes publiques et à de vrais messages de MTN et d'Orange. Puis je vous dis ce que c'est, pourquoi et quoi faire.\n\n"
                    "Vous allez payer ? /pay. Au téléphone ? /call. Déjà payé ? /paid.\n"
                    "Sans inscription. Français et anglais. Votre numéro n'est jamais conservé.\n\nVersion {version}"},
 }
 
 TEXT = {
-    "en": {"start": "Hi, I'm CheckAm 🛡️\n\nForward me anything that feels like fraud (a message, a link, a phone number, a job or scholarship offer, a prize, a seller, a romance, a threat), send screenshots or voice notes, or write what happened on a call or in person. "
-                    "I compare it with real scam reports and official messages, then tell you what it is, why and what to do. There is no sign-up and I do not keep your number.\n\n"
-                    "About to pay someone? /pay\nOn a suspicious call? /call\nAlready paid or gave a code? /paid\n\nTry it: forward the last suspicious message you got.",
+    "en": {"start": "<b>CheckAm</b> 🛡️ Before you send, CheckAm.\n\n"
+                    "Got a message you are not sure about? I check it and tell you if it is real or a scam, before you pay.\n\n"
+                    "<b>Send me any of these</b>\n💬 the message, a link or a phone number\n📷 a screenshot or a photo\n🎙️ a voice note\n"
+                    "📝 or write what happened on a call or in person\n\n"
+                    "<b>You get back</b>\n✅ a clear answer\n✅ the reasons\n✅ what to do now\n\n"
+                    "About to pay someone? /pay\nOn a suspicious call? /call\nAlready paid or gave a code? /paid\n\n"
+                    "<i>No sign-up. Your number is never kept.</i>",
            "wait": "🔎 Checking…", "busy": "Too many checks from this chat. Try again in {s} s.",
            "why": "Why", "do": "What to do", "dont": "Don't", "error": "The check failed. Please try again in a minute.",
            "web": "🔏 Signed answer", "warn": "📣 Warn a friend",
@@ -96,7 +100,7 @@ TEXT = {
            "paid": "💸 I paid", "gavecode": "🔑 I gave a code", "sentid": "🪪 I sent my ID", "right": "👍 Right answer", "wrong": "👎 Wrong answer",
            "help_intro": "<b>What I can do</b>\n• Forward me any message that feels off, send a link, a number, screenshots or a voice note, or write what happened. I tell you what it is, why and what to do.\n"
                          "• Under an answer, tell me what you already did (paid, gave a code) and I give you the steps for that.",
-           "about": "<b>CheckAm</b>\nA free fraud checker for Cameroon. Send me a message, a link, a phone number or a screenshot, or tell me what happened on a call or in person. "
+           "about": "<b>CheckAm</b>\nFraud intelligence for Cameroon. Send me a message, a link, a phone number or a screenshot, or tell me what happened on a call or in person. "
                     "I compare it with real scam reports, public alerts and genuine MTN and Orange messages. Then I tell you what it is, why and what to do.\n"
                     "No sign-up. English and French, and I understand Pidgin.\n\n"
                     "/pay before you pay someone\n/call during a suspicious call\n/paid if you already paid or gave a code\n/library the scams seen in Cameroon\n\n"
@@ -127,9 +131,13 @@ TEXT = {
            "nav_pay": "Before you pay", "nav_call": "I am on a call", "nav_paid": "I already paid", "nav_library": "Scam library", "privacy_title": "Privacy",
            "share_text": "I checked this message on CheckAm: {verdict}. Before you send, check it:", "share_receipt": "CheckAm checked this message: {verdict}. See the signed answer:",
            "paid_from_verdict": "All the steps: save the proof, report it, warn your family"},
-    "fr": {"start": "Bonjour, je suis CheckAm 🛡️\n\nTransférez-moi tout ce qui ressemble à une fraude (message, lien, numéro de téléphone, offre d'emploi ou de bourse, gain, vendeur, relation, menace), envoyez des captures d'écran ou des messages vocaux, ou écrivez ce qui s'est passé lors d'un appel ou en personne. "
-                    "Je le compare à de vrais signalements et de vrais messages officiels, puis je vous dis ce que c'est, pourquoi et quoi faire. Aucune inscription, et je ne garde pas votre numéro.\n\n"
-                    "Vous allez payer quelqu'un ? /pay\nUn appel suspect ? /call\nDéjà payé ou donné un code ? /paid\n\nEssayez : transférez le dernier message suspect que vous avez reçu.",
+    "fr": {"start": "<b>CheckAm</b> 🛡️ Avant d'envoyer de l'argent, CheckAm.\n\n"
+                    "Vous avez reçu un message et vous avez un doute ? Je le vérifie et je vous dis s'il est vrai ou si c'est une arnaque, avant que vous ne payiez.\n\n"
+                    "<b>Envoyez-moi</b>\n💬 le message, un lien ou un numéro\n📷 une capture d'écran ou une photo\n🎙️ un message vocal\n"
+                    "📝 ou écrivez ce qui s'est passé lors d'un appel ou en personne\n\n"
+                    "<b>Vous recevez</b>\n✅ une réponse claire\n✅ les raisons\n✅ quoi faire maintenant\n\n"
+                    "Vous allez payer quelqu'un ? /pay\nUn appel suspect ? /call\nDéjà payé ou donné un code ? /paid\n\n"
+                    "<i>Sans inscription. Votre numéro n'est jamais conservé.</i>",
            "wait": "🔎 Vérification…", "busy": "Trop de vérifications depuis ce chat. Réessayez dans {s} s.",
            "why": "Pourquoi", "do": "Que faire", "dont": "À ne pas faire", "error": "La vérification a échoué. Réessayez dans une minute.",
            "web": "🔏 Réponse signée", "warn": "📣 Prévenir un proche",
@@ -144,7 +152,7 @@ TEXT = {
            "paid": "💸 J'ai envoyé de l'argent", "gavecode": "🔑 J'ai donné un code", "sentid": "🪪 J'ai envoyé ma CNI", "right": "👍 Bonne réponse", "wrong": "👎 Mauvaise réponse",
            "help_intro": "<b>Ce que je sais faire</b>\n• Transférez-moi tout message qui vous paraît louche, envoyez un lien, un numéro, des captures d'écran ou un message vocal, ou écrivez ce qui s'est passé. Je vous dis ce que c'est, pourquoi et quoi faire.\n"
                          "• Sous une réponse, dites-moi ce que vous avez déjà fait (payé, donné un code) et je vous donne les étapes pour ce cas.",
-           "about": "<b>CheckAm</b>\nUn vérificateur de fraude gratuit pour le Cameroun. Envoyez-moi un message, un lien, un numéro de téléphone ou une capture d'écran, ou racontez ce qui s'est passé lors d'un appel ou en personne. "
+           "about": "<b>CheckAm</b>\nL'intelligence antifraude du Cameroun. Envoyez-moi un message, un lien, un numéro de téléphone ou une capture d'écran, ou racontez ce qui s'est passé lors d'un appel ou en personne. "
                     "Je le compare à de vrais signalements, aux alertes publiques et à de vrais messages de MTN et d'Orange. Puis je vous dis ce que c'est, pourquoi et quoi faire.\n"
                     "Sans inscription. Français et anglais, et je comprends le pidgin.\n\n"
                     "/pay avant de payer quelqu'un\n/call pendant un appel suspect\n/paid si vous avez déjà payé ou donné un code\n/library les arnaques vues au Cameroun\n\n"
@@ -551,6 +559,20 @@ def _hear(chat_id: int, ui: str, msg: dict, sound: dict, caption: str) -> None:
         _route(chat_id, ui, {**{k: v for k, v in msg.items() if k not in ("voice", "audio", "video_note", "video", "document", "caption")}, "text": said, "spoken": True}, said)
 
 
+GREETINGS = {"en": r"hi|hello|hey|hiya|good (?:morning|afternoon|evening|day)|start|how does checkam work",
+             "fr": r"bonjour|bonsoir|salut|coucou|d[ée]marrer|comment (?:ça|ca) marche"}
+
+
+def greeting(text: str) -> str:
+    """"en" or "fr" when the whole message is a greeting in that language, "" otherwise."""
+    said = re.sub(r"^[\W_]+|[\W_]+$", "", text.lower())
+    said = re.sub(r"[\s,]+(?:checkam|bot|there)$", "", said)
+    for lang, rx in GREETINGS.items():
+        if re.fullmatch(rx, said):
+            return lang
+    return ""
+
+
 def is_sender(text: str) -> bool:
     """A phone number, or a short name like "MTN" or "Customer Care": what the top of a message shows."""
     s = text.strip()
@@ -875,6 +897,12 @@ def _route(chat_id: int, ui: str, msg: dict, text: str) -> None:
     photo_id = msg["photo"][-1]["file_id"] if msg.get("photo") else ""
     if not text and not photo_id:
         _send(chat_id, TEXT[ui]["start"], menu(ui))
+        return
+    hello = greeting(text)
+    if hello and not photo_id and "forward_origin" not in msg:
+        # a greeting gets the same welcome as /start (and as WhatsApp), never a model's improvised small talk
+        lang = hello if hello != "any" else ui
+        _send(chat_id, TEXT[lang]["start"], menu(lang))
         return
     # A reply to one of our answers continues that very case. It is judged by what it says: the sender we asked for, an answer, a new
     # message, or conversation, which is answered as conversation and never checked as if it were the message. A message sent on its

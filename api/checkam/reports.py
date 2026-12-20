@@ -33,7 +33,7 @@ from reportlab.pdfgen import canvas as pdfcanvas
 from reportlab.platypus import BaseDocTemplate, Flowable, Frame, KeepTogether, PageBreak, PageTemplate, Paragraph, Spacer, Table, TableStyle
 from reportlab.platypus.doctemplate import NextPageTemplate
 
-from . import access, advice, config, store
+from . import access, accuracy, advice, config, store
 
 INK = colors.HexColor("#0f1620")
 AMBER = colors.HexColor("#c77d00")
@@ -421,19 +421,26 @@ def case_file(code: str, kind: str, operator: str = "", lang: str = "en") -> Rep
     return rep
 
 
+def _measured_line(verdict: str, L) -> str:
+    m = accuracy.measured(verdict)
+    if not m:
+        return L("Not measured: this answer claims nothing either way", "Non mesuré : cette réponse n'affirme rien")
+    pct = round(m["at_least"] * 100)
+    return L(f"right at least {pct}% of the time ({m['right']} of {m['n']} in our tests)", f"justes au moins {pct} % du temps ({m['right']} sur {m['n']} dans nos tests)")
+
+
 def check_report(check_id: str, lang: str = "en") -> ReportBuilder | None:
     c = store.check_detail(check_id)
     if not c:
         return None
     L = Words(lang)
-    conf = round((c["confidence"] or 0) * 100)
     answer = L.answer(c["verdict"])
     rep = ReportBuilder("check", L("Record of one check", "Relevé d'une vérification"), L(f"Check {check_id}", f"Vérification {check_id}"), L("Evidence file", "Pièce de preuve"), lang)
     rep.heading(L("What happened", "Ce qui s'est passé"))
     rep.lead(L(f"On {L.day(c['created'])} a person asked CheckAm about a message. CheckAm answered: {answer}.",
                f"Le {L.day(c['created'])}, une personne a interrogé CheckAm sur un message. Réponse de CheckAm : {answer}."))
     rep.facts([(L("Check number", "Numéro de vérification"), c["id"]), (L("Date and time", "Date et heure"), c["created"].replace("T", " ")[:16]), (L("Answer given", "Réponse donnée"), answer),
-               (L("How sure CheckAm was", "Degré de certitude"), L(f"{conf}%", f"{conf} %")),
+               (L("Answers like this, when measured", "Réponses de ce type, mesurées"), _measured_line(c["verdict"], L)),
                (L("Language of the message", "Langue du message"), {"en": L("English", "Anglais"), "fr": L("French", "Français"), "pcm": "Pidgin"}.get(c["language"], c["language"])),
                (L("How it arrived", "Forme reçue"), L("A photo or screenshot", "Photo ou capture d'écran") if (c.get("channel") or "text") == "image" else L("Pasted text", "Texte collé")),
                (L("Operator named in the message", "Opérateur cité dans le message"), _operator_name(c.get("operator") or "other", lang)),

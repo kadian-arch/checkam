@@ -73,7 +73,7 @@ function Desk({ s, out }: { s: Session; out: () => void }) {
         {view.name === "overview" && <Overview {...ctx} role={s.role} />}
         {view.name === "campaigns" && <Campaigns {...ctx} open={(id) => go({ name: "dossier", id })} />}
         {view.name === "dossier" && <Dossier {...ctx} id={view.id} />}
-        {view.name === "checks" && <Checks {...ctx} filter={view.filter} clear={() => top({ name: "checks" })} />}
+        {view.name === "checks" && <Checks {...ctx} filter={view.filter} clear={() => top({ name: "checks" })} admin={s.role === "admin"} say={say} />}
         {view.name === "check" && <CheckDetail {...ctx} id={view.id} say={say} decides={desk} />}
         {view.name === "number" && <NumberDetail {...ctx} code={view.code} />}
         {view.name === "oversight" && <Oversight {...ctx} />}
@@ -170,7 +170,7 @@ function Overview({ token, guard, go, role }: { token: string; guard: G; go: Go;
           {st.flagged?.length ? (
             <ul className="feed">{st.flagged.map((f: any) => (
               <li key={f.id} className={`${f.verdict} clickable`} title={L("Open this check")} {...hit(() => go({ name: "check", id: f.id }))}>
-                <span className={`chip v-${f.verdict}`}>{f.verdict === "scam" ? L("Scam") : L("Risky")}</span>
+                <span className={`chip v-${f.verdict}`}>{f.verdict === "scam" ? L("Scam") : L("Be careful")}</span>
                 <p><RowLink>{f.masked_text.slice(0, 110)}</RowLink></p>
                 <small>{opName(f.operator || "other")} · {when(f.created)}{f.amount_fcfa ? ` · ${num(f.amount_fcfa)} FCFA` : ""}</small>
               </li>
@@ -206,8 +206,21 @@ function Kpi({ label, value, sub, tone, money, onOpen }: { label: string; value:
   return onOpen ? <button type="button" className={`kpi clickable ${tone ?? ""}`} title={L("Open: {what}", { what: label })} onClick={onOpen}>{body}</button> : <div className={`kpi ${tone ?? ""}`}>{body}</div>;
 }
 
-function DayBars({ days }: { days: [string, Record<string, number>][] }) {
-  if (!days.length) return <p className="muted small">{L("No checks yet.")}</p>;
+/** Every calendar day from the first to the last, with the quiet days at zero, so the axis is time and not just the busy days. */
+export function everyDay(days: [string, Record<string, number>][]): [string, Record<string, number>][] {
+  if (days.length < 2) return days;
+  const have = new Map(days), sorted = [...have.keys()].sort(), out: [string, Record<string, number>][] = [];
+  for (let t = Date.parse(sorted[0] + "T00:00:00Z"), end = Date.parse(sorted[sorted.length - 1] + "T00:00:00Z"); t <= end && out.length < 400; t += 864e5) {
+    const k = new Date(t).toISOString().slice(0, 10);
+    out.push([k, have.get(k) ?? {}]);
+  }
+  return out;
+}
+
+function DayBars({ days: given }: { days: [string, Record<string, number>][] }) {
+  if (!given.length) return <p className="muted small">{L("No checks yet.")}</p>;
+  const days = everyDay(given);
+  const step = Math.ceil(days.length / 16);
   const max = Math.max(...days.map(([, v]) => Object.values(v).reduce((a, b) => a + b, 0)), 1);
   const W = 640, H = 150, bw = W / days.length;
   return (
@@ -221,8 +234,8 @@ function DayBars({ days }: { days: [string, Record<string, number>][] }) {
               y -= h;
               return h > 0 ? <rect key={k} x={i * bw + (bw - Math.min(bw * 0.64, 40)) / 2} y={y} width={Math.min(bw * 0.64, 40)} height={h} className={`v-${k}`} rx="2" /> : null;
             })}
-            <title>{when(day)}: {VERDICTS.filter((k) => v[k]).map((k) => `${L(VLABEL[k])} ${v[k]}`).join(", ")}</title>
-            <text x={i * bw + bw / 2} y={H + 14} textAnchor="middle">{day.slice(8)}/{day.slice(5, 7)}</text>
+            <title>{when(day)}: {VERDICTS.filter((k) => v[k]).map((k) => `${L(VLABEL[k])} ${v[k]}`).join(", ") || L("no checks")}</title>
+            {((i % step === 0 && days.length - 1 - i >= step / 2) || i === days.length - 1) && <text x={i * bw + bw / 2} y={H + 14} textAnchor="middle">{day.slice(8)}/{day.slice(5, 7)}</text>}
           </g>
         );
       })}
@@ -408,9 +421,25 @@ const filterName = (f?: Filter) => (!f ? L("Citizen checks")
   : f.flagged ? (f.operator ? L("Flagged checks: {kind}", { kind: opName(f.operator) }) : L("Flagged checks"))
   : f.operator ? L("Checks from {op}", { op: opName(f.operator) }) : L("Citizen checks"));
 
-function Checks({ token, guard, go, filter, clear }: { token: string; guard: G; go: Go; filter?: Filter; clear: () => void }) {
+function Checks({ token, guard, go, filter, clear, admin, say }: { token: string; guard: G; go: Go; filter?: Filter; clear: () => void; admin?: boolean; say?: (m: string) => void }) {
   const [rows, setRows] = useState<any[] | null>(null);
-  useEffect(() => { guard(api.checks(token)).then((r) => setRows(r.checks)).catch(() => {}); }, [token]);
+  const [more, setMore] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { guard(api.checks(token)).then((r) => { setRows(r.checks); setMore(!!r.more); }).catch(() => {}); }, [token]);
+  const older = () => {
+    const last = rows?.[rows.length - 1]?.created;
+    if (!last || busy) return;
+    setBusy(true);
+    guard(api.checks(token, last)).then((r) => { setRows((now) => [...(now ?? []), ...r.checks]); setMore(!!r.more); }).catch(() => {}).finally(() => setBusy(false));
+  };
+  // a team trial is kept but counted nowhere; the administrator can count it again
+  const trial = (c: any) => {
+    const test = !c.test;
+    guard(api.adminTestCheck(token, c.id, test)).then((r) => {
+      setRows((now) => (now ?? []).map((x) => (x.id === c.id || (c.case_id && x.case_id === c.case_id) ? { ...x, test: test ? "1" : null } : x)));
+      say?.(L(test ? "Left out of the figures. Checks counted: {a} (was {b})." : "Counted again. Checks counted: {a} (was {b}).", { a: num(r.checks_after), b: num(r.checks_before) }));
+    }).catch(() => {});
+  };
   const shown = useMemo(() => (rows ?? []).filter((c) =>
     (!filter?.flagged || c.verdict === "scam" || c.verdict === "suspicious")
     && (!filter?.scamType || (c.scam_types ?? []).includes(filter.scamType) || c.scheme === filter.scamType)
@@ -427,15 +456,18 @@ function Checks({ token, guard, go, filter, clear }: { token: string; guard: G; 
               <thead><tr><th>{L("When")}</th><th>{L("Verdict")}</th><th>{L("Message (masked)")}</th><th>{L("Numbers")}</th><th>{L("Campaign")}</th><th /></tr></thead>
               <tbody>{shown.map((c) => (
                 <tr key={c.id} className="clickable" {...hit(() => go({ name: "check", id: c.id }))} title={L("Open this check")}>
-                  <td className="mono"><RowLink>{when(c.created)}</RowLink></td><td><span className={`chip v-${c.verdict}`}>{L(VLABEL[c.verdict])}</span></td>
+                  <td className="mono"><RowLink>{when(c.created)}</RowLink></td><td><span className={`chip v-${c.verdict}`}>{L(VLABEL[c.verdict])}</span>{c.test && <span className="chip muted" title={L("Not counted in any figure")}>{L("trial")}</span>}</td>
                   <td className="clip">{c.masked_text}</td>
                   <td className="mono">{c.numbers.length ? c.numbers.map((n: string) => <button key={n} className="link mono" title={L("Open this number")} onClick={(e) => { e.stopPropagation(); go({ name: "number", code: n }); }}>{n}</button>) : "–"}</td>
                   <td className="mono">{c.campaign_id ? <button className="link mono" title={L("Open this campaign")} onClick={(e) => { e.stopPropagation(); go({ name: "dossier", id: c.campaign_id }); }}>{c.campaign_id.slice(-6)}</button> : "–"}</td>
-                  <td className="go">{L("Open ›")}</td></tr>
+                  <td className="go">{admin
+                    ? <button className={`link small${c.test ? " on" : ""}`} title={L(c.test ? "Count this check in the figures again" : "A trial by the team: keep it, but leave it out of every figure")} onClick={(e) => { e.stopPropagation(); trial(c); }}>{c.test ? L("Count again") : L("Team trial")}</button>
+                    : L("Open ›")}</td></tr>
               ))}</tbody>
             </table>
           </div>
         )}
+        {rows && more && <p className="small"><button className="link" disabled={busy} onClick={older}>{busy ? L("Loading…") : L("Show older checks")}</button></p>}
       </section>
     </>
   );
