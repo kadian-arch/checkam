@@ -74,11 +74,13 @@ CREATE TABLE IF NOT EXISTS watch_history (id BIGSERIAL PRIMARY KEY, kind TEXT, c
 CREATE TABLE IF NOT EXISTS reports_issued (id TEXT PRIMARY KEY, created TEXT, kind TEXT, subject TEXT, issued_to TEXT, sha256 TEXT, signature TEXT, issued_name TEXT, issued_org TEXT, scope TEXT, lang TEXT);
 CREATE TABLE IF NOT EXISTS enrol_codes (email TEXT PRIMARY KEY, code_hash TEXT, expires TEXT);
 CREATE TABLE IF NOT EXISTS vault (token TEXT PRIMARY KEY, kind TEXT, sealed TEXT, created TEXT);
+CREATE TABLE IF NOT EXISTS vault_refs (token TEXT, check_id TEXT, at TEXT, PRIMARY KEY (token, check_id));
 CREATE TABLE IF NOT EXISTS contributions (check_id TEXT PRIMARY KEY, created TEXT, label TEXT, language TEXT);
 CREATE TABLE IF NOT EXISTS contribution_texts (check_id TEXT PRIMARY KEY, masked_text TEXT, checkam_said TEXT, scheme TEXT, channel TEXT);
 CREATE TABLE IF NOT EXISTS report_files (id TEXT PRIMARY KEY, created TEXT, pdf TEXT);
 CREATE TABLE IF NOT EXISTS decisions (check_id TEXT PRIMARY KEY, at TEXT, verdict TEXT, masked_text TEXT, language TEXT, checkam_said TEXT, scheme TEXT, analyst TEXT);
-CREATE TABLE IF NOT EXISTS report_events (id BIGSERIAL PRIMARY KEY, kind TEXT, subject TEXT, fp TEXT, at DOUBLE PRECISION, analyst TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS report_events (id BIGSERIAL PRIMARY KEY, kind TEXT, subject TEXT, fp TEXT, at DOUBLE PRECISION, analyst TEXT DEFAULT '', check_id TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS trial_ids (check_id TEXT PRIMARY KEY, at TEXT);
 """
 
 _REPLACE = re.compile(r"^\s*INSERT\s+OR\s+REPLACE\s+INTO\s+(\w+)\s*(?:\(([^)]*)\))?\s*VALUES\s*(.*)$", re.I | re.S)
@@ -147,7 +149,7 @@ class Conn:
         for statement in [s.strip() for s in SCHEMA.split(";") if s.strip()]:
             self._c.execute(statement)
         # a database made before these columns existed gains them; asked first, since not every dialect has ADD COLUMN IF NOT EXISTS
-        for table, cols in (("checks", ("case_id", "case_text", "superseded_by", "test")), ("reports_issued", ("lang",)), ("notifications", ("text_fr",))):
+        for table, cols in (("checks", ("case_id", "case_text", "superseded_by", "test")), ("reports_issued", ("lang",)), ("notifications", ("text_fr",)), ("report_events", ("check_id",))):
             have = {r["column_name"] for r in self._c.execute(f"SELECT column_name FROM information_schema.columns WHERE table_name = '{table}' AND table_schema = current_schema()")}
             for col in cols:
                 if col not in have:
@@ -155,6 +157,7 @@ class Conn:
         from . import store
         self._c.execute("DROP VIEW IF EXISTS cases")
         self._c.execute(store.CASES)
+        self._c.execute(store.TRIALS_BACKFILL)
         # checks saved before the operator column existed: read it back from the stored (masked) text
         self._c.execute("""UPDATE checks SET operator = CASE
             WHEN lower(masked_text) LIKE '%orange%' THEN 'orange'

@@ -261,6 +261,12 @@ section > h2 { font: 500 clamp(32px, 4vw, 48px)/1.05 var(--display); letter-spac
 .chip.v-suspicious { background: rgba(245,197,66,.16); color: var(--caution); }
 .chip.v-cant_tell { background: var(--ink-3); color: var(--unsure); }
 .chip.v-looks_genuine { background: rgba(90,169,255,.16); color: var(--safe); }
+.chip.grade-confirmed { background: rgba(255,106,61,.16); color: var(--danger); font-weight: 600; }
+.chip.grade-likely { background: rgba(245,197,66,.16); color: var(--caution); font-weight: 600; }
+.chip.grade-watch { background: var(--ink-3); color: var(--unsure); }
+.grades p { margin: .35rem 0; line-height: 1.5; }
+.grades .chip { margin-right: .4rem; min-width: 5.5rem; text-align: center; display: inline-block; }
+.check.warn { display: flex; gap: .5rem; align-items: flex-start; color: var(--caution); margin: .6rem 0; }
 .links { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; font-size: 14px; }
 .links li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
 .links i { color: var(--signal); font-style: normal; }

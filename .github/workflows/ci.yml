@@ -40,7 +40,7 @@ jobs:
         with: { node-version: "24" }
       - name: World Model conformance
         working-directory: engines/world-model
-        run: npm ci && WORLD_MODEL_IMPL="$PWD/src/index.ts" npm run -s conformance
+        run: npm ci && npx tsc --noEmit -p . && npm test && WORLD_MODEL_IMPL="$PWD/src/index.ts" npm run -s conformance
       - name: Scout Intent evals
         working-directory: engines/scout-intent
         run: npm ci && SCOUT_IMPL="$PWD/src/index.ts" npm run -s evals

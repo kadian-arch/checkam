@@ -360,4 +360,4 @@ export class WorldModel {
   }
 }
 
-export { campaigns, contextFor } from "./campaigns.js";
+export { campaigns, contextFor, type Campaign } from "./campaigns.js";

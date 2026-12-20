@@ -58,6 +58,8 @@ def _startup():
     host_accounts()
     if config.env("CHECKAM_ADMIN_EMAIL") and config.flag("CHECKAM_ADMIN_RESET_2FA", False):
         store.twofa_clear(config.env("CHECKAM_ADMIN_EMAIL"))  # remove the variable again after signing in and setting up a new phone
+    store.vault_backfill()  # sealed details from before 20 Dec 2026 are tied to their checks once, so retention keeps them correctly
+
     def warm():
         from .trace import Trace, public_line
         agents._scam_messages(Trace(echo=False))  # data session open and the meaning vectors on their way first
@@ -445,6 +447,17 @@ def scope(email: str) -> str:
     return Account(email, row["role"], row["org"] or "").operator if row else ""
 
 
+def sees_trials(email: str) -> bool:
+    """Only the administrator sees the team's own trials; to everyone else they do not exist."""
+    row = store.analyst_public(email)
+    return bool(row) and Account(email, row["role"], row["org"] or "").can(Perm.ADMIN)
+
+
+def may_open(email: str, c: dict | None) -> bool:
+    """One rule for every place a single check is opened: inside the account's operator scope, and a trial only for the administrator."""
+    return bool(c) and store.in_scope(c, scope(email)) and (not c.get("test") or sees_trials(email))
+
+
 @app.get("/analyst/stats")
 def stats(operator: str = "", email: str = Depends(need(Perm.READ_CHECKS))):
     w = world.health() or {}
@@ -614,7 +627,7 @@ def analyst_report_pdf(report_id: str, acc: Account = Depends(account)):
 @app.get("/analyst/checks")
 def checks(before: str = Query("", max_length=40, pattern=r"^[0-9T:.+\-]*$"), email: str = Depends(need(Perm.READ_CHECKS))):
     page = 100
-    rows = store.checks_in_scope(scope(email), page + 1, before)
+    rows = store.checks_in_scope(scope(email), page + 1, before, trials=sees_trials(email))
     return {"checks": rows[:page], "more": len(rows) > page, "pilot": config.PILOT, "stats": store.check_stats(scope(email))}
 
 
@@ -648,7 +661,7 @@ def make_report(body: ReportIn, email: str = Depends(need(Perm.REPORTS))):
         rep = reports.case_file(body.code, body.subject, op, body.lang)
     elif body.kind == "check":
         c = store.check_detail(body.code)
-        if not c or not store.in_scope(c, op):
+        if not may_open(email, c):
             raise HTTPException(404, "No such check")
         rep = reports.check_report(body.code, body.lang)
     else:
@@ -761,7 +774,7 @@ def number_detail(code: str, email: str = Depends(need(Perm.READ_CHECKS))):
 def check_detail(check_id: str, email: str = Depends(need(Perm.READ_CHECKS))):
     """Everything held about one check: the saved record, the review flags on it, the signed answer and the agents' steps."""
     c = store.check_detail(check_id)
-    if not c or not store.in_scope(c, scope(email)):
+    if not may_open(email, c):
         raise HTTPException(404, "No such check")
     p = config.LOG_DIR / f"trace-{c['run_id']}.jsonl" if c.get("run_id") and str(c["run_id"]).isalnum() else None
     trace = [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines()] if p and p.exists() else []
@@ -780,6 +793,7 @@ class AlertIn(BaseModel):
     numbers: list[str] = Field([], max_length=20)
     run_id: str = ""
     operators: list[str] = []   # the operators this alert concerns; empty means it is national
+    reviewed: bool = False      # the analyst read every member of a campaign that is not yet confirmed
 
 
 @app.post("/analyst/alerts")
@@ -796,6 +810,14 @@ def publish(body: AlertIn, acc: Account = Depends(account)):
         if any(not re.fullmatch(r"\d{3}-[a-z]{6}", n) for n in body.numbers):
             raise HTTPException(400, "Numbers are given as CheckAm codes, for example 677-abcdef")
         body.operators, body.campaign_id = [acc.operator], ""
+    if body.campaign_id and not own_only:
+        # a public alert is a claim to everyone: from a campaign the graph has not confirmed, only on an analyst's own reading
+        camp = next((c for c in world.campaigns(None, agent="Planner") if c["id"] == body.campaign_id), None)
+        tier = (camp or {}).get("tier", "watch")
+        if tier != "confirmed" and not body.reviewed:
+            raise HTTPException(409, "This campaign is not confirmed yet. Read every member yourself and tick that you did, or wait for it to be confirmed.")
+        if tier != "confirmed":
+            store.admin_log(email, "publish_unconfirmed", f"{body.campaign_id} was {tier}; the analyst read every member")
     trace = Trace(body.run_id or None)
     d = scout.decide("publish the public alert for this campaign", surface="analyst", role="analyst", trace=trace, agent="Planner", user_id=email)
     contract = (d or {}).get("executionContract")
@@ -966,8 +988,11 @@ class ReviewIn(BaseModel):
 
 def _correct(check_id: str, verdict: str, note: str, email: str, refs: list[str]) -> dict:
     c = store.get_check(check_id)
-    if not c or verdict not in VERDICTS:
+    if not may_open(email, c) or verdict not in VERDICTS:
         raise HTTPException(400, "Unknown check or verdict")
+    if store.is_trial(check_id):
+        # a correction teaches the memory and reaches the dataset; a trial must do neither
+        raise HTTPException(409, "This check is a team trial. A trial teaches CheckAm nothing; count it again first if it was real.")
     content = f"{c['masked_text'][:600]}" + (f" | Analyst note: {privacy.mask(note)}" if note else "")
     m = memory.remember(content, "correction", verdict, f"analyst:{email}", refs, label=f"correction of {check_id}")
     if not m:
@@ -1012,7 +1037,7 @@ class DraftIn(BaseModel):
 def draft_note(check_id: str, body: DraftIn, email: str = Depends(need(Perm.REVIEW))):
     """A first draft of the analyst's note, from what the case holds. Nothing is saved and no answer changes."""
     c = store.check_detail(check_id)
-    if not c or not store.in_scope(c, scope(email)):
+    if not may_open(email, c):
         raise HTTPException(404, "No such check")
     if body.verdict not in notedraft.DECISION:
         raise HTTPException(400, "Unknown verdict")
@@ -1185,21 +1210,48 @@ def admin_setup_code(body: EnrolReset, who: str = Depends(admin)):
     return {"ok": True, "setup_code": store.enrol_issue(target)}
 
 
+TOKEN = r"^(\[(EMAIL|ACCOUNT|CARD|ID):[0-9a-f]{8}\]|\d{3}-[a-z]{6})$"
+# why an administrator may open a sealed detail; anything else is not a reason to open it
+PURPOSES = {"campaign": "Following an active scam campaign", "operator": "A written request from an operator's fraud team",
+            "authority": "A written request from an authority or a court", "victim": "Helping a person who lost money to this scam"}
+REVEALS_PER_DAY = 10
+SHOW_SECONDS = 60
+
+
+class VaultLookIn(BaseModel):
+    token: str = Field(pattern=TOKEN)
+
+
 class VaultIn(BaseModel):
-    token: str = Field(pattern=r"^(\[(EMAIL|ACCOUNT|CARD|ID):[0-9a-f]{8}\]|\d{3}-[a-z]{6})$")
+    token: str = Field(pattern=TOKEN)
+    purpose: str = Field(pattern=r"^(campaign|operator|authority|victim)$")
+    reference: str = Field("", max_length=80, pattern=r"^[A-Za-z0-9 _./:#-]*$")
     reason: str = Field(min_length=15, max_length=300)
+
+
+@app.post("/admin/vault/lookup")
+def admin_vault_lookup(body: VaultLookIn, who: str = Depends(admin)):
+    """Before anything is opened: is a value held under this token, which checks hold it and until when. Nothing secret is returned."""
+    st = store.vault_status(body.token)
+    store.admin_log(who, "vault_lookup", body.token + ("" if st["held"] else f" | {st['why']}"))
+    return {**st, "opened_today": store.reveals_today(who), "per_day": REVEALS_PER_DAY, "purposes": PURPOSES}
 
 
 @app.post("/admin/vault/reveal")
 def admin_vault_reveal(body: VaultIn, who: str = Depends(admin)):
-    """Break-glass: recover what masking hid, only for a stated reason, and every use is written to the audit log."""
+    """Break-glass: open what masking hid, for a stated purpose, a written reason and a reference when there is one. Each opening
+    is its own entry in the administration log, the value is shown for a minute and never kept by the page, and a day allows
+    a few openings only, so a mistake or a stolen session cannot empty the vault."""
+    st = store.vault_status(body.token)
+    if not st["held"]:
+        store.admin_log(who, "vault_reveal", f"{body.token} | {body.purpose} | {body.reference or '-'} | {body.reason} | refused: {st['why']}")
+        raise HTTPException(404, {"why": st["why"]})
+    if store.reveals_today(who) >= REVEALS_PER_DAY:
+        raise HTTPException(429, f"{REVEALS_PER_DAY} openings in a day is the limit. The next one is possible tomorrow.")
     r = store.vault_reveal(body.token)
-    store.admin_log(who, "vault_reveal", f"{body.token} | {body.reason}" + ("" if r else " | not found"))
-    if not r:
-        raise HTTPException(404, "Nothing is kept under that token, or it has passed its retention time")
-    if r["kind"] == "NUMBER":
-        return {"kind": "Phone number", "value": "+237 " + r["value"]}
-    return r
+    store.admin_log(who, "vault_reveal", f"{body.token} | {body.purpose} | {body.reference or '-'} | {body.reason}")
+    value = "+237 " + r["value"] if r["kind"] == "NUMBER" else r["value"]
+    return {"kind": r["kind"], "value": value, "show_seconds": SHOW_SECONDS, "kept_until": st["kept_until"], "checks": st["checks"]}
 
 
 @app.post("/admin/analysts/reset-code")

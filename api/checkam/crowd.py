@@ -39,13 +39,13 @@ def subjects(check_id: str) -> list[tuple[str, str]]:
 
 def report_check(check_id: str, raw_reporter: str) -> int:
     """A person says this check was a scam. Returns how many subjects got an event."""
-    if (store.get_check(check_id) or {}).get("test"):
+    if store.is_trial(check_id):
         return 0  # the team trying things out says nothing about a real number
     fp = reporter(raw_reporter)
     n = 0
     for kind, value in subjects(check_id):
         with store._lock:
-            reputation.record(store.conn(), kind, value, fp)
+            reputation.record(store.conn(), kind, value, fp, check_id=check_id)
         n += 1
     return n
 
@@ -56,7 +56,7 @@ def analyst_decision(check_id: str, email: str, decision: str) -> int:
     n = 0
     for kind, value in subjects(check_id):
         with store._lock:
-            reputation.record(store.conn(), kind, value, fp, analyst=decision)
+            reputation.record(store.conn(), kind, value, fp, analyst=decision, check_id=check_id)
         n += 1
     return n
 

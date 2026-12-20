@@ -25,14 +25,41 @@ def test_emails_accounts_cards_and_identity_numbers_are_hidden_the_same_way_each
     assert privacy.mask("call me at 12345 about job 2024") == "call me at 12345 about job 2024"
 
 
-def test_break_glass_recovers_a_hidden_value_only_with_a_reason_and_is_audited():
+def _flagged(cid, text, verdict="scam", numbers=()):
+    store.save_check({"id": cid, "created": store.now(), "masked_text": text, "verdict": verdict, "confidence": 0.9, "language": "en",
+                      "numbers": list(numbers), "links": [], "scam_types": [], "campaign_id": None, "run_id": "r", "channel": "text"})
+
+
+def test_break_glass_recovers_a_hidden_value_only_with_a_purpose_and_a_reason_and_is_audited():
     h = admin_headers()
-    store.vault_put("EMAIL", "[EMAIL:deadbeef]", "who@example.com")
-    assert client.post("/admin/vault/reveal", json={"token": "[EMAIL:deadbeef]", "reason": "short"}, headers=h).status_code == 422
-    r = client.post("/admin/vault/reveal", json={"token": "[EMAIL:deadbeef]", "reason": "Court order 12/2026 from the prosecutor"}, headers=h)
-    assert r.json() == {"kind": "EMAIL", "value": "who@example.com"}
-    assert any(a["action"] == "vault_reveal" and "Court order" in a["detail"] for a in store.admin_audit(20))
-    assert client.post("/admin/vault/reveal", json={"token": "[EMAIL:deadbeef]", "reason": "x" * 20}).status_code == 401
+    _flagged("C-5ea1ed0001", "write to [EMAIL:deadbeef] to claim")
+    store.vault_put("EMAIL", "[EMAIL:deadbeef]", "who@example.com", "C-5ea1ed0001")
+    ask = {"token": "[EMAIL:deadbeef]", "purpose": "authority", "reference": "Court order 12/2026", "reason": "The prosecutor asked for the sender"}
+    look = client.post("/admin/vault/lookup", json={"token": "[EMAIL:deadbeef]"}, headers=h).json()
+    assert look["held"] and look["checks"] == 1 and "value" not in look
+    assert client.post("/admin/vault/reveal", json={**ask, "reason": "short"}, headers=h).status_code == 422
+    assert client.post("/admin/vault/reveal", json={**ask, "purpose": "curiosity"}, headers=h).status_code == 422
+    r = client.post("/admin/vault/reveal", json=ask, headers=h)
+    assert r.json()["value"] == "who@example.com" and r.json()["show_seconds"] == 60
+    assert any(a["action"] == "vault_reveal" and "authority" in a["detail"] and "Court order" in a["detail"] for a in store.admin_audit(20))
+    assert client.post("/admin/vault/reveal", json=ask).status_code == 401
+
+
+def test_a_sealed_detail_lives_as_long_as_the_flagged_checks_that_name_it_and_never_comes_from_a_trial():
+    h = admin_headers()
+    assert store.sealer("C-x", "looks_genuine", False) is None and store.sealer("C-x", "scam", True) is None  # genuine or trial: nothing sealed
+    _flagged("C-5ea1ed0002", "pay [ACCOUNT:0badc0de] now")
+    store.vault_put("ACCOUNT", "[ACCOUNT:0badc0de]", "CM21 1000", "C-5ea1ed0002")
+    store.mark_tests(["C-5ea1ed0002"], True)
+    st = client.post("/admin/vault/lookup", json={"token": "[ACCOUNT:0badc0de]"}, headers=h).json()
+    assert not st["held"] and st["why"] == "trial"
+    ask = {"token": "[ACCOUNT:0badc0de]", "purpose": "campaign", "reason": "Following the wave of fake prizes"}
+    assert client.post("/admin/vault/reveal", json=ask, headers=h).json()["detail"] == {"why": "trial"}
+    store.purge_old()
+    assert store.conn().execute("SELECT count(*) FROM vault WHERE token = ?", ("[ACCOUNT:0badc0de]",)).fetchone()[0] == 0
+    _flagged("C-5ea1ed0003", "a message from a friend [EMAIL:00c0ffee]", verdict="looks_genuine")
+    assert client.post("/admin/vault/lookup", json={"token": "[EMAIL:00c0ffee]"}, headers=h).json()["why"] == "not_flagged"
+    assert client.post("/admin/vault/lookup", json={"token": "[EMAIL:0000beef]"}, headers=h).json()["why"] == "none"
 
 
 def test_a_new_account_needs_the_administrators_code_to_set_up_its_phone_and_a_reset_stops_the_old_phone(monkeypatch):

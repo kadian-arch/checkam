@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import sqlite3
 import threading
@@ -36,6 +37,7 @@ CREATE TABLE IF NOT EXISTS alerts (
   body_fr TEXT, body_pcm TEXT, numbers TEXT, status TEXT, run_id TEXT
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS trial_ids (check_id TEXT PRIMARY KEY, at TEXT);
 CREATE TABLE IF NOT EXISTS monthly_stats (month TEXT, scheme TEXT, verdict TEXT, n INTEGER, PRIMARY KEY (month, scheme, verdict));
 CREATE TABLE IF NOT EXISTS alert_i18n (alert_id TEXT PRIMARY KEY, title_fr TEXT);
 CREATE TABLE IF NOT EXISTS alert_hidden (alert_id TEXT PRIMARY KEY, reason TEXT, at TEXT, by TEXT);
@@ -52,6 +54,7 @@ CREATE TABLE IF NOT EXISTS watch_history (id INTEGER PRIMARY KEY AUTOINCREMENT, 
 CREATE TABLE IF NOT EXISTS enrol_codes (email TEXT PRIMARY KEY, code_hash TEXT, expires TEXT);
 CREATE TABLE IF NOT EXISTS reset_codes (email TEXT PRIMARY KEY, code_hash TEXT, expires TEXT);
 CREATE TABLE IF NOT EXISTS vault (token TEXT PRIMARY KEY, kind TEXT, sealed TEXT, created TEXT);
+CREATE TABLE IF NOT EXISTS vault_refs (token TEXT, check_id TEXT, at TEXT, PRIMARY KEY (token, check_id));
 CREATE TABLE IF NOT EXISTS contributions (check_id TEXT PRIMARY KEY, created TEXT, label TEXT, language TEXT);
 CREATE TABLE IF NOT EXISTS contribution_texts (check_id TEXT PRIMARY KEY, masked_text TEXT, checkam_said TEXT, scheme TEXT, channel TEXT);
 CREATE TABLE IF NOT EXISTS report_files (id TEXT PRIMARY KEY, created TEXT, pdf TEXT);
@@ -93,6 +96,7 @@ def db():
         ELSE 'other' END WHERE operator IS NULL""")
     c.execute("DROP VIEW IF EXISTS cases")  # a view fixes its columns when it is made, so it is made again after a new column
     c.execute(CASES)
+    c.execute(TRIALS_BACKFILL)
     from . import reputation
     reputation.ensure_schema(c)
     c.commit()
@@ -129,6 +133,10 @@ def conn() -> sqlite3.Connection:
 # signed answer, and it takes the place of the answer it continues, so every figure counts the case once, with its latest verdict.
 # A check made in test mode by the team (testers.py) is kept and answered, and counted nowhere.
 CASES = "CREATE VIEW cases AS SELECT * FROM checks WHERE superseded_by IS NULL AND test IS NULL"
+# The team's own trials, kept apart for good: a contribution, an analyst decision or a reputation report outlives its check,
+# so whether it came from a trial is written here and not only on the check. Every reader of real data leaves these out.
+TRIALS_BACKFILL = "INSERT INTO trial_ids (check_id, at) SELECT id, created FROM checks WHERE test IS NOT NULL AND id NOT IN (SELECT check_id FROM trial_ids)"
+NOT_TRIAL = "NOT IN (SELECT check_id FROM trial_ids)"
 CASE_SECONDS = 24 * 3600
 
 
@@ -154,6 +162,8 @@ def save_check(row: dict) -> None:
             "VALUES (:id,:created,:masked_text,:verdict,:confidence,:language,:numbers,:links,:scam_types,:campaign_id,:run_id,:channel,:operator,:amount_fcfa,:scheme,:carriers,:case_id,:case_text,:test)",
             {"operator": "other", "amount_fcfa": None, "scheme": None, "case_id": None, "case_text": None, "test": None, **{k: v for k, v in row.items() if k != "follows"}, "numbers": json.dumps(row.get("numbers", [])), "links": json.dumps(row.get("links", [])),
              "scam_types": json.dumps(row.get("scam_types", [])), "carriers": json.dumps(row.get("carriers", []))})
+        if row.get("test"):
+            conn().execute(TRIALS_BACKFILL)
         conn().commit()
 
 
@@ -198,10 +208,13 @@ def _scope_sql(operator: str, where_word: str = "WHERE") -> tuple[str, tuple]:
     return f"{where_word} (operator = ? OR carriers LIKE ?)", (operator, f'%"{operator}"%')
 
 
-def checks_in_scope(operator: str = "", limit: int = 100, before: str = "") -> list[dict]:
+def checks_in_scope(operator: str = "", limit: int = 100, before: str = "", trials: bool = False) -> list[dict]:
     """Recent checks, newest first, only those of one operator when an operator account asks. `before` pages back in time:
-    it returns the checks made before that moment, so the whole store can be read a page at a time."""
+    it returns the checks made before that moment, so the whole store can be read a page at a time. The team's trials are
+    listed only when `trials` is set, which only the administrator's view does."""
     sql, args = _scope_sql(operator)
+    if not trials:
+        sql = f"{sql} {'AND' if sql else 'WHERE'} test IS NULL"
     if before:
         sql, args = f"{sql} {'AND' if sql else 'WHERE'} created < ?", (*args, before)
     rows = conn().execute(f"SELECT * FROM checks {sql} ORDER BY created DESC LIMIT ?", (*args, limit)).fetchall()
@@ -219,8 +232,10 @@ def _list(raw) -> list:
     return json.loads(raw) if raw else []
 
 
-def recent_checks(limit: int = 50) -> list[dict]:
-    rows = conn().execute("SELECT * FROM checks ORDER BY created DESC LIMIT ?", (limit,)).fetchall()
+def recent_checks(limit: int = 50, trials: bool = False) -> list[dict]:
+    """Recent real checks, follow-ups included; the team's trials are never part of a campaign or a dossier. Only the
+    operator's own marking tool asks for them too."""
+    rows = conn().execute(f"SELECT * FROM checks {'' if trials else 'WHERE test IS NULL '}ORDER BY created DESC LIMIT ?", (limit,)).fetchall()
     return [{**dict(r), "numbers": _list(r["numbers"]), "links": _list(r["links"]),
              "scam_types": _list(r["scam_types"])} for r in rows]
 
@@ -611,7 +626,7 @@ def add_flag(check_id: str, suggested: str, note: str) -> dict | None:
 
 
 def open_flags(limit: int = 50) -> list[dict]:
-    rows = conn().execute("SELECT f.*, c.masked_text FROM flags f LEFT JOIN checks c ON c.id = f.check_id WHERE f.status = 'open' ORDER BY f.created DESC LIMIT ?",
+    rows = conn().execute(f"SELECT f.*, c.masked_text FROM flags f LEFT JOIN checks c ON c.id = f.check_id WHERE f.status = 'open' AND f.check_id {NOT_TRIAL} ORDER BY f.created DESC LIMIT ?",
                           (limit,)).fetchall()
     return [dict(r) for r in rows]
 
@@ -651,7 +666,7 @@ def contributions(limit: int = 1000) -> list[dict]:
     """What people agreed to give, with the masked text and the answer CheckAm gave, for the evaluation and the open dataset."""
     _keep_contribution_texts()
     rows = conn().execute("SELECT k.check_id, k.created, k.label, k.language, t.checkam_said AS verdict, t.scheme, t.channel, t.masked_text FROM contributions k "
-                          "LEFT JOIN contribution_texts t ON t.check_id = k.check_id ORDER BY k.created DESC LIMIT ?", (limit,)).fetchall()
+                          f"LEFT JOIN contribution_texts t ON t.check_id = k.check_id WHERE k.check_id {NOT_TRIAL} ORDER BY k.created DESC LIMIT ?", (limit,)).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -672,7 +687,7 @@ def contribution_records() -> list[dict]:
     own label is the label; CheckAm's answer and the check number go in notes, which the curation step does not publish."""
     _keep_contribution_texts()
     rows = conn().execute("SELECT k.check_id, k.created, k.label, k.language, t.checkam_said AS verdict, t.scheme, t.channel, t.masked_text FROM contributions k "
-                          "JOIN contribution_texts t ON t.check_id = k.check_id ORDER BY k.created").fetchall()
+                          f"JOIN contribution_texts t ON t.check_id = k.check_id WHERE k.check_id {NOT_TRIAL} ORDER BY k.created").fetchall()
     out = []
     for r in rows:
         if not r["masked_text"]:
@@ -703,7 +718,7 @@ def dataset_records() -> list[dict]:
     An analyst's decision outranks what the person who gave the check said; when the two differ, both go in notes so a
     reviewer sees the disagreement. Analysts' emails never leave: who is left empty."""
     out, seen = [], set()
-    for r in conn().execute("SELECT * FROM decisions ORDER BY at").fetchall():
+    for r in conn().execute(f"SELECT * FROM decisions WHERE check_id {NOT_TRIAL} ORDER BY at").fetchall():
         k = conn().execute("SELECT label FROM contributions WHERE check_id = ?", (r["check_id"],)).fetchone()
         note = f"check {r['check_id']}; CheckAm said {r['checkam_said'] or 'nothing'}; analyst decided {r['verdict']}"
         if k:
@@ -869,7 +884,8 @@ def checks_between(start: str, end: str) -> list[dict]:
 
 
 def mark_tests(check_ids: list[str], test: bool) -> int:
-    """Leave these checks out of every figure, or count them again. A follow-up and what it continues are one case, so they go together."""
+    """Leave these checks out of every figure, or count them again. A follow-up and what it continues are one case, so they go together.
+    The lasting record in trial_ids follows, so what hangs off the check (contributions, decisions, reputation reports) follows too."""
     done = 0
     with _lock:
         for cid in check_ids:
@@ -877,8 +893,16 @@ def mark_tests(check_ids: list[str], test: bool) -> int:
             if r:
                 case = r["case_id"] or cid
                 done += conn().execute("UPDATE checks SET test = ? WHERE id = ? OR id = ? OR case_id = ?", ("1" if test else None, cid, case, case)).rowcount
+                if not test:
+                    conn().execute("DELETE FROM trial_ids WHERE check_id IN (SELECT id FROM checks WHERE id = ? OR id = ? OR case_id = ?)", (cid, case, case))
+        if test:
+            conn().execute(TRIALS_BACKFILL)
         conn().commit()
     return done
+
+
+def is_trial(check_id: str) -> bool:
+    return conn().execute("SELECT 1 FROM trial_ids WHERE check_id = ?", (check_id,)).fetchone() is not None
 
 
 def case_rows(check_id: str) -> list[dict]:
@@ -890,13 +914,20 @@ def case_rows(check_id: str) -> list[dict]:
     return [dict(x) for x in conn().execute("SELECT * FROM checks WHERE id = ? OR id = ? OR case_id = ? ORDER BY created", (check_id, case, case)).fetchall()]
 
 
+def cases_by_id(ids: list[str]) -> list[dict]:
+    """The counted checks behind these case ids (a follow-up answers for its case), as a campaign names its members."""
+    if not ids:
+        return []
+    marks = ",".join("?" * len(ids))
+    rows = conn().execute(f"SELECT * FROM cases WHERE coalesce(case_id, id) IN ({marks}) ORDER BY created DESC", tuple(ids)).fetchall()
+    return [{**dict(r), "numbers": _list(r["numbers"]), "links": _list(r["links"]), "scam_types": _list(r["scam_types"])} for r in rows]
+
+
 def trial_ids() -> list[str]:
     """Checks and cases the team left out as its own trials, as the campaign graph knows them."""
-    out: set[str] = set()
-    for r in conn().execute("SELECT id, case_id FROM checks WHERE test IS NOT NULL").fetchall():
-        out.add(r["id"])
-        if r["case_id"]:
-            out.add(r["case_id"])
+    out: set[str] = {r["check_id"] for r in conn().execute("SELECT check_id FROM trial_ids").fetchall()}
+    for r in conn().execute("SELECT case_id FROM checks WHERE test IS NOT NULL AND case_id IS NOT NULL").fetchall():
+        out.add(r["case_id"])
     return sorted(out)
 
 
@@ -912,7 +943,10 @@ def delete_check(check_id: str) -> dict:
             "contributions": conn().execute("DELETE FROM contributions WHERE check_id = ?", (check_id,)).rowcount,
             "contribution_texts": conn().execute("DELETE FROM contribution_texts WHERE check_id = ?", (check_id,)).rowcount,
             "decisions": conn().execute("DELETE FROM decisions WHERE check_id = ?", (check_id,)).rowcount,
+            "trial": conn().execute("DELETE FROM trial_ids WHERE check_id = ?", (check_id,)).rowcount,
+            "vault_refs": conn().execute("DELETE FROM vault_refs WHERE check_id = ?", (check_id,)).rowcount,
         }
+        out["vault"] = conn().execute("DELETE FROM vault WHERE token NOT IN (SELECT token FROM vault_refs)").rowcount
         conn().commit()
     cache_clear()
     return out
@@ -1030,9 +1064,9 @@ def counts() -> dict:
     c = conn()
     one = lambda sql: c.execute(sql).fetchone()[0]
     return {"checks": one("SELECT count(*) FROM checks"), "receipts": one("SELECT count(*) FROM receipts"), "answers_cached": one("SELECT count(*) FROM answers"),
-            "flags_open": one("SELECT count(*) FROM flags WHERE status='open'"), "alerts": one("SELECT count(*) FROM alerts WHERE status='published'"),
+            "flags_open": one(f"SELECT count(*) FROM flags WHERE status='open' AND check_id {NOT_TRIAL}"), "alerts": one("SELECT count(*) FROM alerts WHERE status='published'"),
             "alerts_hidden": one("SELECT count(*) FROM alert_hidden"), "archived_checks": one("SELECT coalesce(sum(n),0) FROM monthly_stats"),
-            "analysts": one("SELECT count(*) FROM analysts"), "contributions": one("SELECT count(*) FROM contributions")}
+            "analysts": one("SELECT count(*) FROM analysts"), "contributions": one(f"SELECT count(*) FROM contributions WHERE check_id {NOT_TRIAL}")}
 
 
 def purge_old() -> dict:
@@ -1047,9 +1081,11 @@ def purge_old() -> dict:
             ("receipts", "DELETE FROM receipts WHERE created < ?", old),
             ("flags", "DELETE FROM flags WHERE created < ? AND status != 'open'", old),
             ("answers", "DELETE FROM answers WHERE created < ?", stale),
-            ("vault", "DELETE FROM vault WHERE created < ?", old),
         ):
             out[name] = conn().execute(sql, (arg,)).rowcount
+        # sealed details go with the last flagged, counted check that names them
+        conn().execute("DELETE FROM vault_refs WHERE check_id NOT IN (SELECT id FROM checks WHERE test IS NULL)")
+        out["vault"] = conn().execute("DELETE FROM vault WHERE token NOT IN (SELECT token FROM vault_refs)").rowcount
         conn().commit()
     return out
 
@@ -1061,7 +1097,8 @@ def purge_preview() -> dict:
     q = lambda sql, arg: conn().execute(sql, (arg,)).fetchone()[0]
     return {"checks": q("SELECT count(*) FROM checks WHERE created < ?", old), "receipts": q("SELECT count(*) FROM receipts WHERE created < ?", old),
             "flags": q("SELECT count(*) FROM flags WHERE created < ? AND status != 'open'", old), "answers": q("SELECT count(*) FROM answers WHERE created < ?", stale),
-            "vault": q("SELECT count(*) FROM vault WHERE created < ?", old)}
+            "vault": q("SELECT count(*) FROM vault WHERE token NOT IN (SELECT r.token FROM vault_refs r JOIN checks c ON c.id = r.check_id "
+                       "WHERE c.test IS NULL AND c.created >= ?)", old)}
 
 
 def list_analysts() -> list[dict]:
@@ -1201,17 +1238,81 @@ def enrol_clear(email: str) -> None:
 
 
 # ---------- the vault: what masking hid, kept sealed so that an administrator can recover it for a stated reason ----------
-def vault_put(kind: str, token: str, original: str) -> None:
+# Each sealed value is tied to the flagged, counted checks that name it (vault_refs) and lives exactly as long as they do:
+# when the last of them passes its retention time, is deleted or turns out to be a team trial, the value is deleted at the
+# next cleanup. A number still showing up in new scams stays, because each new check renews it.
+FLAGGED = ("scam", "suspicious")
+
+
+def vault_put(kind: str, token: str, original: str, check_id: str = "") -> None:
     from . import totp
     with _lock:
-        conn().execute("INSERT OR IGNORE INTO vault VALUES (?,?,?,?)", (token, kind, totp.seal(original), now()))
+        conn().execute("INSERT INTO vault VALUES (?,?,?,?) ON CONFLICT (token) DO NOTHING", (token, kind, totp.seal(original), now()))
+        if check_id:
+            conn().execute("INSERT INTO vault_refs VALUES (?,?,?) ON CONFLICT (token, check_id) DO NOTHING", (token, check_id, now()))
         conn().commit()
 
 
+def sealer(check_id: str, verdict: str, test: bool):
+    """What masking may seal for this check: details from a flagged, real check only. Others are masked and kept nowhere."""
+    if test or verdict not in FLAGGED:
+        return None
+    return lambda kind, token, original: vault_put(kind, token, original, check_id)
+
+
+def _mentions(token: str) -> list[dict]:
+    """Every saved check that names this token: a number code in its numbers, any other token in its masked text."""
+    col, pat = ("numbers", f'%"{token}"%') if re.fullmatch(r"\d{3}-[a-z]{6}", token) else ("masked_text", f"%{token}%")
+    return [dict(r) for r in conn().execute(f"SELECT id, created, verdict, test, superseded_by FROM checks WHERE {col} LIKE ?", (pat,)).fetchall()]
+
+
+def vault_backfill() -> int:
+    """Values sealed before vault_refs existed get their checks found once, so the new retention rule does not drop them."""
+    n = 0
+    with _lock:
+        for r in conn().execute("SELECT token FROM vault WHERE token NOT IN (SELECT token FROM vault_refs)").fetchall():
+            for c in _mentions(r["token"]):
+                if c["verdict"] in FLAGGED:
+                    n += conn().execute("INSERT INTO vault_refs VALUES (?,?,?) ON CONFLICT (token, check_id) DO NOTHING", (r["token"], c["id"], c["created"])).rowcount
+        conn().commit()
+    return n
+
+
+def vault_status(token: str) -> dict:
+    """What is held under a token, without opening it: the checks behind it and how long it stays. When nothing can be
+    opened, `why` says which rule stopped it, so the answer is never a guess."""
+    held = conn().execute("SELECT kind, created FROM vault WHERE token = ?", (token,)).fetchone()
+    refs = [dict(r) for r in conn().execute("SELECT c.id, c.created, c.test FROM vault_refs v JOIN checks c ON c.id = v.check_id WHERE v.token = ? ORDER BY c.created",
+                                            (token,)).fetchall()]
+    counted = [r for r in refs if not r["test"]]
+    keep = settings()["check_keep_days"]
+    if held and counted:
+        last = counted[-1]["created"]
+        until = (datetime.fromisoformat(last) + timedelta(days=keep)).date().isoformat()
+        return {"token": token, "held": True, "kind": held["kind"], "checks": len(counted), "first_seen": counted[0]["created"][:10],
+                "last_seen": last[:10], "kept_until": until, "check_ids": [r["id"] for r in counted][-5:]}
+    seen = _mentions(token)
+    if seen and all(c["test"] for c in seen) or (held and refs and not counted):
+        why = "trial"
+    elif seen:
+        why = "not_flagged"
+    else:
+        why = "none"
+    return {"token": token, "held": False, "why": why, "checks": 0, "keep_days": keep}
+
+
 def vault_reveal(token: str) -> dict | None:
+    """Open a sealed value, only while a flagged, counted check still names it."""
     from . import totp
+    if not vault_status(token)["held"]:
+        return None
     r = conn().execute("SELECT kind, sealed FROM vault WHERE token = ?", (token,)).fetchone()
     return {"kind": r["kind"], "value": totp.unseal(r["sealed"])} if r else None
+
+
+def reveals_today(email: str) -> int:
+    since = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat(timespec="seconds")
+    return conn().execute("SELECT count(*) FROM admin_audit WHERE who = ? AND action = 'vault_reveal' AND at >= ?", (email.lower(), since)).fetchone()[0]
 
 
 def twofa_clear(email: str) -> None:

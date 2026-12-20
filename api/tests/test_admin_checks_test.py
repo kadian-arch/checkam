@@ -70,3 +70,36 @@ def test_a_team_trial_leaves_the_campaigns_too_and_comes_back_as_it_was(monkeypa
         assert "C-7e57000d01" not in store.trial_ids()
     finally:
         app.dependency_overrides.clear()
+
+
+def test_a_trial_is_seen_only_by_the_administrator_and_moves_nothing_real():
+    from checkam import crowd
+    PW = "a long enough passphrase"
+
+    def sign_in(email, role):
+        store.add_analyst(email, PW, email.split("@")[0], "CheckAm", role=role)
+        return {"Authorization": "Bearer " + store.make_token(email)}
+
+    c = TestClient(app)
+    desk, boss = sign_in("desk@trials.example", "analyst"), sign_in("boss@trials.example", "admin")
+    store.save_check({"id": "C-7e57000e01", "created": "2026-11-29T02:44:00+00:00", "masked_text": "trial for isolation", "verdict": "scam", "confidence": 0.9,
+                      "language": "en", "numbers": ["677-zztrlb"], "links": [], "scam_types": [], "campaign_id": None, "run_id": "r", "channel": "text"})
+    store.add_flag("C-7e57000e01", "scam", "a flag on a trial")
+    store.add_contribution("C-7e57000e01", "scam")
+    for i in range(3):  # three reporters on two days: enough to call a number reported
+        crowd.reputation.record(store.conn(), "number", "677-zztrlb", f"fp{i}", at=__import__("time").time() - 3 * 86400 + i * 90_000, check_id="C-7e57000e01")
+    assert store.mark_tests(["C-7e57000e01"], True) == 1
+
+    assert c.get("/analyst/checks/C-7e57000e01", headers=desk).status_code == 404
+    assert "C-7e57000e01" not in {r["id"] for r in c.get("/analyst/checks", headers=desk).json()["checks"]}
+    assert c.get("/analyst/checks/C-7e57000e01", headers=boss).status_code == 200
+    assert "C-7e57000e01" in {r["id"] for r in c.get("/analyst/checks", headers=boss).json()["checks"]}
+    assert "C-7e57000e01" not in {f["check_id"] for f in store.open_flags(500)}
+    assert "C-7e57000e01" not in {k["check_id"] for k in store.contributions()}
+    assert not any("C-7e57000e01" in r["notes"] for r in store.dataset_records())
+    assert crowd.standing("number", "677-zztrlb").status != "reported" and crowd.report_check("C-7e57000e01", "1.2.3.4") == 0
+    r = c.post("/analyst/checks/C-7e57000e01/correct", json={"action": "", "verdict": "scam"}, headers=boss)
+    assert r.status_code == 409  # a correction would teach the memory and reach the dataset
+
+    assert store.mark_tests(["C-7e57000e01"], False) == 1  # counted again, everything it carried counts again
+    assert "C-7e57000e01" in {f["check_id"] for f in store.open_flags(500)} and crowd.standing("number", "677-zztrlb").reported

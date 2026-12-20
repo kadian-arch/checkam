@@ -585,6 +585,17 @@
      [
       "Signed weekly report for each partner organisation every Monday, in English and French, with an email notice that greets the reader and gives the week's figures; the workspace rebuilt in full French and English; the figure next to an answer is now the measured share of right answers, not a formula; an earlier message counts as seen before only when it arrived on another day; the team's own trials are left out of the figures and the campaigns and can be counted again, a switch that is removed at launch"
      ]
+    ],
+    [
+     [
+      "3.1"
+     ],
+     [
+      "20 December 2026"
+     ],
+     [
+      "Campaigns graded as confirmed or likely by separate sightings and fingerprints, with shared hosts and repeats no longer counted; the team's trials kept out of everything real and visible only to the administrator; sealed details tied to the flagged checks that name them, opened through a look-up, a purpose and a one-minute view"
+     ]
     ]
    ]
   },
@@ -1304,10 +1315,10 @@
       "FR-57"
      ],
      [
-      "Emails, bank accounts, card numbers and identity-document numbers shall be replaced in stored text by a token that is the same for the same value. The original shall be kept sealed so that an administrator can recover it, only with a stated reason, and every recovery shall be written to the audit log. Phone numbers shall never be kept."
+      "Emails, bank accounts, card numbers and identity-document numbers shall be replaced in stored text by a token that is the same for the same value. The original shall be sealed only from a real check judged a scam or suspicious, and shall be kept exactly as long as the flagged checks that name it. Only the administrator can open one: first a look-up that shows what is held without opening it, then a stated purpose, an optional reference and a written reason. The value is shown for one minute, openings are limited each day, and every look-up and opening is written to the audit log. A citizen's own phone number shall never be kept."
      ],
      [
-      "test_identity_and_enrolment"
+      "test_identity_and_enrolment, test_operator_scope"
      ]
     ],
     [
@@ -2236,7 +2247,7 @@
       "FR-80"
      ],
      [
-      "A check made in test mode shall be answered as usual and left out of the public figures, the campaigns, the reputation of numbers and the analyst queue. Earlier checks can be marked the same way and counted again, with nothing deleted, and a marked check leaves the campaigns too. This switch exists only during the development phase and is removed at launch."
+      "A check made in test mode shall be answered as usual and left out of everything real: the public figures, the reports, the campaigns, the reputation of numbers, the analyst queue, the dataset and the analyst memory. Earlier checks can be marked the same way and counted again, with nothing deleted. Trials are visible only to the administrator, nothing is sealed from them, and a correction cannot be made on one. This switch exists only during the development phase and is removed at launch."
      ],
      [
       "test_testers_and_backup, test_admin_checks_test"
@@ -2251,6 +2262,28 @@
      ],
      [
       "test_weekly, test_languages_and_mail"
+     ]
+    ],
+    [
+     [
+      "FR-82"
+     ],
+     [
+      "The campaign graph shall link two records only by a fingerprint: the same number, a site of the scammer's own, or near-identical wording about the same kind of scam. A host anyone can post on and a detail found in a large share of all records shall link nothing. The same message from the same kind of source on the same day shall count as one sighting. A group shall be confirmed when seen 3 or more separate times on 2 or more days with a fingerprint or two kinds of source, likely when seen twice that way or 3 times by wording alone, and otherwise not shown as a campaign. Only a confirmed campaign with outside reports or warnings shall count as evidence against a message, and a public alert from a campaign that is not confirmed shall need the analyst's recorded confirmation that every member was read."
+     ],
+     [
+      "engines/world-model/test/campaigns.test.ts, test_campaign_grades"
+     ]
+    ],
+    [
+     [
+      "FR-83"
+     ],
+     [
+      "Every place a check can be opened, listed or counted shall apply the same rule: an account sees only its own operator's checks, and only the administrator sees the team's trials."
+     ],
+     [
+      "test_admin_checks_test, test_operator_scope"
      ]
     ]
    ]
@@ -5068,7 +5101,7 @@
   },
   {
    "kind": "para",
-   "text": "Sealed numbers. A citizen's own phone number is never known or kept. The number a scam message asks people to pay or call is different: when a message is judged a scam or suspicious, that number is stored encrypted under its CheckAm code, so that an operator or an authority can act on it. Only the administrator can open one, must state a reason of at least fifteen characters, and every opening is written to the administration log. The sealed number is deleted together with the check when the retention period ends.",
+   "text": "Sealed numbers. A citizen's own phone number is never known or kept. The number a scam message asks people to pay or call is different: when a real check is judged a scam or suspicious, that number is stored encrypted under its CheckAm code, so that an operator or an authority can act on it. It is kept exactly as long as the flagged checks that name it, and each new check renews it. Only the administrator can open one: a look-up first shows what is held and until when, then the administrator picks one of four purposes, gives a reference when there is one and writes the reason. The value is shown for one minute, openings are limited each day, and every look-up and opening is written to the administration log. Nothing is sealed from a message judged genuine, from an undecided one or from a team trial.",
    "fmt": {
     "spacing": {
      "after": "140"

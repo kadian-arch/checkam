@@ -175,7 +175,9 @@ export const api = {
   adminResetCode: (t: string, email: string) => call<{ reset_code: string }>("/admin/analysts/reset-code", { method: "POST", body: JSON.stringify({ email }) }, t),
   resetPassword: (body: { email: string; reset_code: string; second_code: string; new_password: string }) => authPost<{ ok: boolean }>("/auth/reset", body),
   adminSetupCode: (t: string, email: string) => call<{ setup_code: string }>("/admin/analysts/setup-code", { method: "POST", body: JSON.stringify({ email }) }, t),
-  adminVaultReveal: (t: string, token: string, reason: string) => call<{ kind: string; value: string }>("/admin/vault/reveal", { method: "POST", body: JSON.stringify({ token, reason }) }, t),
+  adminVaultLookup: (t: string, token: string) => call<any>("/admin/vault/lookup", { method: "POST", body: JSON.stringify({ token }) }, t),
+  adminVaultReveal: (t: string, body: { token: string; purpose: string; reference: string; reason: string }) =>
+    call<{ kind: string; value: string; show_seconds: number; kept_until: string; checks: number }>("/admin/vault/reveal", { method: "POST", body: JSON.stringify(body) }, t),
   numberDetail: (t: string, code: string) => call<any>(`/analyst/numbers/${encodeURIComponent(code)}`, {}, t),
   adminAlerts: (t: string) => call<{ alerts: any[]; show_days: number }>("/admin/alerts", {}, t),
   adminRetract: (t: string, id: string, reason: string) => call<any>(`/admin/alerts/${id}/retract`, { method: "POST", body: JSON.stringify({ reason }) }, t),

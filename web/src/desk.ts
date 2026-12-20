@@ -94,4 +94,6 @@ export const opName = (k: string) => ({ mtn: "MTN", orange: "Orange", nexttel: "
 export const signal = (s: string) => said(s === "wording overlap" || s === "meaning similarity" ? s : s.replace(/^same (\S+)$/, (_, x) => `same ${x}`));
 export const kindCount = (k: string, n: number) => L(n === 1 ? `{n} ${k}` : `{n} ${k}s`, { n });
 /** A line of the administration log: "watch_blocked" is written as a sentence when we have one, else in plain words. */
-export const action = (a: string) => L(cap(a.replace(/_/g, " ")));
+const ACTIONS: Record<string, string> = { vault_reveal: "Opened a sealed detail", vault_lookup: "Looked up a sealed detail", mark_test: "Marked as a team trial",
+  unmark_test: "Counted again", publish_unconfirmed: "Published from an unconfirmed campaign" };
+export const action = (a: string) => L(ACTIONS[a] ?? cap(a.replace(/_/g, " ")));

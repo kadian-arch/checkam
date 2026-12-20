@@ -115,14 +115,16 @@ def test_the_number_a_scam_message_asks_people_to_pay_is_sealed_and_only_the_adm
     pairs = privacy.raw_numbers("Send 5000 to 677 12 34 56 now, or call 0699 00 11 22")
     assert len(pairs) == 2 and pairs[0][1] == "677123456"
     code, digits = pairs[0]
-    store.vault_put("NUMBER", code, digits)
+    store.save_check({"id": "C-5c0be00001", "created": store.now(), "masked_text": f"Send 5000 to {code} now", "verdict": "scam", "confidence": 0.9, "language": "en",
+                      "numbers": [code], "links": [], "scam_types": [], "campaign_id": None, "run_id": "r", "channel": "text"})
+    store.vault_put("NUMBER", code, digits, "C-5c0be00001")
     store.add_analyst("boss3@scope.example", PW, "boss", "Desk", role="admin")
     adm = {"Authorization": "Bearer " + store.make_token("boss3@scope.example")}
-    assert client.post("/admin/vault/reveal", json={"token": code, "reason": "short"}, headers=adm).status_code == 422
-    r = client.post("/admin/vault/reveal", json={"token": code, "reason": "Following the campaign tied to this number"}, headers=adm)
+    assert client.post("/admin/vault/reveal", json={"token": code, "purpose": "campaign", "reason": "short"}, headers=adm).status_code == 422
+    r = client.post("/admin/vault/reveal", json={"token": code, "purpose": "campaign", "reason": "Following the campaign tied to this number"}, headers=adm)
     assert r.status_code == 200 and r.json()["value"] == "+237 677123456"
     mtn = sign_in("mtn5@scope.example", "operator", "MTN")
-    assert client.post("/admin/vault/reveal", json={"token": code, "reason": "Following the campaign tied to this number"}, headers=mtn).status_code in (401, 403)
+    assert client.post("/admin/vault/reveal", json={"token": code, "purpose": "campaign", "reason": "Following the campaign tied to this number"}, headers=mtn).status_code in (401, 403)
 
 
 def test_an_operator_publishes_only_about_its_own_network_and_the_right_people_are_told(monkeypatch):
