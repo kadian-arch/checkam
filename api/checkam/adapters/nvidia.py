@@ -68,6 +68,41 @@ def _pacer(deadline: float) -> "Pacer | None":
     return None
 
 
+gone: set[str] = set()  # models the service answered 410 for: retired, so every later call fails the same way
+
+
+def _reason(r: httpx.Response) -> str:
+    """The service's own words for a refusal, so a trace says why and not only that it failed. Masked, never the request."""
+    try:
+        j = r.json()
+        why = j.get("detail") or j.get("title") or j.get("error") or ""
+        why = why.get("message", str(why)) if isinstance(why, dict) else str(why)
+    except ValueError:
+        why = r.text
+    return privacy.mask(" ".join(why.split()))[:240] or r.reason_phrase
+
+
+_listed: tuple[float, set[str] | None] = (0.0, None)
+
+
+def missing_models() -> list[str]:
+    """The models CheckAm is set to use that the service no longer offers, checked against its list at most every six hours.
+    A retired model fails each call quietly into a fallback; this is how it reaches the desk the same day instead."""
+    global _listed
+    if not enabled():
+        return []
+    if time.monotonic() - _listed[0] > 6 * 3600:
+        try:
+            r = _client.get(f"{config.MODEL_BASE_URL.rstrip('/')}/models", timeout=10, headers={"Authorization": f"Bearer {_pacers[0].key}", **_app_headers})
+            r.raise_for_status()
+            _listed = (time.monotonic(), {m["id"] for m in r.json().get("data", [])})
+        except Exception:
+            _listed = (time.monotonic() - 5.5 * 3600, _listed[1])  # try again in half an hour
+    names = [config.MODEL_REASON, config.MODEL_FAST, config.MODEL_EMBED, config.MODEL_SAFETY]
+    have = _listed[1]
+    return sorted({m for m in names if m in gone or (have is not None and m not in have)})
+
+
 def _post(path: str, body: dict, timeout: float) -> dict:
     """timeout is the budget for the whole call, retries included, so one slow step cannot stall a check."""
     last = None
@@ -96,7 +131,9 @@ def _post(path: str, body: dict, timeout: float) -> dict:
             pacer.served()
             return out
         except httpx.HTTPStatusError as e:
-            last = e
+            last = f"{e.response.status_code} {_reason(e.response)}"
+            if e.response.status_code == 410:
+                gone.add(str(body.get("model", "")))
             if e.response.status_code < 500 and e.response.status_code != 429:
                 break  # a bad request will not get better by asking again
             wait = e.response.headers.get("retry-after", "")
@@ -203,5 +240,5 @@ def safety(user_text: str, reply: str, trace: Trace | None = None) -> bool | Non
                trace=trace, agent="Reporter", action="safety_check", max_tokens=60, timeout=45)
     if not out:
         return None
-    m = re.search(r"(?i)response safety:\s*(\w+)", out)
+    m = re.search(r"(?i)response[ _]safety\"?\s*:\s*\"?(\w+)", out)  # "Response Safety: safe" or {"Response Safety": "safe"}
     return None if not m else m.group(1).lower() == "safe"

@@ -77,7 +77,7 @@ function Web() {
           {HIT.map(([x, y], i) => (i <= linked ? <circle key={i} className={`near${i === linked && i ? " fresh" : ""}`} cx={x} cy={y} r={i ? 7 : 12} /> : null))}
         </g>
       </svg>
-      <p className="web-tag" aria-hidden="true"><i />{linked < 1 ? L("One report") : L("{n} reports, one campaign", { n: linked + 1 })}</p>
+      <p className="web-tag" aria-hidden="true"><i />{linked < 1 ? L("One report") : L("{n:report|reports}, one campaign", { n: linked + 1 })}</p>
     </div>
   );
 }

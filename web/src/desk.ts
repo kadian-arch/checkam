@@ -52,8 +52,14 @@ const SHAPES: [RegExp, string][] = [
 export function L(text: string, vars?: Vars): string {
   let out = text;
   if (lang === "fr") out = FR[text] ?? said(text);
-  return vars ? out.replace(/\{(\w+)\}/g, (_, k) => (typeof vars[k] === "number" ? num(vars[k] as number) : String(vars[k] ?? ""))) : out;
+  return vars ? out.replace(/\{(\w+)(?::([^|}]*)\|([^}]*))?\}/g, (_, k, one, many) => {
+    const v = vars[k], shown = typeof v === "number" ? num(v) : String(v ?? "");
+    return one === undefined ? shown : `${shown} ${isOne(v) ? one : many}`;
+  }) : out;
 }
+
+/** "{n:day|days}" counts a word: French takes the singular for 0 and 1, English for 1 alone. */
+const isOne = (v: unknown) => typeof v === "number" && (lang === "fr" ? Math.abs(v) < 2 : v === 1);
 
 /** A sentence the server wrote, values included. */
 export function said(text: string): string {

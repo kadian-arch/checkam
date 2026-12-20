@@ -10,7 +10,7 @@ export default function TraceView({ lines }: { lines: TraceLine[] }) {
   return (
     <div className="trace">
       <p className="tsum">
-        <span>{L("{n} steps in {s} s", { n: lines.length, s: num(Math.round(total / 100) / 10) })}</span>
+        <span>{L("{n:step|steps} in {s} s", { n: lines.length, s: num(Math.round(total / 100) / 10) })}</span>
         {Object.entries(SPONSOR).map(([k, v]) => counts[k] ? <span key={k} className={`sp ${k}`}>{L(v)} × {counts[k]}</span> : null)}
         <code>{lines[0]?.run_id}</code>
       </p>

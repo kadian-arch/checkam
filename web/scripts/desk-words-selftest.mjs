@@ -40,12 +40,16 @@ for (const f of FILES) {
 }
 const same = new Set(["MTN", "Orange", "Nexttel", "Camtel", "Pidgin", "Contributions", "Notifications", "Administration", "Code", "Note", "Source", "Contact", "Message"]);
 const missing = [...used].filter(([s]) => !(s in fr) && !same.has(s));
-const holes = [...used.keys()].filter((s) => fr[s]).filter((s) => { const v = (x) => (x.match(/\{\w+\}/g) ?? []).sort().join(); return v(s) !== v(fr[s]); });
+// both languages carry the same values; "{n:day|days}" carries n like "{n}" does
+const holes = [...used.keys()].filter((s) => fr[s]).filter((s) => { const v = (x) => [...x.matchAll(/\{(\w+)(?::[^}]*)?\}/g)].map((m) => m[1]).sort().join(); return v(s) !== v(fr[s]); });
+// a number written before a plural word reads "1 days": the word must be counted with {n:day|days}
+const uncounted = [...used.keys()].filter((s) => /\{\w+\} (?:[a-z-]+ )?(?!(?:s|is|was|has|its|this)\b)[a-z]+s\b/.test(s));
 if (process.argv.includes("--list")) { console.log(JSON.stringify(missing.map(([s]) => s), null, 1)); }
 else {
   for (const [s, where] of missing) console.error(`no French: ${where} ${JSON.stringify(s)}`);
   for (const l of loose) console.error(`not translated: ${l}`);
   for (const h of holes) console.error(`the values differ between the two languages: ${JSON.stringify(h)}`);
-  if (missing.length || loose.length || holes.length) process.exit(1);
+  for (const u of uncounted) console.error(`a number before a plural word, write it {n:one|many}: ${JSON.stringify(u)}`);
+  if (missing.length || loose.length || holes.length || uncounted.length) process.exit(1);
   console.log(`workspace words: ${used.size} sentences, all in English and French`);
 }
