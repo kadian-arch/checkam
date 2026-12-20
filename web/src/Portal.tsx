@@ -425,7 +425,8 @@ function Checks({ token, guard, go, filter, clear, admin, say }: { token: string
   const [rows, setRows] = useState<any[] | null>(null);
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { guard(api.checks(token)).then((r) => { setRows(r.checks); setMore(!!r.more); }).catch(() => {}); }, [token]);
+  const [pilot, setPilot] = useState(false);
+  useEffect(() => { guard(api.checks(token)).then((r) => { setRows(r.checks); setMore(!!r.more); setPilot(!!r.pilot); }).catch(() => {}); }, [token]);
   const older = () => {
     const last = rows?.[rows.length - 1]?.created;
     if (!last || busy) return;
@@ -460,7 +461,7 @@ function Checks({ token, guard, go, filter, clear, admin, say }: { token: string
                   <td className="clip">{c.masked_text}</td>
                   <td className="mono">{c.numbers.length ? c.numbers.map((n: string) => <button key={n} className="link mono" title={L("Open this number")} onClick={(e) => { e.stopPropagation(); go({ name: "number", code: n }); }}>{n}</button>) : "–"}</td>
                   <td className="mono">{c.campaign_id ? <button className="link mono" title={L("Open this campaign")} onClick={(e) => { e.stopPropagation(); go({ name: "dossier", id: c.campaign_id }); }}>{c.campaign_id.slice(-6)}</button> : "–"}</td>
-                  <td className="go">{admin
+                  <td className="go">{admin && pilot
                     ? <button className={`link small${c.test ? " on" : ""}`} title={L(c.test ? "Count this check in the figures again" : "A trial by the team: keep it, but leave it out of every figure")} onClick={(e) => { e.stopPropagation(); trial(c); }}>{c.test ? L("Count again") : L("Team trial")}</button>
                     : L("Open ›")}</td></tr>
               ))}</tbody>

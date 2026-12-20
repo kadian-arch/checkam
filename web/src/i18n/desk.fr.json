@@ -744,5 +744,6 @@
   "Count this check in the figures again": "Compter de nouveau cette vérification dans les chiffres",
   "A trial by the team: keep it, but leave it out of every figure": "Un essai de l'équipe : le garder, mais hors de tous les chiffres",
   "Left out of the figures. Checks counted: {a} (was {b}).": "Retirée des chiffres. Vérifications comptées : {a} (avant : {b}).",
-  "Counted again. Checks counted: {a} (was {b}).": "Comptée à nouveau. Vérifications comptées : {a} (avant : {b})."
+  "Counted again. Checks counted: {a} (was {b}).": "Comptée à nouveau. Vérifications comptées : {a} (avant : {b}).",
+  "No check has that id": "Aucune vérification ne porte ce numéro"
 }

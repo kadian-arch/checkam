@@ -176,7 +176,7 @@ def health():
 
 
 def _is_test(request: Request) -> bool:
-    return request.headers.get(testers.HEADER) == "1"
+    return config.PILOT and request.headers.get(testers.HEADER) == "1"
 
 
 @app.post("/check")
@@ -607,7 +607,7 @@ def analyst_report_pdf(report_id: str, acc: Account = Depends(account)):
 def checks(before: str = Query("", max_length=40, pattern=r"^[0-9T:.+\-]*$"), email: str = Depends(need(Perm.READ_CHECKS))):
     page = 100
     rows = store.checks_in_scope(scope(email), page + 1, before)
-    return {"checks": rows[:page], "more": len(rows) > page, "stats": store.check_stats(scope(email))}
+    return {"checks": rows[:page], "more": len(rows) > page, "pilot": config.PILOT, "stats": store.check_stats(scope(email))}
 
 
 class WatchIn(BaseModel):
@@ -1082,7 +1082,10 @@ class TestCheckIn(BaseModel):
 
 @app.post("/admin/checks/test")
 def admin_test_check(body: TestCheckIn, who: str = Depends(admin)):
-    """The team's own trial: left out of every public figure and of the evidence, but kept, so it can be counted again."""
+    """The team's own trial: left out of every public figure and of the evidence, but kept, so it can be counted again.
+    Development phase only: with CHECKAM_PILOT=0 the switch is gone."""
+    if not config.PILOT:
+        raise HTTPException(404, "Not found")
     before = store.check_stats()
     n = store.mark_tests([body.check_id], body.test)
     if not n:

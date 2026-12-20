@@ -122,6 +122,10 @@ Tests must not be counted as public use. There are three ways to switch test mod
 
 A check in test mode is answered as usual and left out of the public figures, the campaigns, the reputation of numbers and the review queue. Checks made before, or by someone who forgot, are marked with `python api/scripts/mark_tests.py`: with nothing after it, it lists the last 40 checks with their ids; `--between FROM TO` shows a period (UTC); adding `--mark` leaves them out; `--unmark ID` counts one again. Nothing is deleted.
 
+In the workspace, the administrator can do the same from **Citizen checks**: **Team trial** leaves a check out of every figure and **Count again** undoes it; **Show older checks** pages back through all of them. Each use is written to the admin log.
+
+All of this belongs to the development phase. At launch set `CHECKAM_PILOT=0` on the host: test mode can no longer be switched on, the **Team trial** button and its endpoint disappear, and every check counts.
+
 ## Official sites
 
 To find out whose link it is, the service looks at the organisation's own website. When that site is slow, down or refuses programs, it falls back on `api/checkam/data/official_links.json`, the links read earlier with their date. Refresh it every few months from a computer: `python api/scripts/read_official_sites.py`. A site whose certificate has expired is not trusted until it is renewed.

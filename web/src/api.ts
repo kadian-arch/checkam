@@ -185,7 +185,7 @@ export const api = {
   sameStory: (t: string) => call<{ available: boolean; groups: any[] }>("/analyst/same-story", {}, t),
   campaigns: (t: string) => call<{ campaigns: any[]; checks: any }>("/analyst/campaigns", {}, t),
   dossier: (t: string, id: string, lang = "en") => call<any>(`/analyst/campaigns/${id}?lang=${lang}`, {}, t),
-  checks: (t: string, before = "") => call<{ checks: any[]; more?: boolean; stats: any }>(`/analyst/checks${before ? `?before=${encodeURIComponent(before)}` : ""}`, {}, t),
+  checks: (t: string, before = "") => call<{ checks: any[]; more?: boolean; pilot?: boolean; stats: any }>(`/analyst/checks${before ? `?before=${encodeURIComponent(before)}` : ""}`, {}, t),
   adminTestCheck: (t: string, check_id: string, test: boolean) => call<{ changed: number; checks_before: number; checks_after: number }>("/admin/checks/test", { method: "POST", body: JSON.stringify({ check_id, test }) }, t),
   publish: (t: string, body: any) => call<any>("/analyst/alerts", { method: "POST", body: JSON.stringify(body) }, t),
   afterAction: (b: { acted: string; verdict: string; scheme: string; brands: string[]; why: string[]; language: string }) =>

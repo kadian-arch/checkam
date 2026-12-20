@@ -10,7 +10,7 @@ import re
 import threading
 import time
 
-from . import kv
+from . import config, kv
 
 HOURS = 24
 HEADER = "x-checkam-test"
@@ -37,6 +37,8 @@ def switch(chat: str, on: bool) -> None:
 
 
 def active(chat: str) -> bool:
+    if not config.PILOT:
+        return False
     with _lock:
         if _until.get(chat, 0) > time.time():
             return True
@@ -45,7 +47,7 @@ def active(chat: str) -> bool:
 
 def command(chat: str, text: str) -> str:
     """"on" or "off" when the message switches test mode, after doing it; "" otherwise."""
-    m = COMMAND.match(text or "")
+    m = COMMAND.match(text or "") if config.PILOT else None
     if not m:
         return ""
     switch(chat, m.group(1).lower() == "on")

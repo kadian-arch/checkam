@@ -84,3 +84,7 @@ def _secret() -> str:
 
 SECRET = _secret()
 MAX_AGENT_ROUNDS = int(env("MAX_AGENT_ROUNDS", "3"))
+
+# The development phase: test mode and the administrator's "team trial" switch exist only while this is on. Set CHECKAM_PILOT=0
+# at launch and both disappear: every check counts and nobody can leave one out of the figures.
+PILOT = os.environ.get("CHECKAM_PILOT", "1").strip() != "0"

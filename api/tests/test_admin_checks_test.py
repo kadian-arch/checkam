@@ -32,3 +32,16 @@ def test_the_list_of_checks_pages_back_in_time():
     rows = store.checks_in_scope("", 2, "2026-10-03T08:00:00+00:00")
     assert [r["id"] for r in rows] == ["C-7e57000b01", "C-7e57000b00"]
     assert all(r["created"] < "2026-10-03" for r in store.checks_in_scope("", 50, "2026-10-03T00:00:00+00:00"))
+
+
+def test_after_the_development_phase_nothing_can_be_left_out(monkeypatch):
+    from checkam import config, testers
+    monkeypatch.setattr(config, "PILOT", False)
+    app.dependency_overrides[admin] = lambda: "admin@local.test"
+    try:
+        _check("C-7e57000c01", "2026-11-29T02:42:00+00:00")
+        c = TestClient(app)
+        assert c.post("/admin/checks/test", json={"check_id": "C-7e57000c01", "test": True}).status_code == 404
+        assert testers.command("wa:someone", "test on") == "" and not testers.active("wa:someone")
+    finally:
+        app.dependency_overrides.clear()
