@@ -1,7 +1,7 @@
 // The door and the frame of the workspace: the sign-in screens, the side menu and the bar at the top.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { api, type LoginResult } from "./api";
-import { L, deskLang, setDeskLang } from "./desk";
+import { api, type LoginResult, type PublicStats } from "./api";
+import { L, deskLang, num, setDeskLang } from "./desk";
 import Logo from "./Logo";
 
 export const ROLE_LABEL: Record<string, string> = { admin: "Administrator", analyst: "CheckAm desk", regulator: "Authority", operator: "Operator fraud team", judge: "Judge" };
@@ -30,6 +30,9 @@ const ICON: Record<string, string> = {
   eye: "M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
   eyeoff: "M4 4l16 16 M9.500 5.900A9 9 0 0 1 12 5.500c6 0 9.500 6.500 9.500 6.500a16 16 0 0 1-2.600 3.300 M6.200 7.700A15.500 15.500 0 0 0 2.500 12S6 18.500 12 18.500a9 9 0 0 0 4-1 M10 10a3 3 0 0 0 4 4",
   out: "M10 4H5v16h5 M14 8l4 4-4 4 M18 12H9",
+  mail: "M3.500 6.500h17v11h-17z M4 7l8 6 8-6",
+  lock: "M6.500 10.500h11v9h-11z M8.500 10.500V8a3.500 3.500 0 0 1 7 0v2.500 M12 14v2",
+  shield: "M12 3l7 3v5c0 4.500-3 8-7 10-4-2-7-5.500-7-10V6z M9 12l2 2 4-4",
 };
 export const Ic = ({ name }: { name: string }) => <svg className="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d={ICON[name]} /></svg>;
 
@@ -49,14 +52,56 @@ export function LangSwitch() {
 const DOTS: [number, number, number][] = [[60, 70, 4], [150, 40, 3], [420, 60, 4], [485, 150, 3], [70, 250, 3], [455, 300, 4], [130, 340, 4], [365, 350, 3], [30, 160, 3], [300, 30, 3]];
 const HIT: [number, number][] = [[255, 190], [160, 145], [345, 120], [375, 225], [275, 290], [165, 250]];
 const JOIN: [number, number][] = [[0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [1, 5], [2, 3]];
+const still = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Reports arriving one by one and joining into a campaign, replayed every few seconds; it leans toward the pointer on a desktop. */
 function Web() {
+  const [round, setRound] = useState(0);
+  const [joined, setJoined] = useState(still() ? HIT.length - 1 : 0);
+  useEffect(() => {
+    if (still()) return;
+    const t = window.setInterval(() => setJoined((n) => {
+      if (n >= HIT.length + 2) { setRound((r) => r + 1); return 0; }
+      return n + 1;
+    }), 900);
+    return () => window.clearInterval(t);
+  }, []);
+  const linked = Math.min(joined, HIT.length - 1);
   return (
-    <svg className="web" viewBox="0 0 520 380" aria-hidden="true" focusable="false">
-      {DOTS.map(([x, y, r], i) => <circle key={i} className="far" cx={x} cy={y} r={r} style={{ animationDelay: `${i * 0.35}s` }} />)}
-      {JOIN.map(([a, b], i) => <line key={i} pathLength={1} x1={HIT[a][0]} y1={HIT[a][1]} x2={HIT[b][0]} y2={HIT[b][1]} style={{ animationDelay: `${0.5 + i * 0.16}s` }} />)}
-      <circle className="ring" cx={255} cy={190} r={26} />
-      {HIT.map(([x, y], i) => <circle key={i} className="near" cx={x} cy={y} r={i ? 7 : 12} style={{ animationDelay: `${0.3 + i * 0.14}s` }} />)}
-    </svg>
+    <div className="web-wrap">
+      <svg className="web" viewBox="0 0 520 380" aria-hidden="true" focusable="false" key={round}>
+        <g className="web-far">{DOTS.map(([x, y, r], i) => <circle key={i} className="far" cx={x} cy={y} r={r} style={{ animationDelay: `${i * 0.35}s` }} />)}</g>
+        <g className="web-near">
+          {JOIN.map(([a, b], i) => (Math.max(a, b) <= linked ? <line key={i} pathLength={1} x1={HIT[a][0]} y1={HIT[a][1]} x2={HIT[b][0]} y2={HIT[b][1]} /> : null))}
+          {linked >= 2 && <circle className="ring" cx={255} cy={190} r={26} />}
+          {HIT.map(([x, y], i) => (i <= linked ? <circle key={i} className={`near${i === linked && i ? " fresh" : ""}`} cx={x} cy={y} r={i ? 7 : 12} /> : null))}
+        </g>
+      </svg>
+      <p className="web-tag" aria-hidden="true"><i />{linked < 1 ? L("One report") : L("{n} reports, one campaign", { n: linked + 1 })}</p>
+    </div>
+  );
+}
+
+/** The public figures, live from the site: what the workspace is built on. */
+function Pulse() {
+  const [s, setS] = useState<PublicStats | null>(null);
+  const [shown, setShown] = useState(0);
+  useEffect(() => { api.publicStats().then(setS).catch(() => setS(null)); }, []);
+  useEffect(() => {
+    if (!s) return;
+    if (still()) { setShown(1); return; }
+    let f = 0;
+    const t = window.setInterval(() => { f = Math.min(1, f + 0.05); setShown(f); if (f >= 1) window.clearInterval(t); }, 30);
+    return () => window.clearInterval(t);
+  }, [s]);
+  if (!s) return null;
+  const items: [number | null | undefined, string][] = [[s.checks, "checks made"], [s.flagged, "flagged as scam or risky"], [s.evidence, "documented scams behind every answer"], [s.alerts, "public alerts"]];
+  return (
+    <dl className="pulse-row" aria-label={L("Live from checkam.me")}>
+      {items.filter(([v]) => typeof v === "number" && v > 0).map(([v, label]) => (
+        <div key={label}><dt>{L(label)}</dt><dd>{num(Math.round((v as number) * shown))}</dd></div>
+      ))}
+    </dl>
   );
 }
 
@@ -80,6 +125,7 @@ export function Login({ onIn }: { onIn: (s: Session) => void }) {
   const [email, setEmail] = useState("");
   const [pw, setPw] = useState("");
   const [err, setErr] = useState("");
+  const [tries, setTries] = useState(0);
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState<Step>("password");
   const [rc, setRc] = useState({ reset_code: "", second_code: "", new_password: "" });
@@ -97,7 +143,7 @@ export function Login({ onIn }: { onIn: (s: Session) => void }) {
   const run = async (f: () => Promise<void>, fallback: string) => {
     setBusy(true);
     setErr("");
-    try { await f(); } catch (e) { setErr(e instanceof TypeError ? "CheckAm cannot be reached. Check your connection and try again." : (e as Error).message || fallback); } finally { setBusy(false); }
+    try { await f(); } catch (e) { setTries((n) => n + 1); setErr(e instanceof TypeError ? "CheckAm cannot be reached. Check your connection and try again." : (e as Error).message || fallback); } finally { setBusy(false); }
   };
   const to = (next: Step) => { setStep(next); setErr(""); setCode(""); setLost(false); };
   const restart = () => { to("password"); setPw(""); };
@@ -133,19 +179,25 @@ export function Login({ onIn }: { onIn: (s: Session) => void }) {
 
   const grouped = (key?.secret.match(/.{1,4}/g) ?? []).join(" ");
   const stage = step === "password" || step === "reset" ? 0 : 1;
-  const problem = err && <p className="gate-err" role="alert">{L(err)}</p>;
+  const problem = err && <p className="gate-err" role="alert" key={err + tries}>{L(err)}</p>;
   const six = (
     <label className="field"><span>{L("6-digit code")}</span>
       <input className="six" value={code} onChange={(e) => digits(e.target.value)} inputMode="numeric" autoComplete="one-time-code" placeholder="••••••" required autoFocus /></label>
   );
   return (
     <div className="gate">
-      <aside className="gate-art">
+      <aside className="gate-art" onPointerMove={(e) => {
+        if (e.pointerType !== "mouse" || still()) return;
+        const r = e.currentTarget.getBoundingClientRect();
+        e.currentTarget.style.setProperty("--px", ((e.clientX - r.left) / r.width - 0.5).toFixed(3));
+        e.currentTarget.style.setProperty("--py", ((e.clientY - r.top) / r.height - 0.5).toFixed(3));
+      }}>
         <a className="brand" href="/"><Logo size={34} /><span>Check<b>Am</b> <small>Intel</small></span></a>
         <Web />
         <div className="gate-say">
           <h1>{L("See the campaign,")}<br /><em>{L("not just the message.")}</em></h1>
           <p>{L("One report is a message. Twenty that share a number are a campaign. The workspace links them, shows the evidence behind every link and lets your team act.")}</p>
+          <Pulse />
         </div>
       </aside>
       <div className="gate-side">
@@ -161,10 +213,10 @@ export function Login({ onIn }: { onIn: (s: Session) => void }) {
               <h2>{L("Sign in to the workspace")}</h2>
               <p className="muted">{L("For verified operators, authorities and fraud teams.")}</p>
               {done && <p role="status" className="gate-ok">{L(done)}</p>}
-              <label className="field"><span>{L("Work email")}</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" placeholder={L("name@organisation.cm")} required autoFocus /></label>
+              <label className="field with-ic"><span>{L("Work email")}</span><Ic name="mail" /><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" placeholder={L("name@organisation.cm")} required autoFocus /></label>
               <Secret label={L("Password")} value={pw} set={setPw} auto="current-password" />
               {problem}
-              <button className="primary" disabled={busy}>{busy ? L("Signing in…") : L("Continue")}</button>
+              <button className={`primary${busy ? " is-busy" : ""}`} disabled={busy}>{busy && <i className="spin" aria-hidden="true" />}{busy ? L("Signing in…") : L("Continue")}</button>
               <p className="gate-foot"><button type="button" className="link" onClick={() => { to("reset"); setDone(""); }}>{L("Forgot your password?")}</button>
                 <span className="muted">{L("No account yet? Your CheckAm administrator opens one for you.")}</span></p>
             </form>
@@ -173,7 +225,7 @@ export function Login({ onIn }: { onIn: (s: Session) => void }) {
             <form onSubmit={send(reset)}>
               <h2>{L("Reset your password")}</h2>
               <p className="muted">{L("Your administrator gives you a one-time reset code in person or by a call. You also need your authenticator app or a recovery code.")}</p>
-              <label className="field"><span>{L("Work email")}</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required /></label>
+              <label className="field with-ic"><span>{L("Work email")}</span><Ic name="mail" /><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required /></label>
               <label className="field"><span>{L("Reset code")}</span><input className="mono" value={rc.reset_code} onChange={(e) => setRc({ ...rc, reset_code: e.target.value })} autoComplete="off" placeholder="xxxx-xxxx-xxxx-xxxx" required /></label>
               <label className="field"><span>{L("Authenticator code or recovery code")}</span><input className="mono" value={rc.second_code} onChange={(e) => setRc({ ...rc, second_code: e.target.value })} autoComplete="one-time-code" /></label>
               <Secret label={L("New password")} value={rc.new_password} set={(v) => setRc({ ...rc, new_password: v })} auto="new-password"
@@ -230,6 +282,7 @@ export function Login({ onIn }: { onIn: (s: Session) => void }) {
               <button type="button" className="primary" onClick={() => onIn(saved.session)}>{L("I have saved them, continue")}</button>
             </div>
           )}
+          <p className="gate-trust"><Ic name="shield" />{L("Two-step sign-in. Every action in the workspace is recorded with its author.")}</p>
         </main>
       </div>
     </div>

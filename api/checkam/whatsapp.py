@@ -134,7 +134,7 @@ TEXT = {
     "en": {"start": "Got a message you are not sure about? I check it and tell you if it is real or a scam, before you pay.\n\n"
                     "*Send me any of these*\n💬 the message, a link or a phone number\n📷 a screenshot or a photo\n🎙️ a voice note\n\n"
                     "*You get back*\n✅ a clear answer\n✅ the reasons\n✅ what to do now",
-           "foot": "Free. No sign-up. Your number is never kept.",
+           "foot": "No sign-up. Your number is never kept.",
            "b_paid": "I already paid", "b_privacy": "My privacy", "b_right": "👍 Good answer", "b_wrong": "👎 It is wrong",
            "busy": "Too many checks from this chat. Try again in {s} s.", "error": "The check failed. Please try again in a minute.",
            "ask": "To decide, I need to know:", "reply": "Answer here in your own words and I check again.",
@@ -155,7 +155,7 @@ TEXT = {
     "fr": {"start": "Vous avez reçu un message et vous avez un doute ? Je le vérifie et je vous dis s'il est vrai ou si c'est une arnaque, avant que vous ne payiez.\n\n"
                     "*Envoyez-moi*\n💬 le message, un lien ou un numéro\n📷 une capture d'écran ou une photo\n🎙️ un message vocal\n\n"
                     "*Vous recevez*\n✅ une réponse claire\n✅ les raisons\n✅ quoi faire maintenant",
-           "foot": "Gratuit. Sans inscription. Numéro jamais conservé.",
+           "foot": "Sans inscription. Numéro jamais conservé.",
            "b_paid": "J'ai déjà payé", "b_privacy": "Ma vie privée", "b_right": "👍 Bonne réponse", "b_wrong": "👎 C'est faux",
            "busy": "Trop de vérifications depuis cette conversation. Réessayez dans {s} s.", "error": "La vérification a échoué. Réessayez dans une minute.",
            "ask": "Pour trancher, j'ai besoin de savoir :", "reply": "Répondez ici avec vos mots et je vérifie à nouveau.",

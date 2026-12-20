@@ -1,4 +1,7 @@
 """A follow-up continues a case: it is never counted as another check, and never counts as evidence against itself."""
+import json
+import re
+
 import pytest
 
 from checkam import agents, store, telegram
@@ -74,10 +77,31 @@ def test_a_follow_up_is_not_evidence_against_itself():
     text = MSG.format(n="E5").replace("655 44 33 22", "651 90 80 71")
     first = check(text)
     again = check(text, sender="651 90 80 72", follows=first["check_id"])
-    told = " ".join(f["claim"] for f in again["findings"] if f["tool"] == "number_history")
-    other = check(text + " Vite svp")  # another person, another event: now the earlier case does count
-    assert "number_history" in {f["tool"] for f in other["findings"]}
-    assert told != " ".join(f["claim"] for f in other["findings"] if f["tool"] == "number_history")
+    assert "CheckAm l'a vu" not in " ".join(f["claim"] for f in again["findings"] if f["tool"] == "number_history")
+
+
+def earlier_check(check_id, day, n):
+    """Another risky message naming the same number, stored as if checked on that day."""
+    row = dict(store.conn().execute("SELECT * FROM checks WHERE id = ?", (check_id,)).fetchone())
+    for k in ("numbers", "links", "scam_types", "carriers"):
+        row[k] = json.loads(row[k] or "[]")
+    phone = re.search(r"\[PHONE[^\]]*\]", row["masked_text"]).group(0)
+    row.update(id=f"C-0ld{n:07d}", created=f"{day}T09:00:00+00:00", masked_text=f"Gagnant numero {n} du jeu, payez les frais au {phone} avant ce soir",
+               verdict="scam", case_id=None, superseded_by=None)
+    store.save_check(row)
+
+
+def test_checkams_own_past_answers_count_only_from_different_days():
+    """Two messages in one sitting cannot make a number look known; the same number back on another day can."""
+    text = MSG.format(n="F6").replace("655 44 33 22", "651 90 80 75")
+    first = check(text)
+    earlier_check(first["check_id"], "2026-11-02", 1)
+    one_day = check(text + " Vite svp")
+    assert "CheckAm l'a vu" not in " ".join(f["claim"] for f in one_day["findings"] if f["tool"] == "number_history")
+    earlier_check(first["check_id"], "2026-11-09", 2)
+    two_days = check(text + " Urgent svp")
+    said = " ".join(f["claim"] for f in two_days["findings"] if f["tool"] == "number_history")
+    assert re.search(r"CheckAm l'a vu dans \d+ autres messages à risque", said) and "signalé comme arnaque" not in said
 
 
 def test_an_archived_case_is_counted_once():

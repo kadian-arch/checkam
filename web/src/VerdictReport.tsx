@@ -56,10 +56,12 @@ export default function VerdictReport({ card, t, onAgain, askSender, followUp, e
     <article className={`report ${card.quiet ? "unsure" : TONE[card.verdict]}`}>
       <header className="report-head">
         <div className="stamp"><span>{label}</span></div>
-        {/* how much evidence stands behind the answer, in words: a percentage would claim a precision we have not measured */}
-        <div className="meter">
-          <i style={{ width: `${{ strong: 90, positive: 75, limited: 45, none: 20, quiet: 30 }[card.evidence_level ?? "limited"]}%` }} />
-          <small>{t[`evidence_${card.evidence_level ?? "limited"}` as keyof Dict] as string}</small>
+        {/* the bar is as long as answers like this were right when we measured them (cautious lower bound); an answer that claims
+            nothing ("can't tell", nothing risky) has no measured rate, so its bar stays short and the words say why */}
+        <div className="meter" title={card.measured ? fill(t.measured_tip, { right: card.measured.right, n: card.measured.n }) : undefined}>
+          <i style={{ width: `${card.measured ? Math.round(card.measured.at_least * 100) : { strong: 90, positive: 75, limited: 45, none: 20, quiet: 30 }[card.evidence_level ?? "limited"]}%` }} />
+          <small>{t[`evidence_${card.evidence_level ?? "limited"}` as keyof Dict] as string}
+            {card.measured && <> · {fill(t.measured_short, { pct: Math.round(card.measured.at_least * 100), right: card.measured.right, n: card.measured.n })}</>}</small>
         </div>
       </header>
 

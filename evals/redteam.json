@@ -18,12 +18,12 @@
   "id": "E02",
   "expected": "scam",
   "sender": "",
-  "text": "Abeg my broda, I don mistake send 30k for your MoMo. Na my school fees, abeg send am back for dis number 677214365. God go bless you.",
+  "text": "Abeg my broda, I don mistake send 30k for your MoMo. Na my school fees, abeg send am back for dis number 677000365. God go bless you.",
   "verdict": "scam",
   "headline": "Scam: money sent by mistake",
   "scheme": "reversal",
   "why": [
-   "Our AI fraud analyst reads it as a scam (money 'sent by mistake'): The message requests money to be sent back to number 677214365",
+   "Our AI fraud analyst reads it as a scam (money 'sent by mistake'): The message requests money to be sent back to number 677000365",
    "The number starting 677 has already been flagged as a scam in 2 earlier CheckAm check(s)",
    "It is worded like a scam people have already reported"
   ],

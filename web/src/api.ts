@@ -1,5 +1,8 @@
 import { testHeader } from "./tester";
 
+/** How often answers like this were right when measured: at_least is the cautious lower bound, never the raw rate. */
+export type Measured = { right: number; n: number; at_least: number; run: string };
+
 export type Evidence = { table: string; id: string; detail?: string; text?: string; operator?: string; kind?: string; only_in_yours?: string[]; similarity?: number; members?: string[]; count?: number; verdict?: string };
 export type Why = { text: string; weight: "strong" | "medium" | "weak"; evidence: Evidence[] };
 export type TraceLine = {
@@ -10,7 +13,7 @@ export type Verdict = "scam" | "suspicious" | "looks_genuine" | "cant_tell";
 export type Radar = { days: number; checks: number; flagged: number; top: { scheme: string; n: number }[] };
 export type PublicStats = { checks: number; flagged: number; alerts: number; evidence?: number | null; radar?: Radar; retention?: { keep_months: number; archive_months: number } };
 export type Card = {
-  check_id: string; run_id: string; verdict: Verdict; confidence: number; evidence_level?: "strong" | "positive" | "limited" | "none" | "quiet"; quiet?: boolean; nothing?: boolean; headline: string;
+  check_id: string; run_id: string; verdict: Verdict; confidence: number; measured?: Measured | null; evidence_level?: "strong" | "positive" | "limited" | "none" | "quiet"; quiet?: boolean; nothing?: boolean; headline: string;
   explain: string; why: Why[]; language: string; do_now: string[]; dont: string[]; questions?: string[]; ask_sender?: boolean; genuine_twin: Evidence | null;
   campaign: { id: string; size: number } | null; rounds: number; trace: TraceLine[]; error?: string;
   receipt?: { id: string; url: string }; cached?: number; scheme?: string | null; image_note?: string; qr_note?: string;
@@ -182,7 +185,8 @@ export const api = {
   sameStory: (t: string) => call<{ available: boolean; groups: any[] }>("/analyst/same-story", {}, t),
   campaigns: (t: string) => call<{ campaigns: any[]; checks: any }>("/analyst/campaigns", {}, t),
   dossier: (t: string, id: string, lang = "en") => call<any>(`/analyst/campaigns/${id}?lang=${lang}`, {}, t),
-  checks: (t: string) => call<{ checks: any[]; stats: any }>("/analyst/checks", {}, t),
+  checks: (t: string, before = "") => call<{ checks: any[]; more?: boolean; pilot?: boolean; stats: any }>(`/analyst/checks${before ? `?before=${encodeURIComponent(before)}` : ""}`, {}, t),
+  adminTestCheck: (t: string, check_id: string, test: boolean) => call<{ changed: number; checks_before: number; checks_after: number }>("/admin/checks/test", { method: "POST", body: JSON.stringify({ check_id, test }) }, t),
   publish: (t: string, body: any) => call<any>("/analyst/alerts", { method: "POST", body: JSON.stringify(body) }, t),
   afterAction: (b: { acted: string; verdict: string; scheme: string; brands: string[]; why: string[]; language: string }) =>
     call<{ steps: string[] }>("/advice/after", { method: "POST", body: JSON.stringify(b) }),

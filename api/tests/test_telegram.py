@@ -14,7 +14,7 @@ def test_chat_is_rate_limited_and_start_needs_no_check(monkeypatch):
     monkeypatch.setattr(telegram, "_check", lambda *a: ran.append(a))
     monkeypatch.setattr(telegram.threading, "Thread", lambda target, args, daemon: type("T", (), {"start": lambda self: target(*args)})())
     telegram.handle({"message": {"chat": {"id": 991}, "from": {"language_code": "en"}, "text": "/start"}})
-    assert ran == [] and "Forward me" in sent[-1]
+    assert ran == [] and "Send me any of these" in sent[-1]
     for _ in range(12):
         telegram.handle({"message": {"chat": {"id": 991}, "from": {"language_code": "en"}, "text": "Send 5000 to 677000000"}})
     assert len(ran) == 8 and "Too many checks" in sent[-1]
@@ -155,3 +155,13 @@ def test_a_failure_inside_the_bot_is_logged_and_never_raised(monkeypatch, capsys
     monkeypatch.setattr(telegram, "_handle", lambda update: 1 / 0)
     telegram.handle({"message": {"chat": {"id": 1}, "text": "hi"}})
     assert "ZeroDivisionError" in capsys.readouterr().err
+
+
+def test_a_greeting_gets_the_welcome_not_improvised_small_talk(monkeypatch):
+    sent = []
+    monkeypatch.setattr(telegram, "_send", lambda chat, text, *a, **k: sent.append(text))
+    monkeypatch.setattr(telegram.assistant, "reply", lambda *a, **k: "Hello! I'm CheckAm, your scam-spotting assistant.")
+    for said, word in (("hello", "Send me any of these"), ("Bonjour CheckAm !", "Envoyez-moi"), ("hi", "Send me any of these")):
+        telegram.handle({"message": {"chat": {"id": 992}, "from": {"language_code": "en"}, "text": said}})
+        assert word in sent[-1] and "scam-spotting" not in sent[-1]
+    assert telegram.greeting("hello, can you check this: send 5000 to 677000000") == ""

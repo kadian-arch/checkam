@@ -36,7 +36,6 @@
   "verdict_suspicious": "Be careful",
   "verdict_looks_genuine": "Looks genuine",
   "verdict_cant_tell": "Need more details",
-  "confidence": "confidence",
   "evidence_strong": "Strong evidence",
   "evidence_positive": "Positive signs",
   "evidence_limited": "Limited evidence: confirm at the source",
@@ -579,5 +578,9 @@
   "chats_telegram": "Open Telegram",
   "chats_scan": "Scan with your phone",
   "chats_qr": "QR code that opens CheckAm on WhatsApp",
-  "test_mode": "Test mode: your checks are answered but not counted. Open checkam.me/?test=off to end it."
+  "test_mode": "Test mode: your checks are answered but not counted. Open checkam.me/?test=off to end it.",
+  "measured_short": "right ≥{pct}% in our tests",
+  "measured_tip": "Answers like this were right in {right} of {n} of our tests",
+  "measured_label": "Right in our tests",
+  "measured_long": "at least {pct}% ({right} of {n} answers like this)"
 }

@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
-from . import crowd, forensics, ids, notices, numbering, timeline, advice, claims, config, learned, ledger, privacy, store, wording
+from . import accuracy, advice, claims, config, crowd, forensics, ids, learned, ledger, notices, numbering, privacy, store, timeline, wording
 from .adapters import linkcheck, linkopen, memory, nvidia, ocr, qr, scout, world
 from .adapters.data import data
 from .similarity import containment, cosine, is_near_copy, jaccard, norm, shingles, words, stored_shingles
@@ -871,7 +871,9 @@ def _tool_number_history(case: Case, trace: Trace) -> list[Finding]:
             if not (key[:200] in mine or mine[:200] in key) and key not in seen_texts:
                 seen_texts.add(key)
                 distinct.append(p)
-        prior = distinct
+        # CheckAm's own past answers are not reports: they count only when the number came back in different
+        # messages on different days, so two messages sent in one sitting cannot make a number look known
+        prior = distinct if len({p["created"][:10] for p in distinct}) >= 2 else []
         total = len(reps) + len(alr)
         f_ = case.facts
         if prior and not total and not (risky_asks(f_) or f_.get("promise") or f_["links"] or f_["asks"]):
@@ -883,11 +885,14 @@ def _tool_number_history(case: Case, trace: Trace) -> list[Finding]:
             fr = case.language == "fr"
             said = [L(case, f"reported as a scam {_times(len(reps))}", f"signalé comme arnaque {_times(len(reps), 'fr')}")] if reps else []
             said += [L(case, f"named in {len(alr)} public warning{'s' if len(alr) != 1 else ''}", f"cité dans {len(alr)} alerte{'s' if len(alr) != 1 else ''} publique{'s' if len(alr) != 1 else ''}")] if alr else []
-            said += [L(case, f"flagged as a scam in {len(prior)} earlier CheckAm check{'s' if len(prior) != 1 else ''}", f"signalé comme arnaque dans {len(prior)} vérification{'s' if len(prior) != 1 else ''} CheckAm précédente{'s' if len(prior) != 1 else ''}")] if prior else []
+            seen = L(case, f"CheckAm has seen it in {len(prior)} other risky messages", f"CheckAm l'a vu dans {len(prior)} autres messages à risque") if prior else ""
             when = timeline.Timeline.of([r.get("submitted_month") for r in reps], [a.get("date_published") for a in alr], [p["created"] for p in prior]).sentence(case.language)
-            out.append(Finding(_fid(), "number_history",
-                               (f"Le numéro commençant par {n['prefix']} a déjà été " if fr else f"The number starting {n['prefix']} has already been ")
-                               + (" et " if fr else " and ").join(said) + (f" ({when})" if when else ""),
+            if said:
+                text = ((f"Le numéro commençant par {n['prefix']} a déjà été " if fr else f"The number starting {n['prefix']} has already been ")
+                        + (" et " if fr else " and ").join(said) + (("; " + seen) if seen else "") + (f" ({when})" if when else ""))
+            else:
+                text = (f"Le numéro commençant par {n['prefix']} : " if fr else f"The number starting {n['prefix']}: ") + seen + (f" ({when})" if when else "")
+            out.append(Finding(_fid(), "number_history", text,
                                "scam", "strong" if total else "medium", ev, verify={"kind": "number", "code": code, "count": total}))
         else:
             heard = _crowd_finding(case, "number", code, f"The number starting {n['prefix']}", f"Le numéro commençant par {n['prefix']}", trace)
@@ -2557,6 +2562,8 @@ def report(case: Case, verdict: str, confidence: float, trace: Trace) -> dict:
     card = {
         "novelty": novelty, "unfamiliar": unfamiliar,
         "check_id": case.check_id, "run_id": case.run_id, "verdict": verdict, "confidence": round(confidence, 2), "evidence_level": level, "quiet": quiet,
+        # how often answers like this were right when measured (accuracy.py), never a formula
+        "measured": None if quiet else accuracy.measured(verdict, [f.public() for f in case.findings]),
         "headline": headline, "explain": explain, "why": why, "language": lang,
         "do_now": do_now, "dont": dont, "scheme": scheme, "scheme_note": scheme_note,
         # when the agents cannot decide yet, the questions that would let them

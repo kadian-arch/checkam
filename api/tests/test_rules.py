@@ -199,6 +199,9 @@ def test_our_own_earlier_doubt_never_makes_a_message_that_asks_nothing_risky():
     from checkam.trace import Trace
     store.save_check({"id": "C-prev0002", "created": store.now(), "masked_text": "x", "verdict": "suspicious", "confidence": 0.6, "language": "fr",
                       "numbers": ["677-pknfzt"], "links": [], "scam_types": [], "campaign_id": None, "run_id": "r", "channel": "text"})
+    # our own past answers count only from different days: the number came back a week earlier in another message
+    store.save_check({"id": "C-prev0003", "created": "2026-11-02T09:00:00+00:00", "masked_text": "y autre message", "verdict": "suspicious", "confidence": 0.6, "language": "fr",
+                      "numbers": ["677-pknfzt"], "links": [], "scam_types": [], "campaign_id": None, "run_id": "r", "channel": "text"})
     tr = Trace(echo=False)
     quiet = "Bonjour tantine, on se voit dimanche"
     case = agents.Case(tr.run_id, quiet, agents.intake(quiet, tr, sender="+237 677 55 66 77"))

@@ -198,11 +198,12 @@ def _scope_sql(operator: str, where_word: str = "WHERE") -> tuple[str, tuple]:
     return f"{where_word} (operator = ? OR carriers LIKE ?)", (operator, f'%"{operator}"%')
 
 
-def checks_in_scope(operator: str = "", limit: int = 100) -> list[dict]:
-    """Recent checks, only those of one operator when an operator account asks."""
-    if not operator:
-        return recent_checks(limit)
+def checks_in_scope(operator: str = "", limit: int = 100, before: str = "") -> list[dict]:
+    """Recent checks, newest first, only those of one operator when an operator account asks. `before` pages back in time:
+    it returns the checks made before that moment, so the whole store can be read a page at a time."""
     sql, args = _scope_sql(operator)
+    if before:
+        sql, args = f"{sql} {'AND' if sql else 'WHERE'} created < ?", (*args, before)
     rows = conn().execute(f"SELECT * FROM checks {sql} ORDER BY created DESC LIMIT ?", (*args, limit)).fetchall()
     return [{**dict(r), "numbers": _list(r["numbers"]), "links": _list(r["links"]), "scam_types": _list(r["scam_types"])} for r in rows]
 

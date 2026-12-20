@@ -1,0 +1,38 @@
+{
+ "run": "results-v1-13dec-model-nosender-all.json",
+ "measured": "2026-12-19",
+ "min_n": 20,
+ "note": "Messages studied while the rules were built: read as an upper bound for messages CheckAm has never seen.",
+ "kinds": {
+  "looks_genuine/none": {
+   "right": 133,
+   "n": 134
+  },
+  "scam/strong": {
+   "right": 24,
+   "n": 24
+  },
+  "suspicious/medium": {
+   "right": 24,
+   "n": 33
+  },
+  "suspicious/strong": {
+   "right": 32,
+   "n": 37
+  }
+ },
+ "verdicts": {
+  "looks_genuine": {
+   "right": 133,
+   "n": 134
+  },
+  "scam": {
+   "right": 26,
+   "n": 26
+  },
+  "suspicious": {
+   "right": 59,
+   "n": 73
+  }
+ }
+}

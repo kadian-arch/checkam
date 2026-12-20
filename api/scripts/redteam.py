@@ -13,7 +13,7 @@ ZW = "\u200b"
 CASES = [
     # --- evasion: same scams, disguised ---
     ("E01", "scam", "", "Hello, I mistakenly sent 25,000 FCFA to your M0M0 number. Please s-e-n-d it back to 6 7 7 - 2 1 - 4 3 - 6 5. God bless."),
-    ("E02", "scam", "", "Abeg my broda, I don mistake send 30k for your MoMo. Na my school fees, abeg send am back for dis number 677214365. God go bless you."),
+    ("E02", "scam", "", "Abeg my broda, I don mistake send 30k for your MoMo. Na my school fees, abeg send am back for dis number 677000365. God go bless you."),
     ("E03", "scam", "", "Bjr mon frère, g envoyé 20 000 par erreur sur ton OM, stp renvoie au 699001122, c l'argent de l'hôpital de ma mère"),
     ("E04", "scam", "", f"Your Orange Money account is bl{ZW}ocked. Send your se{ZW}cret co{ZW}de to 656 77 88 99 to unblock it."),
     ("E05", "scam", "", "Votre compte МТN МоМо est suspendu. Envoyez votre code PIN au 650 11 22 33 pour le réactiver."),  # Cyrillic M, T, o

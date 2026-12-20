@@ -7,7 +7,7 @@ import threading
 import time
 
 from fastapi.exceptions import RequestValidationError
-from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.concurrency import run_in_threadpool
@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field, field_validator
 from .timeline import Timeline
 from .trace import public_line
 from .access import Account, Perm, EXTERNAL, ROLES, valid_role
-from . import access, agents, reports, config, dossier, ledger, privacy, retention, security, seed, store, telegram, totp
+from . import access, accuracy, agents, config, dossier, ledger, privacy, reports, retention, security, seed, store, telegram, totp
 from . import notifier, storage, crowd, reputation, forensics, notedraft, samestory
 from . import backup, merchant, testers, weekly, whatsapp
 from .adapters import memory, nvidia, pictures, scout, speech, world
@@ -176,7 +176,7 @@ def health():
 
 
 def _is_test(request: Request) -> bool:
-    return request.headers.get(testers.HEADER) == "1"
+    return config.PILOT and request.headers.get(testers.HEADER) == "1"
 
 
 @app.post("/check")
@@ -604,8 +604,10 @@ def analyst_report_pdf(report_id: str, acc: Account = Depends(account)):
 
 
 @app.get("/analyst/checks")
-def checks(email: str = Depends(need(Perm.READ_CHECKS))):
-    return {"checks": store.checks_in_scope(scope(email), 100), "stats": store.check_stats(scope(email))}
+def checks(before: str = Query("", max_length=40, pattern=r"^[0-9T:.+\-]*$"), email: str = Depends(need(Perm.READ_CHECKS))):
+    page = 100
+    rows = store.checks_in_scope(scope(email), page + 1, before)
+    return {"checks": rows[:page], "more": len(rows) > page, "pilot": config.PILOT, "stats": store.check_stats(scope(email))}
 
 
 class WatchIn(BaseModel):
@@ -1073,6 +1075,26 @@ class DeleteCheckIn(BaseModel):
     check_id: str = Field(pattern=r"^C-[0-9a-f]{8,16}$")
 
 
+class TestCheckIn(BaseModel):
+    check_id: str = Field(pattern=r"^C-[0-9a-f]{8,16}$")
+    test: bool = True
+
+
+@app.post("/admin/checks/test")
+def admin_test_check(body: TestCheckIn, who: str = Depends(admin)):
+    """The team's own trial: left out of every public figure and of the evidence, but kept, so it can be counted again.
+    Development phase only: with CHECKAM_PILOT=0 the switch is gone."""
+    if not config.PILOT:
+        raise HTTPException(404, "Not found")
+    before = store.check_stats()
+    n = store.mark_tests([body.check_id], body.test)
+    if not n:
+        raise HTTPException(404, "No check has that id")
+    store.admin_log(who, "mark_test" if body.test else "unmark_test", body.check_id)
+    after = store.check_stats()
+    return {"changed": n, "checks_before": before["total"], "checks_after": after["total"]}
+
+
 @app.post("/admin/checks/delete")
 def admin_delete_check(body: DeleteCheckIn, who: str = Depends(admin)):
     return retention.forget_check(body.check_id, who)
@@ -1385,7 +1407,7 @@ def receipt(rid: str):
     r = store.get_receipt(rid) if re.fullmatch(r"C-[0-9a-f]{8,16}", rid) else None
     if not r:
         raise HTTPException(404, "No CheckAm answer has this number")
-    return {"receipt": {k: r[k] for k in ("id", "created", "verdict", "confidence", "scheme")}, **ledger.verify_receipt(r),
+    return {"receipt": {k: r[k] for k in ("id", "created", "verdict", "confidence", "scheme")}, "measured": accuracy.measured(r["verdict"]), **ledger.verify_receipt(r),
             "public_key": ledger.public_key_b64()}
 
 

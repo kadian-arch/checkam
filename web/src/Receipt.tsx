@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { fill, LANGS, pickLang, type Lang } from "./i18n";
 import Logo from "./Logo";
 
-type R = { receipt: { id: string; created: string; verdict: string; confidence: number; scheme: string | null }; valid: boolean; reason?: string };
+type R = { receipt: { id: string; created: string; verdict: string; confidence: number; scheme: string | null }; measured?: { right: number; n: number; at_least: number } | null; valid: boolean; reason?: string };
 
 const TONE: Record<string, string> = { scam: "danger", suspicious: "caution", looks_genuine: "safe", cant_tell: "unsure" };
 
@@ -59,7 +59,7 @@ export default function Receipt({ id }: { id: string }) {
             <dl className="rc-facts">
               <div><dt>{t.rc_number}</dt><dd className="mono">{r.receipt.id}</dd></div>
               <div><dt>{t.rc_when}</dt><dd>{when}</dd></div>
-              <div><dt>{t.confidence}</dt><dd>{Math.round(r.receipt.confidence * 100)}{lang === "fr" ? " %" : "%"}</dd></div>
+              {r.measured && <div><dt>{t.measured_label}</dt><dd>{fill(t.measured_long, { pct: Math.round(r.measured.at_least * 100), right: r.measured.right, n: r.measured.n })}</dd></div>}
             </dl>
             {r.valid && (
               <form className="rc-match" onSubmit={(e) => { e.preventDefault(); if (text.trim()) match(); }}>
