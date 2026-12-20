@@ -881,6 +881,25 @@ def mark_tests(check_ids: list[str], test: bool) -> int:
     return done
 
 
+def case_rows(check_id: str) -> list[dict]:
+    """Every saved check of the case this check belongs to: the first message and its follow-ups."""
+    r = conn().execute("SELECT case_id FROM checks WHERE id = ?", (check_id,)).fetchone()
+    if not r:
+        return []
+    case = r["case_id"] or check_id
+    return [dict(x) for x in conn().execute("SELECT * FROM checks WHERE id = ? OR id = ? OR case_id = ? ORDER BY created", (check_id, case, case)).fetchall()]
+
+
+def trial_ids() -> list[str]:
+    """Checks and cases the team left out as its own trials, as the campaign graph knows them."""
+    out: set[str] = set()
+    for r in conn().execute("SELECT id, case_id FROM checks WHERE test IS NOT NULL").fetchall():
+        out.add(r["id"])
+        if r["case_id"]:
+            out.add(r["case_id"])
+    return sorted(out)
+
+
 def delete_check(check_id: str) -> dict:
     """Remove one saved check and what hangs off it (its signed-answer record, review flags). Answers are cached by
     message, not by check, so the cache is cleared too."""

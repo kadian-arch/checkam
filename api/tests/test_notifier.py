@@ -36,7 +36,8 @@ def test_a_failing_channel_never_stops_the_others_or_the_caller(monkeypatch):
     store.add_analyst("dk2@mail.example", "a long enough passphrase", "Dk", "CheckAm", role="analyst")
     assert store.mail_confirm("dk2@mail.example", store.mail_code_issue("dk2@mail.example", "en"))
     notifier.dispatch("desk", "hello", "A-2", wait=True)
-    assert len(good.sent) == 1 and good.sent[0][0] == "desk" and good.sent[0][2].startswith("CheckAm: ")
+    assert good.sent and all(x[0] == "desk" and len(x[1]) == 1 and x[2].startswith("CheckAm: ") for x in good.sent)  # one message a person
+    assert "dk2@mail.example" in [x[1][0] for x in good.sent]
 
 
 def test_with_no_channel_set_up_nothing_is_sent(monkeypatch):

@@ -32,11 +32,11 @@ SITE = config.env("CHECKAM_PUBLIC_URL", "https://checkam.me")
 SUBJECT_PREFIX = "CheckAm"
 LOGO = Path(__file__).resolve().parent / "assets" / "mail-logo.png"
 TEXT = {
-    "en": {"tag": "Fraud intelligence for Cameroon", "label": "Workspace notice", "open": "Open the workspace", "sign_in": "Sign in to read it:",
+    "en": {"tag": "Fraud intelligence for Cameroon", "label": "Workspace notice", "hello": "Hello {name},", "hello_anyone": "Hello,", "open": "Open the workspace", "sign_in": "Sign in to read it:",
            "why": "You receive this because you turned on email for your CheckAm workspace account. You can turn it off in the workspace, under Notifications.",
            "code_label": "Confirm your email", "code_text": "Type this code in the workspace to receive your notices and weekly reports by email.",
            "code_life": "The code works for 15 minutes. If you did not ask for it, ignore this message and nothing will be sent to you.", "code_why": "Sent because someone signed in to this CheckAm account asked for a code.", "code_subject": "Your CheckAm confirmation code"},
-    "fr": {"tag": "Analyse de la fraude pour le Cameroun", "label": "Avis de l'espace de travail", "open": "Ouvrir l'espace de travail", "sign_in": "Connectez-vous pour le lire :",
+    "fr": {"tag": "Analyse de la fraude pour le Cameroun", "label": "Avis de l'espace de travail", "hello": "Bonjour {name},", "hello_anyone": "Bonjour,", "open": "Ouvrir l'espace de travail", "sign_in": "Connectez-vous pour le lire :",
            "why": "Vous recevez ce message parce que vous avez activé les e-mails de votre compte CheckAm. Vous pouvez les désactiver dans l'espace de travail, sous Notifications.",
            "code_label": "Confirmez votre e-mail", "code_text": "Tapez ce code dans l'espace de travail pour recevoir vos avis et vos rapports hebdomadaires par e-mail.",
            "code_life": "Le code est valable 15 minutes. Si vous ne l'avez pas demandé, ignorez ce message et rien ne vous sera envoyé.", "code_why": "Envoyé parce qu'une personne connectée à ce compte CheckAm a demandé un code.", "code_subject": "Votre code de confirmation CheckAm"},
@@ -78,15 +78,43 @@ def _page(lang: str, label: str, body: str, foot: str) -> str:
 </table></td></tr></table></body></html>"""
 
 
-def render(text: str, link: str = "", lang: str = "en") -> tuple[str, str]:
-    """The same message as plain text and as a branded HTML page, so a mail client that cannot show HTML still reads it."""
+def first_name(email: str) -> str:
+    """How an email greets its reader: the first word of the name on the account, or nothing when it has none."""
+    row = next((a for a in store.list_analysts() if a["email"] == email.lower()), None)
+    name = " ".join(((row or {}).get("name") or "").split())
+    return name.split(" ")[0] if name else ""
+
+
+def link_url(link: str = "") -> str:
+    """Where the button goes: the reports page, one alert or one piece of feedback, or the workspace."""
+    if link == "reports":
+        return f"{SITE}/analyst?open=reports"
+    return f"{SITE}/analyst" + (f"?alert={link}" if link else "")
+
+
+def render(text: str, link: str = "", lang: str = "en", name: str = "", notice: dict | None = None) -> tuple[str, str]:
+    """The same message as plain text and as a branded HTML page, so a mail client that cannot show HTML still reads it.
+    notice, when given, is the full email in this language: label, title, paragraphs, facts (label, value) and the button's words.
+    Without it the one-line text is the whole message."""
     lang = lang if lang in TEXT else "en"
     t = TEXT[lang]
-    url = f"{SITE}/analyst" + (f"?alert={link}" if link else "")
-    plain = f"CheckAm\n\n{text}\n\n{t['sign_in']} {url}\n\n{t['why']}"
-    body = f"""<p style="margin:0 0 26px;font-size:20px;line-height:29px;font-weight:600">{html.escape(text)}</p>
-<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:#0f1620;border-radius:8px"><a href="{html.escape(url)}" style="display:inline-block;padding:14px 26px;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600">{html.escape(t["open"])}</a></td></tr></table>"""
-    return plain, _page(lang, t["label"], body, t["why"])
+    n = notice or {}
+    url = link_url(link)
+    hello = t["hello"].format(name=name) if name else t["hello_anyone"]
+    title, lines = n.get("title") or text, n.get("lines") or []
+    facts = [(f[0], f[1], f[2] if len(f) > 2 else "") for f in n.get("facts") or []]  # (label, figure, an optional quieter note under the figure)
+    button = n.get("button") or t["open"]
+    plain = "\n\n".join(["CheckAm", hello, title, *lines, *(["\n".join(f"{k}{' :' if lang == 'fr' else ':'} {v}{f' ({note})' if note else ''}" for k, v, note in facts)] if facts else []),
+                          (f"{button}{' :' if lang == 'fr' else ':'} {url}" if n.get("button") else f"{t['sign_in']} {url}"), *([n["after"]] if n.get("after") else []), t["why"]])
+    rows = "".join(f"""<tr><td style="padding:12px 16px;border-top:1px solid #e6e2d8;color:#3d4858;font-size:14px;line-height:20px">{html.escape(k)}</td>
+<td align="right" style="padding:12px 16px;border-top:1px solid #e6e2d8;font-size:16px;line-height:20px;font-weight:700;color:#0f1620">{html.escape(v)}{f'<div style="font-size:12px;line-height:17px;font-weight:400;color:#5f6b7b">{html.escape(note)}</div>' if note else ''}</td></tr>""" for k, v, note in facts)
+    table = f"""<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 26px;background:#f6f4ef;border-radius:10px;border-collapse:separate">{rows}</table>""" if facts else ""
+    paras = "".join(f'<p style="margin:0 0 18px;font-size:15px;line-height:23px;color:#2b3442">{html.escape(x)}</p>' for x in lines)
+    after = f'<p style="margin:22px 0 0;font-size:13px;line-height:20px;color:#5f6b7b">{html.escape(n["after"])}</p>' if n.get("after") else ""
+    body = f"""<p style="margin:0 0 14px;font-size:15px;line-height:22px;color:#2b3442">{html.escape(hello)}</p>
+<p style="margin:0 0 18px;font-size:20px;line-height:29px;font-weight:600">{html.escape(title)}</p>{paras}{table}
+<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:#0f1620;border-radius:8px"><a href="{html.escape(url)}" style="display:inline-block;padding:14px 26px;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600">{html.escape(button)}</a></td></tr></table>{after}"""
+    return plain, _page(lang, n.get("label") or t["label"], body, t["why"])
 
 
 def render_code(code: str, lang: str = "en") -> tuple[str, str, str]:
@@ -181,19 +209,23 @@ def by_language(emails: list[str]) -> dict[str, list[str]]:
     return out
 
 
-def _deliver(audience: str, text: str, link: str, fr: str = "") -> None:
+def _deliver(audience: str, text: str, link: str, fr: str = "", notices: dict | None = None) -> None:
+    """notices holds the full email per language ({"en": {...}, "fr": {...}}); each person is greeted by name in the language they chose."""
     channels = [c for c in CHANNELS if c.enabled()]
     if not channels:
         return
+    notices = notices or {}
     groups = by_language(recipients(audience))
     for c in channels:
         for lang, emails in (groups.items() if c.by_person else [("en", [])]):
-            said = fr if lang == "fr" and fr else text
-            plain, page = render(said, link, lang)
-            try:
-                c.send(audience, emails, f"{SUBJECT_PREFIX}: {said}"[:120], plain, page)
-            except Exception as e:   # a failed channel must never stop the others or the request
-                log.warning("notification by %s failed: %s", c.name, type(e).__name__)
+            said, n = (fr if lang == "fr" and fr else text), notices.get(lang)
+            subject = (n or {}).get("subject") or f"{SUBJECT_PREFIX}: {said}"
+            for to in (emails if c.by_person else [None]):
+                plain, page = render(said, link, lang, first_name(to) if to else "", n)
+                try:
+                    c.send(audience, [to] if to else [], subject[:120], plain, page)
+                except Exception as e:   # a failed channel must never stop the others or the request
+                    log.warning("notification by %s failed: %s", c.name, type(e).__name__)
 
 
 def can_mail() -> bool:
@@ -211,9 +243,9 @@ def send_code(email: str, code: str, lang: str) -> bool:
         return False
 
 
-def dispatch(audience: str, text: str, link: str = "", wait: bool = False, fr: str = "") -> None:
+def dispatch(audience: str, text: str, link: str = "", wait: bool = False, fr: str = "", notices: dict | None = None) -> None:
     """Fire and forget. wait=True is for tests."""
-    t = threading.Thread(target=_deliver, args=(audience, text, link, fr), daemon=True)
+    t = threading.Thread(target=_deliver, args=(audience, text, link, fr, notices), daemon=True)
     t.start()
     if wait:
         t.join()

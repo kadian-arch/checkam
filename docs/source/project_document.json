@@ -323,7 +323,7 @@
   },
   {
    "kind": "para",
-   "text": "CheckAm is a fraud protection and fraud intelligence platform for Cameroon, in English and French. Pidgin English is understood but is not a display language. For a person it answers one question: is this message, link, phone number, screenshot or story a fraud? A person can check something that reached them by any channel (SMS, a call that they describe, WhatsApp, social media, email or someone in person), and it can be any kind of fraud, for example mobile money \"sent by mistake\" and \"account blocked\" messages, fake jobs and scholarships, impersonation of operators and officials, investment and prize schemes, fake sellers and parcels, romance and phishing. A person submits a message, a link, a number, up to six screenshots, or speaks it, and receives a verdict, the evidence behind each reason and the next steps to take, on a web app that installs like an ordinary app or in a Telegram bot. The same checks feed the institutions: messages are linked into campaigns, numbers and links gain a reputation under abuse rules, and an analyst desk with roles for administrators, analysts, authorities and operators lets fraud teams open any record, act on the numbers and links behind a campaign, and publish signed public alerts. A merchant and fintech risk interface lets a shop, wallet or bank ask for a risk answer, with keys issued by an administrator. A WhatsApp channel is built but not yet live. Screenshots carry tamper hints for analysts, and the web app gives an offline quick-check hint when the server cannot be reached. An on-device protection agent is planned and not built (section 12.2).",
+   "text": "CheckAm is a fraud protection and fraud intelligence platform for Cameroon, in English and French. Pidgin English is understood but is not a display language. For a person it answers one question: is this message, link, phone number, screenshot or story a fraud? A person can check something that reached them by any channel (SMS, a call that they describe, WhatsApp, social media, email or someone in person), and it can be any kind of fraud, for example mobile money \"sent by mistake\" and \"account blocked\" messages, fake jobs and scholarships, impersonation of operators and officials, investment and prize schemes, fake sellers and parcels, romance and phishing. A person submits a message, a link, a number, up to six screenshots, or speaks it, and receives a verdict, the evidence behind each reason and the next steps to take, on a web app that installs like an ordinary app or in a Telegram bot. The same checks feed the institutions: messages are linked into campaigns, numbers and links gain a reputation under abuse rules, and an analyst desk with roles for administrators, analysts, authorities and operators lets fraud teams open any record, act on the numbers and links behind a campaign, and publish signed public alerts. Each partner organisation receives a signed weekly report every Monday, in English and French, with an email notice for the people who confirmed their address. A merchant and fintech risk interface lets a shop, wallet or bank ask for a risk answer, with keys issued by an administrator. A WhatsApp channel answers on +237 640 95 12 02 since 13 December 2026. Screenshots carry tamper hints for analysts, and the web app gives an offline quick-check hint when the server cannot be reached. An on-device protection agent is planned and not built (section 12.2).",
    "fmt": {
     "spacing": {
      "after": "140"
@@ -573,6 +573,17 @@
      ],
      [
       "A number or link that is mentioned but missing from the text is asked for instead of being read as harmless; official denials of fake notices are recognised; a partner's long-standing site is a reason to check and no longer proof of a trap; one command loads a dataset release and checks its checksums; all figures measured again on 13 December"
+     ]
+    ],
+    [
+     [
+      "3.0"
+     ],
+     [
+      "20 December 2026"
+     ],
+     [
+      "Signed weekly report for each partner organisation every Monday, in English and French, with an email notice that greets the reader and gives the week's figures; the workspace rebuilt in full French and English; the figure next to an answer is now the measured share of right answers, not a formula; an earlier message counts as seen before only when it arrived on another day; the team's own trials are left out of the figures and the campaigns and can be counted again, a switch that is removed at launch"
      ]
     ]
    ]
@@ -2225,10 +2236,21 @@
       "FR-80"
      ],
      [
-      "A check made in test mode shall be answered as usual and left out of the public figures, the campaigns, the reputation of numbers and the analyst queue. Earlier checks can be marked the same way, with nothing deleted."
+      "A check made in test mode shall be answered as usual and left out of the public figures, the campaigns, the reputation of numbers and the analyst queue. Earlier checks can be marked the same way and counted again, with nothing deleted, and a marked check leaves the campaigns too. This switch exists only during the development phase and is removed at launch."
      ],
      [
-      "test_testers_and_backup"
+      "test_testers_and_backup, test_admin_checks_test"
+     ]
+    ],
+    [
+     [
+      "FR-81"
+     ],
+     [
+      "Every Monday the system shall make a signed weekly report for each partner organisation, in English and French, covering the week that ended the day before and only the records that organisation may see. The people of that organisation who confirmed their email shall receive a notice that greets them by name and gives the week, the number of messages checked, the number flagged and the most common scheme, without quoting any message. Renaming an organisation shall not produce a second report for the same week, and an organisation opened during a week shall get its first report the next Monday."
+     ],
+     [
+      "test_weekly, test_languages_and_mail"
      ]
     ]
    ]
@@ -4166,7 +4188,7 @@
       "confidence"
      ],
      [
-      "A number kept for compatibility. Not shown to people and not a measured probability"
+      "A number kept for compatibility, not shown to people. What people see instead is how often answers of the same kind were right when measured: the lower end of the 95% Wilson interval from the latest evaluation run, shown only when at least 20 such answers were measured."
      ]
     ],
     [
@@ -5245,10 +5267,10 @@
       "Evidence levels"
      ],
      [
-      "Words, not measured probabilities, by design."
+      "Words, with the measured share of right answers for that kind of answer. Measured on messages studied while the rules were built, so read as an upper bound."
      ],
      [
-      "Calibrate against the blind set and show a figure only if it helps people."
+      "Measure again on the blind set and show that figure instead."
      ]
     ],
     [

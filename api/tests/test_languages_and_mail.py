@@ -84,11 +84,11 @@ def test_the_weekly_report_is_made_once_in_each_language(monkeypatch):
     monkeypatch.setattr(store, "now", lambda: "2032-03-08T07:00:00+00:00")
     said = []
     now = datetime(2032, 3, 8, 8, tzinfo=timezone.utc)
-    weekly.run(tell=lambda a, t, link="", fr="": said.append((a, t, fr)), now=now)
+    weekly.run(tell=lambda a, t, link="", fr="", notices=None: said.append((a, t, fr)), now=now)
     mine = [r for r in store.reports_list("Delegation Two") if r["kind"] == "weekly"]
     assert sorted(r["lang"] for r in mine) == ["en", "fr"]
     told = [x for x in said if x[0] == "org:delegation two"]
-    assert len(told) == 1 and "week of 1 March 2032" in told[0][1] and "semaine du 1er mars 2032" in told[0][2]
+    assert len(told) == 1 and "1 to 7 March 2032" in told[0][1] and "du 1er au 7 mars 2032" in told[0][2]
     assert weekly.run(tell=lambda *a, **k: None, now=now) == []
 
 
