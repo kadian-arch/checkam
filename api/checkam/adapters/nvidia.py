@@ -81,7 +81,11 @@ def _reason(r: httpx.Response) -> str:
         why = why.get("message", str(why)) if isinstance(why, dict) else str(why)
     except ValueError:
         why = r.text
+    why = _OWN_IDS.sub(r"\1", why)  # the provider names our own account or org; that is never shown
     return privacy.mask(" ".join(why.split()))[:240] or r.reason_phrase
+
+
+_OWN_IDS = re.compile(r"(?i)\b(account|organi[sz]ation|org|project|team|user)\s+['\"][^'\"]*['\"]")
 
 
 _listed: tuple[float | None, set[str] | None] = (None, None)  # (when it was last asked, what it offered); None = never asked

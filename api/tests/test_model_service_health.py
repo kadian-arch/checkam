@@ -18,6 +18,14 @@ def test_the_trace_keeps_the_services_reason():
     assert "677000111" not in why  # masked like everything else that leaves the adapter
 
 
+def test_the_reason_never_names_our_account_with_the_provider():
+    r = _resp(404, {"detail": "Function id 'f1' version 'null': Specified function in account 'AbC123xyz' is not found"})
+    why = nvidia._reason(r)
+    assert "AbC123xyz" not in why
+    assert "Specified function in account is not found" in why
+    assert "AbC" not in nvidia._reason(_resp(403, {"detail": 'Organization "AbC-org" has no access'}))
+
+
 @pytest.fixture
 def one_key(monkeypatch):
     monkeypatch.setattr(config, "MODEL_API_KEY", "k")
