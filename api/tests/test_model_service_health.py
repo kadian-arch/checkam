@@ -32,6 +32,7 @@ def one_key(monkeypatch):
     monkeypatch.setattr(nvidia, "_pacers", [nvidia.Pacer("k", 1000)])
     monkeypatch.setattr(nvidia, "_listed", (nvidia.time.monotonic(), None))   # no network in tests: the list counts as asked
     monkeypatch.setattr(nvidia, "_safety_ok", "")
+    monkeypatch.setattr(nvidia, "_safety_fallback", False)
     nvidia.failing.clear()
     yield
     nvidia.failing.clear()
@@ -209,3 +210,13 @@ def test_when_every_key_is_refused_the_model_is_reported(two_keys, monkeypatch):
     assert nvidia.failing["m/b"].startswith("403")
     assert not any(k.allowed("m/b") for k in keys)
     assert all(k.allowed("m/other") for k in keys)    # refused for one model, not for every model
+
+
+def test_the_overview_says_the_fast_model_reads_replies_when_no_safety_model_answers(guards):
+    """21 Dec 2026: both safety models NVIDIA lists answered 404 for every key on two accounts. The desk must read that the
+    replies are still reviewed, and by what, not only that a model is refused."""
+    state, _ = guards
+    state["down"] = {"g/one", "g/two", "g/three"}
+    nvidia.safety("msg", "reply")
+    row = {m["model"]: m["why"] for m in nvidia.missing_models()}["g/one"]
+    assert f"reviewed by {config.MODEL_FAST} with a fixed safety question" in row
