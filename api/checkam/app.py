@@ -675,13 +675,22 @@ def make_report(body: ReportIn, email: str = Depends(need(Perm.REPORTS))):
 
 
 @app.get("/verify/report/{report_id}")
-def verify_report(report_id: str, request: Request, sha: str = ""):
-    """Public: is this report one CheckAm issued, with exactly this content? The page of the PDF gives the hash to check."""
-    if not re.fullmatch(r"R-[0-9A-F]{10}", report_id) or not re.fullmatch(r"[0-9a-f]{64}", sha):
-        raise HTTPException(400, "Give the report number and the content hash from the last page")
-    found = reports.confirm(report_id, sha)
-    if "text/html" in request.headers.get("accept", ""):  # a person opened the address; a program gets the plain record
-        return HTMLResponse(reports.confirm_page(report_id, found, "fr" if request.headers.get("accept-language", "").lower().startswith("fr") else "en"), headers={"Cache-Control": "no-store"})
+def verify_report(report_id: str, request: Request, sha: str = "", code: str = ""):
+    """Public: is this report one CheckAm issued, with exactly this content? The QR code on the report carries the full fingerprint
+    (sha); a person who types the address gives the 16-character verification code printed beside it. With neither, a person is
+    asked for the code."""
+    lang = "fr" if request.headers.get("accept-language", "").lower().startswith("fr") else "en"
+    person = "text/html" in request.headers.get("accept", "")  # a person opened the address; a program gets the plain record
+    given = (sha or code).strip().replace("-", "").replace(" ", "").lower()
+    if not re.fullmatch(r"R-[0-9A-F]{10}", report_id):
+        raise HTTPException(400, "Give the report reference and the verification code from the last page")
+    if not given and person:
+        return HTMLResponse(reports.ask_code_page(report_id, lang), headers={"Cache-Control": "no-store"})
+    if not re.fullmatch(r"[0-9a-f]{16}|[0-9a-f]{64}", given):
+        raise HTTPException(400, "Give the report reference and the verification code from the last page")
+    found = reports.confirm(report_id, given)
+    if person:
+        return HTMLResponse(reports.confirm_page(report_id, found, lang), headers={"Cache-Control": "no-store"})
     return found
 
 
@@ -1328,7 +1337,12 @@ class UpdateAnalyst(BaseModel):
 
 @app.post("/admin/analysts/update")
 def admin_update_analyst(body: UpdateAnalyst, who: str = Depends(admin)):
-    """Change a name, an organisation or a password (for example the old judge account's). The role never changes here."""
+    """Change a name, an organisation or a password (for example the old judge account's). The role never changes here, and a new
+    organisation passes the same check as when the account was opened."""
+    role = store.analyst_role(body.email)
+    if role and body.org is not None and not access.valid_org(role, body.org):
+        raise HTTPException(400, "An operator account needs an operator as its organisation: MTN, Orange, Nexttel, Camtel or Other"
+                            if role == "operator" else "This account needs the name of its organisation")
     if not store.update_analyst(body.email, body.name, body.org, body.password):
         raise HTTPException(404, "No such account")
     store.admin_log(who, "update_analyst", body.email.lower() + (" (password changed)" if body.password else ""))

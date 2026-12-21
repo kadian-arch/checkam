@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useRef, useState, type FormEvent,
 import { api, type LoginResult, type PublicStats } from "./api";
 import { L, deskLang, num, setDeskLang } from "./desk";
 import Logo from "./Logo";
+import { useTheme } from "./theme";
 
 export const ROLE_LABEL: Record<string, string> = { admin: "Administrator", analyst: "CheckAm desk", regulator: "Authority", operator: "Operator fraud team", judge: "Judge" };
 export type Session = { token: string; name: string; org: string; role: string };
@@ -26,6 +27,8 @@ const ICON: Record<string, string> = {
   bell: "M6 17V11a6 6 0 0 1 12 0v6l2 2H4z M10 21h4",
   menu: "M4 7h16 M4 12h16 M4 17h16",
   close: "M6 6l12 12 M18 6L6 18",
+  sun: "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8 M12 2v2 M12 20v2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M2 12h2 M20 12h2 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4",
+  moon: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z",
   find: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M16 16l4.500 4.500",
   eye: "M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
   eyeoff: "M4 4l16 16 M9.500 5.900A9 9 0 0 1 12 5.500c6 0 9.500 6.500 9.500 6.500a16 16 0 0 1-2.600 3.300 M6.200 7.700A15.500 15.500 0 0 0 2.500 12S6 18.500 12 18.500a9 9 0 0 0 4-1 M10 10a3 3 0 0 0 4 4",
@@ -37,6 +40,15 @@ const ICON: Record<string, string> = {
 export const Ic = ({ name }: { name: string }) => <svg className="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d={ICON[name]} /></svg>;
 
 /** English or French, as two named choices, so the one in use is always visible. */
+export function ThemeSwitch({ use, text = false }: { use?: [string, () => void]; text?: boolean }) {
+  const own = useTheme();
+  const [theme, toggle] = use ?? own;
+  const say = theme === "light" ? L("Dark mode") : L("Light mode");
+  const icon = <Ic name={theme === "light" ? "moon" : "sun"} />;
+  return text ? <button type="button" onClick={toggle}>{icon}{say}</button>
+    : <button type="button" className="icon-btn" aria-label={say} title={say} onClick={toggle}>{icon}</button>;
+}
+
 export function LangSwitch() {
   const now = deskLang();
   return (
@@ -201,7 +213,7 @@ export function Login({ onIn }: { onIn: (s: Session) => void }) {
         </div>
       </aside>
       <div className="gate-side">
-        <div className="gate-top"><a className="link small" href="/">← {L("Back to CheckAm")}</a><LangSwitch /></div>
+        <div className="gate-top"><a className="link small" href="/">← {L("Back to CheckAm")}</a><span className="gate-tools"><ThemeSwitch /><LangSwitch /></span></div>
         <main className="gate-box" key={step}>
           {step !== "reset" && step !== "recovery" && (
             <ol className="gate-steps" aria-label={L("Sign-in steps")}>
@@ -313,6 +325,7 @@ export function Shell({ s, here, unread, top, go, out, say, children }: { s: Ses
   const find = useRef<HTMLInputElement>(null);
   const account = useRef<HTMLDetailsElement>(null);
   const can = useCan();
+  const theme = useTheme();  // one state for the bar's switch and the account menu's, so both always say the same
   const groups = menu(can).filter(([, items]) => items.length);
   const pick = (v: View) => { setOpen(false); top(v); };
   useEffect(() => {
@@ -346,12 +359,14 @@ export function Shell({ s, here, unread, top, go, out, say, children }: { s: Ses
           <kbd aria-hidden="true">/</kbd>
         </form>
         <LangSwitch />
+        <span className="theme-wide"><ThemeSwitch use={theme} /></span>
         <button type="button" className="icon-btn" aria-current={here === "notifications" ? "page" : undefined} aria-label={unread ? L("Notifications, {n} new", { n: unread }) : L("Notifications")} title={L("Notifications")} onClick={() => pick({ name: "notifications" })}>
           <Ic name="bell" />{unread > 0 && <b className="badge">{unread > 99 ? "99+" : unread}</b>}
         </button>
         <details className="me" ref={account}>
           <summary aria-label={L("Your account")}><span className="face">{initials(s.name)}</span></summary>
           <div><b>{s.name}</b><span>{s.org}</span><span className="muted small">{L(ROLE_LABEL[s.role] ?? s.role)}</span>
+            <span className="theme-narrow"><ThemeSwitch use={theme} text /></span>
             <button type="button" onClick={out}><Ic name="out" />{L("Sign out")}</button></div>
         </details>
       </header>

@@ -11,6 +11,7 @@ import Icon from "./icons";
 import SoundFile from "./SoundFile";
 import VoiceHelp from "./VoiceHelp";
 import { canDictate, useDictation } from "./dictation";
+import { useTheme } from "./theme";
 import { applyLite, connection, isLite, pickLite, saveLite, savedLite, slowLink } from "./lite";
 // the task pages ship with the home page: a person on a call, or who has just paid a scammer, cannot wait for a second download
 import PayPage from "./Pay";
@@ -31,37 +32,9 @@ export const whatsapp = (lang: Lang) => `https://wa.me/237640951202?text=${lang 
 
 type InstallEvent = Event & { prompt: () => Promise<void> };
 
-function savedTheme(): "light" | "dark" | null {
-  try {
-    const saved = localStorage.getItem("checkam.theme");
-    return saved === "light" || saved === "dark" ? saved : null;
-  } catch { return null; }
-}
-
-function pickTheme(): "light" | "dark" {
-  return savedTheme() ?? (window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-}
-
 export default function Site() {
   const [lang, setLang] = useState<Lang>(pickLang);
-  const [theme, setTheme] = useState<"light" | "dark">(pickTheme);
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    // the phone status bar takes the page colour too
-    document.querySelectorAll("meta[name=theme-color]").forEach((m) => m.setAttribute("content", theme === "light" ? "#f5f3ee" : "#090d14"));
-  }, [theme]);
-  useEffect(() => {
-    // follow the phone's own setting until the person picks one
-    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
-    const on = (e: MediaQueryListEvent) => { if (!savedTheme()) setTheme(e.matches ? "dark" : "light"); };
-    mq?.addEventListener("change", on);
-    return () => mq?.removeEventListener("change", on);
-  }, []);
-  const toggleTheme = () => {
-    const next = theme === "light" ? "dark" : "light";
-    try { localStorage.setItem("checkam.theme", next); } catch {}
-    setTheme(next);
-  };
+  const [theme, toggleTheme] = useTheme();
   const t = LANGS[lang];
   // Lite: the person's choice, else the phone's Data Saver or a 2G link; followed live until the person picks
   const [lite, setLite] = useState<boolean>(pickLite);

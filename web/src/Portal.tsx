@@ -19,7 +19,7 @@ export default function Portal() {
     setS(x);
     try { x ? sessionStorage.setItem(KEY, JSON.stringify(x)) : sessionStorage.removeItem(KEY); } catch {}
   };
-  useEffect(() => { document.title = lang === "fr" ? "CheckAm Intel : espace de travail" : "CheckAm Intel: workspace"; document.documentElement.dataset.theme = "dark"; }, [lang]);
+  useEffect(() => { document.title = lang === "fr" ? "CheckAm Intel : espace de travail" : "CheckAm Intel: workspace"; }, [lang]);
   return s ? <Desk s={s} out={() => save(null)} /> : <Login onIn={save} />;
 }
 

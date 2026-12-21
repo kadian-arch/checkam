@@ -53,7 +53,7 @@ def test_every_kind_of_report_is_fully_french():
     for rep in made:
         # the message itself, and the English half of the public warning, stay as they are
         text = words(rep).replace("send back to [PHONE]", "")
-        text = re.sub(r"Beware of .*?(?=CheckAm produit)", "", text)
+        text = re.sub(r"Beware of .*?(?=Périmètre et limites)", "", text)
         assert not ENGLISH.search(text), (rep.kind, ENGLISH.search(text).group(), text)
     text = words(made[0])
     assert "Du 1er mars 2032 au 7 mars 2032" in text and "1 250 000 FCFA" in text

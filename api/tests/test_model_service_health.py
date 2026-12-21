@@ -30,6 +30,8 @@ def test_the_reason_never_names_our_account_with_the_provider():
 def one_key(monkeypatch):
     monkeypatch.setattr(config, "MODEL_API_KEY", "k")
     monkeypatch.setattr(nvidia, "_pacers", [nvidia.Pacer("k", 1000)])
+    monkeypatch.setattr(nvidia, "_listed", (nvidia.time.monotonic(), None))   # no network in tests: the list counts as asked
+    monkeypatch.setattr(nvidia, "_safety_ok", "")
     nvidia.failing.clear()
     yield
     nvidia.failing.clear()
@@ -61,8 +63,9 @@ def test_a_model_that_answers_again_is_no_longer_named(monkeypatch, one_key):
 
 @pytest.mark.parametrize("reply,safe", [("User Safety: unsafe\nResponse Safety: safe", True),
                                         ('{"User Safety": "unsafe", "Response Safety": "unsafe", "Safety Categories": "Fraud"}', False),
-                                        ("I cannot tell", None)])
-def test_the_safety_verdict_is_read_in_both_shapes(monkeypatch, one_key, reply, safe):
+                                        ("safe", True), ("unsafe\nS2", False),   # Llama Guard's style
+                                        ("I cannot tell", None), ("It is safe to say", None)])
+def test_the_safety_verdict_is_read_in_every_known_shape(monkeypatch, one_key, reply, safe):
     monkeypatch.setattr(nvidia, "chat", lambda *a, **k: reply)
     assert nvidia.safety("message", "answer") is safe
 
@@ -121,3 +124,88 @@ def test_a_backup_the_service_does_not_offer_is_not_asked(guards, monkeypatch):
     state["down"] = {"g/one"}
     nvidia.safety("msg", "reply")
     assert state["asked"] == ["g/one", "g/three"]
+
+
+def test_a_listed_safety_model_beyond_the_configured_list_is_found_and_asked(guards, monkeypatch):
+    """21 Dec 2026: the configured safety models answered 404 for every key. Any content-safety model the service lists is asked
+    next; a jailbreak or topic model, which answers another question, is not."""
+    state, _ = guards
+    monkeypatch.setattr(nvidia, "_listed", (0.0, {"g/one", "vendor/llama-guard-9", "nvidia/nemoguard-jailbreak-detect",
+                                                  "nvidia/llama-3.1-nemoguard-8b-topic-control", config.MODEL_FAST}))
+    state["down"] = {"g/one"}
+    assert nvidia.safety("msg", "reply") is True
+    assert state["asked"] == ["g/one", "vendor/llama-guard-9"]
+
+
+def test_the_model_that_answered_is_remembered_without_changing_the_order(guards):
+    state, _ = guards
+    state["down"] = {"g/one"}
+    nvidia.safety("msg", "reply")
+    assert nvidia._safety_ok == "g/two"
+    assert nvidia.safety_candidates()[:2] == ["g/one", "g/two"]   # the better model stays first, for when it comes back
+
+
+def test_a_model_that_answers_without_a_verdict_is_passed_over(guards, monkeypatch):
+    state, _ = guards
+    real = nvidia.chat
+    monkeypatch.setattr(nvidia, "chat", lambda m, model=None, **k: "Sure, here is a poem" if model == "g/one" else real(m, model=model, **k))
+    assert nvidia.safety("msg", "reply") is True
+    assert state["asked"] == ["g/two"]          # g/one answered (not recorded by real chat) but gave no verdict
+    assert "g/one" in nvidia._refused_at
+
+
+def test_the_overview_says_which_model_stands_in_for_the_refused_guard(guards):
+    state, _ = guards
+    state["down"] = {"g/one"}
+    nvidia.safety("msg", "reply")
+    row = {m["model"]: m["why"] for m in nvidia.missing_models()}["g/one"]
+    assert row.startswith("404 not found") and "answered by g/two" in row
+
+
+@pytest.fixture
+def two_keys(monkeypatch):
+    """Key one is revoked (403), key two works: the 21 Dec 2026 state of the hosted service."""
+    keys = [nvidia.Pacer("dead-key-value", 1000, 1), nvidia.Pacer("good-key-value", 1000, 2)]
+    monkeypatch.setattr(config, "MODEL_API_KEY", "dead-key-value,good-key-value")
+    monkeypatch.setattr(nvidia, "_pacers", keys)
+    nvidia.failing.clear()
+    seen = []
+    def post(url, json=None, headers=None, **k):
+        seen.append(headers["Authorization"])
+        if "dead" in headers["Authorization"]:
+            return _resp(403, {"title": "Forbidden", "detail": "Authorization failed"})
+        return _resp(200, {"choices": [{"message": {"content": "ok"}}]})
+    monkeypatch.setattr(nvidia._client, "post", post)
+    yield keys, seen
+    nvidia.failing.clear()
+
+
+def test_a_refused_key_is_benched_and_the_call_goes_to_the_next_key(two_keys):
+    keys, seen = two_keys
+    keys[1].next = nvidia.time.monotonic() + 0.01   # the dead key looks free first
+    assert nvidia._post("/chat/completions", {"model": "m/a"}, 10)["choices"]
+    assert [s.split()[-1] for s in seen] == ["dead-key-value", "good-key-value"]
+    seen.clear()
+    nvidia._post("/chat/completions", {"model": "m/a"}, 10)
+    assert seen == ["Bearer good-key-value"]          # not knocked on again for this model
+    assert "m/a" not in nvidia.failing                 # the model works; only one key does not
+
+
+def test_a_refused_key_is_named_by_position_never_by_value(two_keys):
+    keys, _ = two_keys
+    keys[1].next = nvidia.time.monotonic() + 0.01
+    nvidia._post("/chat/completions", {"model": "m/a"}, 10)
+    rows = nvidia.refused_keys()
+    assert rows == [{"model": "API key 1 of 2", "why": rows[0]["why"]}]
+    assert rows[0]["why"].startswith("403 Authorization failed")
+    assert "dead-key-value" not in str(rows) and "good-key-value" not in str(rows)
+
+
+def test_when_every_key_is_refused_the_model_is_reported(two_keys, monkeypatch):
+    keys, _ = two_keys
+    monkeypatch.setattr(nvidia._client, "post", lambda *a, **k: _resp(403, {"detail": "Authorization failed"}))
+    with pytest.raises(RuntimeError, match="403"):
+        nvidia._post("/chat/completions", {"model": "m/b"}, 10)
+    assert nvidia.failing["m/b"].startswith("403")
+    assert not any(k.allowed("m/b") for k in keys)
+    assert all(k.allowed("m/other") for k in keys)    # refused for one model, not for every model

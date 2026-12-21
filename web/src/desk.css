@@ -28,7 +28,7 @@
 @keyframes drift { to { transform: translateY(-9px); } }
 @keyframes pulse { from { opacity: .8; transform: scale(.6); } to { opacity: 0; transform: scale(2.1); } }
 .gate-say h1 { margin: 0 0 14px; font: 500 clamp(34px, 3.7vw, 56px)/1.04 var(--display); letter-spacing: -.03em; color: var(--paper); text-wrap: balance; }
-.gate-say h1 em { color: var(--signal); font-style: italic; }
+.gate-say h1 em { color: var(--signal-text); font-style: italic; }
 .gate-say p { margin: 0; max-width: 34em; color: var(--muted); font-size: 17px; }
 .gate-side { display: grid; grid-template-rows: auto 1fr; padding: 28px clamp(20px, 4vw, 56px) 40px; min-width: 0; }
 .gate-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
@@ -44,7 +44,7 @@
 .gate-steps i { display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid var(--line-2); border-radius: 50%; font: 600 12px var(--body); }
 .gate-steps .now { color: var(--paper); }
 .gate-steps .now i { border-color: var(--signal); background: var(--signal); color: var(--signal-ink); }
-.gate-steps .past i { border-color: var(--signal); color: var(--signal); }
+.gate-steps .past i { border-color: var(--signal); color: var(--signal-text); }
 .secret { position: relative; display: block; }
 .secret input { padding-right: 54px; }
 .secret button { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 42px; height: 42px; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
@@ -69,7 +69,7 @@
 .rail nav button span { min-width: 0; }
 .rail nav button:hover { background: var(--ink-2); color: var(--paper); }
 .rail nav button.on { background: var(--ink-3); color: var(--paper); }
-.rail nav button.on .ic { color: var(--signal); }
+.rail nav button.on .ic { color: var(--signal-text); }
 .rail-foot { margin: 0; padding: 14px 12px 0; border-top: 1px solid var(--line); display: grid; font-size: 13px; color: var(--faint); }
 .rail-foot b { color: var(--text); font-size: 14px; overflow-wrap: anywhere; }
 .bar { grid-column: 2; position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; min-height: 66px; padding: 10px clamp(16px, 3vw, 40px); border-bottom: 1px solid var(--line); background: rgba(9,13,20,.94); }
@@ -81,7 +81,7 @@
 .me { position: relative; flex: none; }
 .me summary { list-style: none; cursor: pointer; border-radius: 50%; }
 .me summary::-webkit-details-marker { display: none; }
-.face { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--ink-3); color: var(--signal); font: 700 14px var(--body); }
+.face { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--ink-3); color: var(--signal-text); font: 700 14px var(--body); }
 .me[open] .face, .me summary:hover .face { border-color: var(--signal); }
 .me > div { position: absolute; right: 0; top: 50px; z-index: 30; width: max-content; min-width: 220px; max-width: min(300px, calc(100vw - 32px)); display: grid; gap: 1px; padding: 16px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--ink-2); box-shadow: 0 24px 50px -20px #000; animation: rise .15s ease both; font-size: 14px; overflow-wrap: anywhere; }
 .me > div b { color: var(--paper); font-size: 16px; }
@@ -104,7 +104,7 @@ button.kpi { width: 100%; cursor: pointer; }
 .kpi b em { margin-left: .35em; font: 600 .42em var(--body); color: var(--muted); letter-spacing: .02em; white-space: nowrap; }
 .kpi small { color: var(--faint); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
 .kpi .exact { color: var(--text); font-variant-numeric: tabular-nums; }
-.kpi.danger b { color: var(--danger); } .kpi.signal b { color: var(--signal); } .kpi.safe b { color: var(--safe); }
+.kpi.danger b { color: var(--danger); } .kpi.signal b { color: var(--signal-text); } .kpi.safe b { color: var(--safe); }
 .adm-tiles b { overflow-wrap: anywhere; font: 500 1.5rem/1.2 var(--display); color: var(--paper); }
 
 /* ---------- cards: headings a person reads, not labels in capitals ---------- */
@@ -176,7 +176,7 @@ button.kpi { width: 100%; cursor: pointer; }
 .field.with-ic { position: relative; }
 .field.with-ic > .ic { position: absolute; left: 15px; bottom: 16px; width: 19px; height: 19px; color: var(--faint); pointer-events: none; transition: color .15s; }
 .field.with-ic input { padding-left: 46px; }
-.field.with-ic:focus-within > .ic { color: var(--signal); }
+.field.with-ic:focus-within > .ic { color: var(--signal-text); }
 .gate-box input:focus { border-color: var(--signal); box-shadow: 0 0 0 3px rgba(245,165,36,.18); }
 .gate-box .primary { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 52px; transition: transform .12s, box-shadow .2s, filter .2s; }
 .gate-box .primary:not(:disabled):hover { box-shadow: 0 10px 30px -12px rgba(245,165,36,.8); filter: brightness(1.04); }
@@ -203,7 +203,7 @@ button.kpi { width: 100%; cursor: pointer; }
 }
 .tbl .chip.muted { margin-left: 6px; background: transparent; border: 1px dashed var(--line-2); color: var(--faint); }
 .tbl tr:has(.chip.muted) td { opacity: .62; }
-.tbl td.go .link.on { color: var(--signal); }
+.tbl td.go .link.on { color: var(--signal-text); }
 
 /* sealed details: look up, state why, use it for a minute */
 .sealed-head p { max-width: 70ch; }
@@ -234,3 +234,24 @@ button.kpi { width: 100%; cursor: pointer; }
 @media (max-width: 760px) { .adm-list.log li { grid-template-columns: 1fr; } }
 .sealed .check, .publish .check.warn { display: flex; gap: 10px; align-items: flex-start; text-align: left; }
 .sealed .check input, .publish .check.warn input { flex: none; width: 18px; height: 18px; min-height: 0; margin: 3px 0 0; }
+
+/* ---------- light: the same desk by day. Only what is not already a theme colour is restated here ---------- */
+.gate-tools { display: inline-flex; align-items: center; gap: 8px; }
+:root[data-theme="light"] .bar { background: rgba(245,243,238,.94); }
+:root[data-theme="light"] .gate-err { color: #9a2d0e; border-color: rgba(184,52,16,.45); background: rgba(184,52,16,.07); }
+:root[data-theme="light"] .gate-ok { color: #174f97; border-color: rgba(31,102,196,.4); background: rgba(31,102,196,.07); }
+:root[data-theme="light"] .web-tag { background: rgba(255,255,255,.85); }
+:root[data-theme="light"] .pulse-row div { background: rgba(255,255,255,.7); }
+:root[data-theme="light"] .gate-box { background: linear-gradient(180deg, #ffffff, #fbfaf7); box-shadow: 0 30px 70px -45px rgba(40,30,10,.45); }
+:root[data-theme="light"] .gate-art { background: radial-gradient(70% 55% at 48% 42%, rgba(245,165,36,.16), transparent 70%), linear-gradient(180deg, #fbfaf7, #f1eee6); }
+:root[data-theme="light"] .me > div { box-shadow: 0 24px 50px -24px rgba(40,30,10,.4); }
+:root[data-theme="light"] .desk.open .rail { box-shadow: 30px 0 80px rgba(40,30,10,.25); }
+:root[data-theme="light"] .desk.open .veil { background: rgba(15,22,32,.35); }
+:root[data-theme="light"] .web .near { stroke: #ffffff; }
+:root[data-theme="light"] .gate-say h1 em { color: #8a5200; }
+/* on a narrow phone the bar has no room for the switch: it moves into the account menu */
+.theme-wide { display: contents; } .theme-narrow { display: none; }
+@media (max-width: 480px) { .theme-wide { display: none; } .theme-narrow { display: contents; } }
+/* a date, a check number or a number code is read as one piece: it never breaks over lines; the message column gives way instead */
+.tbl td.mono, .tbl td .mono { white-space: nowrap; }
+.tbl td.clip { width: 100%; max-width: 0; }
