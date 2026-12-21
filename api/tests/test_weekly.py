@@ -37,7 +37,7 @@ def test_the_weekly_report_says_what_changed_and_what_is_new():
     saved("C-aa310005", "2031-03-06", code="zzwk02", scheme="prize")
     text = words(reports.weekly("MTN", "mtn", MONDAY))
     assert "3 March 2031 to 9 March 2031" in " ".join([text, reports.weekly("MTN", "mtn", MONDAY).subject])
-    assert "zzwk02" in text and "prize-example.xyz" in text and "no, it is new" in text
+    assert "zzwk02" in text and "prize-example[.]xyz" in text and "New" in text
     assert "Beware of a fake prize." in text and "Attention : un faux gain." in text  # ready to share, in both languages
     assert "C-aa310001" not in text  # a month earlier
 

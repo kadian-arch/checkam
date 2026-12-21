@@ -96,9 +96,9 @@ def notices(acc: access.Account, w: dict) -> dict:
             "lines": [scope],
             "facts": facts,
             "button": L("Read the report", "Lire le rapport"),
-            "after": L("The full report also lists the numbers and links to look at and a warning you can share with the public. "
+            "after": L("The full report also gives the fraud types, the indicators, recommended actions and a public advisory. "
                        "A new report comes every Monday for the week that ended the day before.",
-                       "Le rapport complet donne aussi les numéros et liens à examiner et un avertissement à diffuser au public. "
+                       "Le rapport complet donne aussi les types de fraude, les indicateurs, les actions recommandées et un avis public. "
                        "Un nouveau rapport arrive chaque lundi pour la semaine qui s'est terminée la veille."),
         }
     return out

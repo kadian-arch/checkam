@@ -205,3 +205,11 @@ def test_every_other_record_kind_has_a_limit_and_is_deleted_after_it():
     assert "FB-old0000001" not in ids and "FB-old0000002" in ids      # an unanswered note is never dropped
     tables = {t for t, *_ in retention.RECORDS}
     assert {"feedback", "notifications", "contributions", "report_events", "watch_history", "reports_issued", "admin_audit"} <= tables
+
+
+def test_an_organisation_edit_passes_the_same_check_as_a_new_account(admin):
+    store.add_analyst("ops.edit@example.org", "a-long-test-password", "Ops", "MTN", role="operator")
+    bad = client.post("/admin/analysts/update", json={"email": "ops.edit@example.org", "org": "Demo operator"}, headers=admin)
+    assert bad.status_code == 400 and store.analyst_operator("ops.edit@example.org") == "mtn"  # refused and unchanged
+    assert client.post("/admin/analysts/update", json={"email": "ops.edit@example.org", "org": "MTN: Fraud desk"}, headers=admin).status_code == 200
+    assert store.analyst_operator("ops.edit@example.org") == "mtn"

@@ -270,17 +270,20 @@ def analytics(days: int = 14, operator: str = "", since: str = "", until: str = 
         n_all = c.execute(f"SELECT count(*), sum(CASE WHEN verdict IN ('scam','suspicious') THEN 1 ELSE 0 END) FROM cases {where}", args).fetchone()
         by_operator = {operator: {"checks": n_all[0] or 0, "flagged": n_all[1] or 0}}
     kept = c.execute(f"SELECT coalesce(sum(amount_fcfa), 0) FROM cases {where} {'AND' if where else 'WHERE'} verdict IN ('scam','suspicious')", args).fetchone()[0]
-    flagged = [{k: r[k] for k in ("id", "created", "verdict", "confidence", "operator", "amount_fcfa", "masked_text")} for r in c.execute(
+    flagged = [{k: r[k] for k in ("id", "created", "verdict", "confidence", "operator", "amount_fcfa", "masked_text", "scheme")} for r in c.execute(
         f"SELECT * FROM cases {where} {'AND' if where else 'WHERE'} verdict IN ('scam','suspicious') ORDER BY created DESC LIMIT 8", args)]
     numbers: dict[str, int] = {}
     types: dict[str, int] = {}
     channels: dict[str, int] = {}
     links: dict[str, int] = {}
     schemes: dict[str, int] = {}  # what each message itself says, one per message; scam_types come from similar old reports
+    unclassified = 0  # flagged messages no scheme was named for: counted, so the kinds always add up to the flagged total
     for r in c.execute(f"SELECT numbers, links, scam_types, scheme, channel, verdict FROM cases {where}", args):
         if r["verdict"] in ("scam", "suspicious"):
             if r["scheme"]:
                 schemes[r["scheme"]] = schemes.get(r["scheme"], 0) + 1
+            else:
+                unclassified += 1
             for h in set(json.loads(r["links"] or "[]")):
                 links[h] = links.get(h, 0) + 1
             for n in json.loads(r["numbers"] or "[]"):
@@ -293,7 +296,7 @@ def analytics(days: int = 14, operator: str = "", since: str = "", until: str = 
     by = {r[0]: r[1] for r in c.execute(f"SELECT verdict, count(*) FROM cases {where} GROUP BY verdict", args)}
     return {"by_day": by_day, "top_numbers": top(numbers), "top_types": top(types), "top_links": top(links), "top_schemes": top(schemes), "channels": channels, "by_operator": by_operator,
             "kept_fcfa": int(kept or 0), "flagged": flagged, "operator": operator if operator in OPERATORS else "",
-            "alerts": visible_alert_count(operator), "total": total, "by_verdict": by}
+            "alerts": visible_alert_count(operator), "total": total, "by_verdict": by, "unclassified": unclassified}
 
 
 def visible_alert_count(operator: str = "") -> int:
@@ -1013,8 +1016,8 @@ def analyst_operator(email: str) -> str:
     operator role whose organisation is one of the operators."""
     r = conn().execute("SELECT role, org FROM analysts WHERE email=?", (email.lower(),)).fetchone()
     if r and r["role"] == "operator":
-        org = (r["org"] or "").strip().lower()
-        return org if org in OPERATORS else "other"
+        from .access import operator_of
+        return operator_of(r["org"] or "")
     return ""
 
 

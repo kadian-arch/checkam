@@ -796,5 +796,7 @@
   "Published from an unconfirmed campaign": "Publié depuis une campagne non confirmée",
   "This campaign is not confirmed yet. Read every member yourself and tick that you did, or wait for it to be confirmed.": "Cette campagne n'est pas encore confirmée. Lisez vous-même chacun de ses éléments et cochez la case, ou attendez qu'elle soit confirmée.",
   "Unknown check or verdict": "Vérification ou verdict inconnu",
-  "This check is a team trial. A trial teaches CheckAm nothing; count it again first if it was real.": "Cette vérification est un essai de l'équipe. Un essai n'apprend rien à CheckAm ; comptez-la de nouveau d'abord si elle était réelle."
+  "This check is a team trial. A trial teaches CheckAm nothing; count it again first if it was real.": "Cette vérification est un essai de l'équipe. Un essai n'apprend rien à CheckAm ; comptez-la de nouveau d'abord si elle était réelle.",
+  "Dark mode": "Mode sombre",
+  "Light mode": "Mode clair"
 }

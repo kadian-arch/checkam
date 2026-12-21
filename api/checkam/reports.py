@@ -19,6 +19,7 @@ import hashlib
 import hmac
 import io
 import json
+import re
 import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -106,7 +107,7 @@ def plain(kind: str) -> str:
 
 @dataclass
 class Block:
-    kind: str                      # heading | text | facts | table | note | tiles | bars | lead
+    kind: str                      # heading | text | facts | table | note | tiles | bars | lead | bullets
     text: str = ""
     rows: list = field(default_factory=list)
     widths: list | None = None
@@ -127,6 +128,7 @@ class ReportBuilder:
     def text(self, text: str): return self._add(Block("text", text))
     def lead(self, text: str): return self._add(Block("lead", text))
     def note(self, text: str): return self._add(Block("note", text))
+    def bullets(self, items: list[str]): return self._add(Block("bullets", rows=[[x] for x in items if x]))
 
     def facts(self, pairs: list[tuple[str, str]]):
         return self._add(Block("facts", rows=[[k, "" if v is None else str(v)] for k, v in pairs]))
@@ -149,11 +151,20 @@ def sign(report_id: str, sha: str) -> str:
     return hmac.new(config.SECRET.encode(), f"report|{report_id}|{sha}".encode(), hashlib.sha256).hexdigest()[:32]
 
 
+def code_of(sha: str) -> str:
+    """The verification code printed on a report: the first 16 characters of its fingerprint, in groups a person can type."""
+    return "-".join(sha[i:i + 4] for i in range(0, 16, 4)).upper()
+
+
 def confirm(report_id: str, sha: str) -> dict:
-    """Is this a report CheckAm issued, with exactly this content? Answers only yes or no and what the record says."""
+    """Is this a report CheckAm issued, with exactly this content? sha is the full fingerprint (from the QR code) or the 16-character
+    code printed on the page. Answers only yes or no and what the record says."""
     row = store.report_get(report_id)
-    ok = bool(row) and hmac.compare_digest(row["sha256"], sha) and hmac.compare_digest(sign(report_id, sha), row["signature"])
-    return {"genuine": ok, "issued": row["created"] if ok else None, "kind": row["kind"] if ok else None, "subject": row["subject"] if ok else None}
+    given = sha.replace("-", "").lower()
+    held = (row or {}).get("sha256") or ""
+    ok = bool(row) and len(given) in (16, 64) and hmac.compare_digest(held[:len(given)], given) and hmac.compare_digest(sign(report_id, held), row["signature"])
+    return {"genuine": ok, "issued": row["created"] if ok else None, "kind": row["kind"] if ok else None, "subject": row["subject"] if ok else None,
+            "issued_to": (row.get("issued_org") or "") if ok else None}
 
 
 def confirm_page(report_id: str, found: dict, lang: str = "en") -> str:
@@ -163,14 +174,29 @@ def confirm_page(report_id: str, found: dict, lang: str = "en") -> str:
              "check": L("Record of one check", "Relevé d'une vérification")}
     title = L("This report is genuine", "Ce rapport est authentique") if ok else L("This report could not be confirmed", "Ce rapport n'a pas pu être confirmé")
     text = L("CheckAm issued it, and this is the content that was signed.", "CheckAm l'a émis et il s'agit bien du contenu signé.") if ok else \
-        L("No report with this number and this fingerprint was issued by CheckAm. Copy the full address from the last page and try again. If it still fails, do not rely on the document.",
-          "Aucun rapport portant ce numéro et cette empreinte n'a été émis par CheckAm. Recopiez l'adresse complète de la dernière page et réessayez. Si cela échoue encore, ne vous fiez pas au document.")
-    rows = [(L("Document number", "Numéro du document"), report_id)] + ([(L("Kind", "Type"), kinds.get(found["kind"], found["kind"])), (L("Issued", "Émis le"), L.day(found["issued"]))] if ok else [])
+        L("No report with this reference and this verification code was issued by CheckAm. Check both against the last page and try again. If it still fails, do not rely on the document.",
+          "Aucun rapport portant cette référence et ce code de vérification n'a été émis par CheckAm. Vérifiez-les sur la dernière page et réessayez. Si cela échoue encore, ne vous fiez pas au document.")
+    rows = [(L("Reference", "Référence"), report_id)] + ([(L("Kind", "Type"), kinds.get(found["kind"], found["kind"])), (L("Issued", "Émis le"), L.day(found["issued"])),
+                                                         (L("Issued to", "Émis pour"), access.org_label(found.get("issued_to") or "") or "-"), (L("Covers", "Porte sur"), found.get("subject") or "-")] if ok else [])
     table = "".join(f"<dt>{escape(k)}</dt><dd>{escape(v)}</dd>" for k, v in rows)
-    return f"""<!doctype html><html lang="{L.lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>{title} | CheckAm</title>
+    return _page(L.lang, title, "#1f6b47" if ok else "#a83224", f"<p>{text}</p><dl>{table}</dl>")
+
+
+def ask_code_page(report_id: str, lang: str = "en") -> str:
+    """The address typed from a report without its code: ask for the code printed beside it."""
+    L = Words(lang)
+    form = (f'<p>{escape(L("Type the verification code printed on the last page of report", "Saisissez le code de vérification imprimé à la dernière page du rapport"))} {escape(report_id)}.</p>'
+            f'<form method="get"><input name="code" required minlength="16" maxlength="19" autocomplete="off" placeholder="XXXX-XXXX-XXXX-XXXX" '
+            f'style="font:inherit;padding:10px 12px;width:100%;max-width:300px;box-sizing:border-box;border:1px solid #b9b3a6;border-radius:6px;text-transform:uppercase"> '
+            f'<button style="font:inherit;padding:10px 16px;margin-top:10px;background:#0f1620;color:#fff;border:0;border-radius:6px">{escape(L("Verify", "Vérifier"))}</button></form>')
+    return _page(L.lang, L("Verify a CheckAm report", "Vérifier un rapport CheckAm"), "#0f1620", form)
+
+
+def _page(lang: str, title: str, tone: str, body: str) -> str:
+    return f"""<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>{escape(title)} | CheckAm</title>
 <style>body{{margin:0;background:#f5f3ee;color:#0f1620;font:17px/1.55 "Segoe UI",Roboto,Arial,sans-serif}}header{{background:#0f1620;color:#fff;padding:16px 20px;font-weight:700;font-size:20px;border-bottom:4px solid #f5a524}}header b{{color:#f5a524}}
-main{{max-width:620px;margin:0 auto;padding:36px 20px}}h1{{font-size:28px;line-height:1.2;margin:0 0 12px;color:{"#1f6b47" if ok else "#a83224"}}}dl{{display:grid;grid-template-columns:max-content 1fr;gap:8px 20px;margin:24px 0}}dt{{color:#586373}}dd{{margin:0;font-weight:600;overflow-wrap:anywhere}}a{{color:#0f1620}}</style></head>
-<body><header>Check<b>Am</b></header><main><h1>{title}</h1><p>{text}</p><dl>{table}</dl><p><a href="/">checkam.me</a></p></main></body></html>"""
+main{{max-width:620px;margin:0 auto;padding:36px 20px}}h1{{font-size:28px;line-height:1.2;margin:0 0 12px;color:{tone}}}dl{{display:grid;grid-template-columns:max-content 1fr;gap:8px 20px;margin:24px 0}}dt{{color:#586373}}dd{{margin:0;font-weight:600;overflow-wrap:anywhere}}a{{color:#0f1620}}</style></head>
+<body><header>Check<b>Am</b></header><main><h1>{escape(title)}</h1>{body}<p><a href="/">checkam.me</a></p></main></body></html>"""
 
 
 class PdfStyle:
@@ -182,6 +208,7 @@ class PdfStyle:
         self.cell = ParagraphStyle("cell", parent=self.body, fontSize=9, leading=12, spaceAfter=0)
         self.cellb = ParagraphStyle("cellb", parent=self.cell, fontName="Helvetica-Bold")
         self.head = ParagraphStyle("head", parent=self.cell, fontName="Helvetica-Bold", textColor=colors.white)
+        self.bullet = ParagraphStyle("bullet", parent=self.body, leftIndent=12, bulletIndent=2, spaceAfter=4)
         self.note = ParagraphStyle("note", parent=self.body, fontSize=9, leading=13, textColor=GREY, leftIndent=8, borderPadding=7, backColor=TINT)
         self.cover_title = ParagraphStyle("ct", fontName="Helvetica-Bold", fontSize=28, leading=33, textColor=INK, spaceAfter=8)
         self.cover_sub = ParagraphStyle("cs", fontName="Helvetica", fontSize=13, leading=18, textColor=GREY, spaceAfter=4)
@@ -247,22 +274,28 @@ class PdfRenderer:
         self.s, self.L = PdfStyle(), Words(report.lang)
 
     @property
-    def by_line(self) -> str:
-        w, L = self.who, self.L
-        label = L.role(w.get("role", ""))
-        org = w.get("org") or ""
-        return f"{L('By:', 'Par :')} {short_name(w.get('name', ''))}   |   {L('From:', 'De :')} {org}{' (' + label + ')' if label and org else label}"
+    def marking(self) -> str:
+        """The handling mark on every page, in the FIRST Traffic Light Protocol (TLP 2.0) that fraud and CERT teams use."""
+        return self.L("TLP:AMBER  Recipient organisation only", "TLP:AMBER  Organisation destinataire uniquement")
+
+    def _mark(self, c, x, y, right=False):
+        c.setFont("Helvetica-Bold", 7.5)
+        text = self.marking
+        w = c.stringWidth(text, "Helvetica-Bold", 7.5) + 6 * mm
+        x0 = x - w if right else x
+        c.setFillColor(colors.black)
+        c.rect(x0, y - 1.6 * mm, w, 5 * mm, stroke=0, fill=1)
+        c.setFillColor(colors.HexColor("#ffc000"))  # the TLP amber
+        c.drawString(x0 + 3 * mm, y, text)
 
     def _footer(self, c, page, pages):
         c.saveState()
         c.setStrokeColor(LINE)
         c.line(18 * mm, 16 * mm, A4[0] - 18 * mm, 16 * mm)
+        self._mark(c, 18 * mm, 10.5 * mm)
         c.setFont("Helvetica", 8)
         c.setFillColor(GREY)
-        c.drawString(18 * mm, 11.5 * mm, self.by_line)
-        c.drawRightString(A4[0] - 18 * mm, 11.5 * mm, self.L(f"Page {page} of {pages}", f"Page {page} sur {pages}"))
-        c.setFont("Helvetica", 7)
-        c.drawString(18 * mm, 7.5 * mm, f"CheckAm   |   {self.r.title}   |   Document {self.id}   |   {self.L('Issued', 'Émis le')} {self.when}")
+        c.drawRightString(A4[0] - 18 * mm, 10.5 * mm, self.L(f"{self.id}   |   Page {page} of {pages}", f"{self.id}   |   Page {page} sur {pages}"))
         c.restoreState()
 
     def _cover(self, c, doc):
@@ -276,9 +309,7 @@ class PdfRenderer:
         c.drawString(18 * mm, A4[1] - 10.5 * mm, "CheckAm")
         c.setFont("Helvetica", 8.5)
         c.drawRightString(A4[0] - 18 * mm, A4[1] - 10.5 * mm, self.L("Fraud intelligence for Cameroon", "Analyse de la fraude pour le Cameroun"))
-        c.setFillColor(GREY)
-        c.setFont("Helvetica", 8)
-        c.drawString(18 * mm, 12 * mm, self.L("Confidential. Prepared for the named recipient and not for publication.", "Confidentiel. Préparé pour le destinataire nommé, ne pas publier."))
+        self._mark(c, 18 * mm, 12 * mm)
         c.restoreState()
 
     def _table(self, b: Block):
@@ -308,6 +339,24 @@ class PdfRenderer:
                                ("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 8), ("BOTTOMPADDING", (0, 0), (-1, -1), 8), ("LEFTPADDING", (0, 0), (-1, -1), 9)]))
         return t
 
+    def _control(self):
+        """Reference, issue date and how to confirm the copy is authentic: scan the code, or type the address and the code."""
+        from reportlab.graphics.barcode.qr import QrCodeWidget
+        from reportlab.graphics.shapes import Drawing
+        s, L = self.s, self.L
+        q = QrCodeWidget(f"{VERIFY_BASE}{self.id}?sha={self.sha}")
+        x0, y0, x1, y1 = q.getBounds()
+        size = 26 * mm
+        d = Drawing(size, size, transform=[size / (x1 - x0), 0, 0, size / (y1 - y0), 0, 0])
+        d.add(q)
+        rows = [[L("Reference", "Référence"), self.id], [L("Issued", "Émis le"), self.when],
+                [L("Verify at", "Vérifier sur"), VERIFY_BASE.replace("https://", "") + self.id], [L("Verification code", "Code de vérification"), code_of(self.sha)]]
+        facts = Table([[Paragraph(escape(k), s.cellb), Paragraph(escape(v), s.cell)] for k, v in rows], colWidths=[38 * mm, A4[0] - 36 * mm - 38 * mm - 32 * mm])
+        facts.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, -1), 0.25, LINE), ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))
+        box = Table([[facts, d]], colWidths=[A4[0] - 36 * mm - 32 * mm, 32 * mm])
+        box.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("ALIGN", (1, 0), (1, 0), "RIGHT"), ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
+        return box
+
     def render(self) -> bytes:
         s, r, L = self.s, self.r, self.L
         buf = io.BytesIO()
@@ -318,12 +367,14 @@ class PdfRenderer:
         w = self.who
         flow = [Spacer(1, 42 * mm), Paragraph(escape(r.title), s.cover_title), Paragraph(escape(r.subject), s.cover_sub), Spacer(1, 12 * mm)]
         label = L.role(w.get("role", ""))
-        flow.append(self._facts(Block("facts", rows=[[L("Prepared for", "Préparé pour"), r.audience or L("Official use", "Usage officiel")],
-                                                    [L("Prepared by", "Préparé par"), short_name(w.get("name", ""))],
-                                                    ["Organisation", (w.get("org") or "") + (f" ({label})" if label else "")],
-                                                    [L("Date issued", "Date d'émission"), self.when], [L("Document number", "Numéro du document"), self.id]])))
-        flow += [Spacer(1, 10 * mm), Paragraph(L("This document comes from CheckAm's records and is signed. The last page explains how anyone can confirm that it is genuine and has not been changed.",
-                                                 "Ce document provient des registres de CheckAm et il est signé. La dernière page explique comment confirmer qu'il est authentique et n'a pas été modifié."), s.small)]
+        org = access.org_label(w.get("org") or "")
+        audience = r.audience or L("Official use", "Usage officiel")
+        rows = [[L("Prepared for", "Préparé pour"), audience]]
+        if org and org.lower() not in audience.lower():  # the requester's organisation, said once
+            rows.append([L("Requested by", "Demandé par"), f"{org} ({label})" if label else org])
+        rows += [[L("Prepared by", "Préparé par"), short_name(w.get("name", ""))], [L("Issued", "Émis le"), self.when], [L("Reference", "Référence"), self.id],
+                 [L("Handling", "Diffusion"), L("TLP:AMBER. Share only within your organisation, with those who need it.", "TLP:AMBER. À ne partager qu'au sein de votre organisation, avec les personnes concernées.")]]
+        flow.append(self._facts(Block("facts", rows=rows)))
         flow += [NextPageTemplate("body"), PageBreak()]
         n = 0
         width = A4[0] - 36 * mm
@@ -335,6 +386,8 @@ class PdfRenderer:
                 flow.append(Paragraph(escape(b.text), s.lead))
             elif b.kind == "text":
                 flow.append(Paragraph(escape(b.text), s.body))
+            elif b.kind == "bullets":
+                flow += [Paragraph(escape(row[0]), s.bullet, bulletText="\u2022") for row in b.rows] + [Spacer(1, 4)]
             elif b.kind == "note":
                 flow += [Paragraph(escape(b.text), s.note), Spacer(1, 6)]
             elif b.kind == "facts":
@@ -347,15 +400,7 @@ class PdfRenderer:
                 flow += [self._table(b), Spacer(1, 8)]
             elif b.kind in ("table", "bars"):
                 flow.append(Paragraph(L("Nothing to show for this period.", "Rien à afficher pour cette période."), s.small))
-        flow.append(KeepTogether([
-            Paragraph(L("How to confirm this report is genuine", "Comment confirmer que ce rapport est authentique"), s.h1),
-            Paragraph(L("Every report CheckAm issues is recorded when it is made. To check a copy, open the address below. It answers yes only if this exact report was issued by CheckAm and not a single character has changed since.",
-                        "Chaque rapport émis par CheckAm est enregistré au moment de sa création. Pour vérifier une copie, ouvrez l'adresse ci-dessous. Elle répond oui seulement si ce rapport exact a été émis par CheckAm et qu'aucun caractère n'a changé depuis."), s.body),
-            self._facts(Block("facts", rows=[[L("Document number", "Numéro du document"), self.id], [L("Confirm at", "Adresse de vérification"), f"{VERIFY_BASE}{self.id}?sha={self.sha}"],
-                                             [L("Fingerprint (SHA-256)", "Empreinte (SHA-256)"), self.sha], ["Signature", self.sig]])),
-            Spacer(1, 6),
-            Paragraph(L("Phone numbers never appear in a report, only CheckAm codes that stand for them. Messages appear with personal details hidden.",
-                        "Les numéros de téléphone n'apparaissent jamais dans un rapport, seulement les codes CheckAm qui les remplacent. Les messages y figurent sans les données personnelles."), s.small)]))
+        flow.append(KeepTogether([Paragraph(L("Document control", "Contrôle du document"), s.h1), self._control()]))
         doc.build(flow, canvasmaker=lambda *a, **k: NumberedCanvas(*a, footer=self._footer, **k))
         return buf.getvalue()
 
@@ -515,53 +560,110 @@ def _change(L: "Words", now_n: int, before_n: int) -> str:
     return L(f"{'up' if up else 'down'} from {L.num(before_n)} the week before", f"en {'hausse' if up else 'baisse'}, contre {L.num(before_n)} la semaine précédente")
 
 
+_URL = re.compile(r"(?i)\b(?:https?://|www\.)\S+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|info|biz|xyz|top|site|online|buzz|club|shop|live|link|click|me|cm|io|co)\b(?:/\S*)?")
+
+
+def defang(text: str) -> str:
+    """A web address in a report is written so it cannot be opened by a click: hxxp and [.] (the usual practice in fraud and CERT
+    reports). The reader still reads it exactly."""
+    return _URL.sub(lambda m: m.group(0).replace("https://", "hxxps://").replace("http://", "hxxp://").replace(".", "[.]"), text or "")
+
+
+def excerpt(text: str, limit: int = 220) -> str:
+    """A short, clean extract of a message: whitespace tidied, links defanged, cut at the end of a sentence or a word, never mid-word."""
+    t = " ".join((text or "").replace("\u25a0", " ").split())
+    if len(t) > limit:
+        cut = t[:limit]
+        end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+        t = (cut[:end + 1] if end > limit * 0.5 else cut[:cut.rfind(" ")].rstrip(",;:")) + " …"
+    return defang(t)
+
+
 def weekly(org: str, operator: str = "", monday: str = "", lang: str = "en") -> ReportBuilder:
-    """The week that ended on the Sunday before this Monday, for one organisation: what changed, what is new, what to act on and what to
-    tell the public. It is built from stored records only and needs nobody to write it."""
+    """The week that ended on the Sunday before this Monday, for one organisation, laid out as fraud intelligence reports are: key
+    findings, activity, fraud types, indicators, examples, recommended actions, a public advisory and the scope of the figures. Built from
+    stored records only; nothing in it is written by a person or a model, so the same records always make the same report."""
     L = Words(lang)
     monday = monday or store.now()[:10]
     start, earlier, month = store.day_before(7, monday), store.day_before(14, monday), store.day_before(35, monday)
     a = store.analytics(operator=operator, since=start, until=monday)
     b = store.analytics(operator=operator, since=earlier, until=start)
     old = store.analytics(operator=operator, since=month, until=start)
-    name = _operator_name(operator, lang) if operator else L("Cameroon, all operators", "Cameroun, tous les opérateurs")
+    who = access.org_label(org)
+    name = (who if operator == "other" else _operator_name(operator, lang)) if operator else L("All operators, Cameroon", "Tous les opérateurs, Cameroun")
     flagged, flagged_b = (sum(x["by_verdict"].get(v, 0) for v in ("scam", "suspicious")) for x in (a, b))
     d1, d2, total = L.day(start), L.day(store.day_before(1, monday)), a["total"]
-    s = "s" if total != 1 else ""
-    who = access.org_label(org)
-    rep = ReportBuilder("weekly", L(f"Weekly fraud report for {who}", f"Rapport hebdomadaire sur la fraude, {who}"),
-                        L(f"{d1} to {d2}. Scope: {name}", f"Du {d1} au {d2}. Périmètre : {name}"), org, lang)
-    rep.heading(L("This week", "Cette semaine"))
+    rep = ReportBuilder("weekly", L("Weekly fraud intelligence report", "Rapport hebdomadaire de renseignement sur la fraude"),
+                        L(f"{d1} to {d2}. Coverage: {name}", f"Du {d1} au {d2}. Périmètre : {name}"), who, lang)
+    seen_schemes = {x["key"] for x in old["top_schemes"]}
+    seen_ind = {x["key"] for x in old["top_numbers"]} | {x["key"] for x in old["top_links"]}
+    indicators = [(L("Phone number", "Numéro"), x["key"], x["n"]) for x in a["top_numbers"]] + [(L("Web address", "Adresse web"), defang(x["key"]), x["n"]) for x in a["top_links"]]
+    new_ind = sum(1 for x in a["top_numbers"] + a["top_links"] if x["key"] not in seen_ind)
+    status = lambda known: L("Recurring", "Récurrent") if known else L("New", "Nouveau")
+
+    rep.heading(L("Key findings", "Points clés"))
     if not total:
-        rep.lead(L(f"Nobody asked CheckAm about a message{f' that concerns {name}' if operator else ''} from {d1} to {d2}. The week before there were {L.num(b['total'])}.",
-                   f"Personne n'a interrogé CheckAm sur un message{f' concernant {name}' if operator else ''} du {d1} au {d2}. Nombre de la semaine précédente : {L.num(b['total'])}."))
+        rep.bullets([L(f"No messages within this coverage were submitted between {d1} and {d2} ({L.num(b['total'])} the week before). No action is required.",
+                       f"Aucun message de ce périmètre n'a été soumis du {d1} au {d2} ({L.num(b['total'])} la semaine précédente). Aucune action n'est requise.")])
     else:
-        rep.lead(L(f"People asked CheckAm about {L.num(total)} message{s}, {_change(L, total, b['total'])}. "
-                   f"{L.num(flagged)} {'were scams or looked' if flagged != 1 else 'was a scam or looked'} risky, {_change(L, flagged, flagged_b)}.",
-                   f"CheckAm a été interrogé sur {L.num(total)} message{s}, {_change(L, total, b['total'])}. "
-                   f"Arnaques ou messages à risque : {L.num(flagged)}, {_change(L, flagged, flagged_b)}."))
-    rep.tiles([(L("Messages checked", "Messages vérifiés"), L.num(total)), (L("Scams or risky", "Arnaques ou à risque"), L.num(flagged)),
-               (L("Amount scammers asked for", "Montant réclamé par les escrocs"), L.fcfa(a["kept_fcfa"]))])
-    rep.heading(L("Kinds of scheme", "Types d'arnaque"))
-    before = {x["key"] for x in old["top_schemes"]}
-    yes, no, new = L("yes", "oui"), L("no", "non"), L("no, it is new", "non, c'est nouveau")
-    rep.table(L(["Kind of scheme", "Messages", "Seen in the four weeks before"], ["Type d'arnaque", "Messages", "Vu les quatre semaines précédentes"]),
-              [[scheme_name(x["key"], lang), L.num(x["n"]), yes if x["key"] in before else new] for x in a["top_schemes"]], [0.5, 0.2, 0.3])
-    rep.heading(L("Numbers and links to look at", "Numéros et liens à examiner"))
-    rep.text(L("Each phone number is shown as a CheckAm code. Sign in and open the code to see every message it appears in, or type a real number in the workspace to find its code.",
-               "Chaque numéro de téléphone est remplacé par un code CheckAm. Connectez-vous et ouvrez le code pour voir tous les messages où il apparaît, ou tapez un vrai numéro dans l'espace de travail pour trouver son code."))
-    held = {x["key"] for x in old["top_numbers"]} | {x["key"] for x in old["top_links"]}
-    rep.table(L(["Kind", "Code or link", "Times this week", "Seen before"], ["Type", "Code ou lien", "Fois cette semaine", "Déjà vu"]),
-              [[kind, x["key"], L.num(x["n"]), yes if x["key"] in held else no]
-               for kind, rows in ((L("Phone number", "Numéro"), a["top_numbers"]), (L("Link", "Lien"), a["top_links"])) for x in rows], [0.2, 0.4, 0.2, 0.2])
-    rep.heading(L("Messages people received", "Messages reçus par le public"))
-    rep.table(L.messages_head, [L.message(r) for r in a["flagged"][:5]], MESSAGE_WIDTHS)
+        top = a["top_schemes"][0] if a["top_schemes"] else None
+        rep.bullets([
+            L(f"{L.num(total)} messages submitted for checking, {_change(L, total, b['total'])}. {L.num(flagged)} assessed as fraud or high risk, {_change(L, flagged, flagged_b)}.",
+              f"{L.num(total)} messages soumis, {_change(L, total, b['total'])}. {L.num(flagged)} jugés frauduleux ou à haut risque, {_change(L, flagged, flagged_b)}."),
+            (L(f"Most reported fraud type: {scheme_name(top['key'], lang).lower()} ({L.num(top['n'])}), {'new this week' if top['key'] not in seen_schemes else 'also seen in the previous four weeks'}.",
+               f"Type de fraude le plus signalé : {scheme_name(top['key'], lang).lower()} ({L.num(top['n'])}), {'nouveau cette semaine' if top['key'] not in seen_schemes else 'déjà vu les quatre semaines précédentes'}.") if top else ""),
+            (L(f"{L.num(len(indicators))} indicators (phone numbers and web addresses) reported, {L.num(new_ind)} of them new.",
+               f"{L.num(len(indicators))} indicateurs (numéros et adresses web) signalés, dont {L.num(new_ind)} nouveaux.") if indicators else ""),
+            (L(f"Amounts named in flagged messages: {L.fcfa(a['kept_fcfa'])}. This is what the messages mention, not money reported lost.",
+               f"Montants cités dans les messages signalés : {L.fcfa(a['kept_fcfa'])}. C'est ce que mentionnent les messages, pas des pertes déclarées.") if a["kept_fcfa"] else "")])
+
+    rep.heading(L("Activity", "Activité"))
+    rep.tiles([(L("Messages submitted", "Messages soumis"), L.num(total)), (L("Fraud or high risk", "Fraude ou haut risque"), L.num(flagged)),
+               (L("New indicators", "Nouveaux indicateurs"), L.num(new_ind))])
+
+    rep.heading(L("Fraud types", "Types de fraude"))
+    rep.table(L(["Fraud type", "Reports", "Status"], ["Type de fraude", "Signalements", "Statut"]),
+              [[scheme_name(x["key"], lang), L.num(x["n"]), status(x["key"] in seen_schemes)] for x in a["top_schemes"]]
+              + ([[L("Not yet classified", "Non encore classé"), L.num(a["unclassified"]), "-"]] if a.get("unclassified") else []), [0.55, 0.2, 0.25])
+
+    rep.heading(L("Indicators", "Indicateurs"))
+    rep.table(L(["Type", "Indicator", "Reports", "Status"], ["Type", "Indicateur", "Signalements", "Statut"]),
+              [[kind, key, L.num(n), status((key.replace("[.]", ".")) in seen_ind)] for kind, key, n in indicators], [0.2, 0.45, 0.15, 0.2])
+
+    examples, kinds = [], set()
+    for r in a["flagged"]:
+        if r["verdict"] == "scam" and (r.get("scheme") or "") not in kinds and len(examples) < 3:
+            kinds.add(r.get("scheme") or "")
+            examples.append([L.day(r["created"]), scheme_name(r["scheme"], lang) if r.get("scheme") else L("Not yet classified", "Non encore classé"), excerpt(r["masked_text"])])
+    if examples:
+        rep.heading(L("Representative messages", "Messages représentatifs"))
+        rep.table(L(["Date", "Fraud type", "Extract (personal details removed)"], ["Date", "Type de fraude", "Extrait (données personnelles retirées)"]), examples, [0.2, 0.22, 0.58])
+
+    rep.heading(L("Recommended actions", "Actions recommandées"))
+    if not flagged:
+        rep.bullets([L("No action is required this week.", "Aucune action n'est requise cette semaine.")])
+    elif operator:
+        rep.bullets([L("Check the listed phone numbers against your subscriber and mobile money records and apply your fraud procedures where they match.",
+                       "Rapprochez les numéros listés de vos registres d'abonnés et de mobile money, et appliquez vos procédures anti-fraude en cas de correspondance.") if a["top_numbers"] else "",
+                     L("Consider filtering the listed web addresses on your network, following your procedures.",
+                       "Envisagez de filtrer les adresses web listées sur votre réseau, selon vos procédures.") if a["top_links"] else "",
+                     L("Open any reference in the CheckAm workspace for its full case file.", "Ouvrez une référence dans l'espace CheckAm pour consulter son dossier complet.")])
+    else:
+        rep.bullets([L("Consider issuing the public advisory below through your channels.", "Envisagez de diffuser l'avis public ci-dessous par vos canaux.") if a["top_schemes"] else "",
+                     L("Consider referring the listed web addresses to the national CIRT for takedown.",
+                       "Envisagez de transmettre les adresses web listées au CIRT national pour leur fermeture.") if a["top_links"] else "",
+                     L("Request the case file of any reference from CheckAm.", "Demandez à CheckAm le dossier de toute référence.")])
+
     kind = next((x["key"] for x in a["top_schemes"] if x["key"] in advice.SCHEMES), None)
     if kind:
-        rep.heading(L("A warning you can share with the public", "Un avertissement à diffuser au public"))
-        for code, start_with in sorted((("en", "Beware of {}."), ("fr", "Attention : {}.")), key=lambda x: x[0] != lang):  # both languages, the reader's first
+        rep.heading(L("Public advisory (TLP:CLEAR, may be shared)", "Avis public (TLP:CLEAR, diffusable)"))
+        for code, start_with in sorted((("en", "Beware of {}."), ("fr", "Attention : {}.")), key=lambda x: x[0] != lang):  # Cameroon reads both; the reader's first
             do, dont = advice.steps("scam", kind, {"text": "", "asks": [], "brands": [], "links": [], "numbers": []}, code, "", None)
             rep.text(" ".join([start_with.format(advice.label(kind, code))] + [x.rstrip(".") + "." for x in do[:2] + dont[:1]]))
-    rep.note(L("CheckAm makes this report by itself every Monday from the messages people chose to check. It shows what reaches the people who check, not the full size of fraud in Cameroon.",
-               "CheckAm produit ce rapport automatiquement chaque lundi à partir des messages que des personnes ont choisi de vérifier. Il montre ce que reçoivent ces personnes, pas toute l'ampleur de la fraude au Cameroun."))
+
+    rep.heading(L("Scope and limits", "Périmètre et limites"))
+    rep.note(L(f"Coverage: {name}. Source: messages that members of the public submitted to CheckAm from {d1} to {d2}, with the assessment CheckAm returned. "
+               "The figures show what reaches people who check; they do not measure the total volume of fraud. Phone numbers appear only as CheckAm reference codes.",
+               f"Périmètre : {name}. Source : messages soumis à CheckAm par le public du {d1} au {d2}, avec l'évaluation rendue par CheckAm. "
+               "Ces chiffres montrent ce que reçoivent les personnes qui vérifient ; ils ne mesurent pas le volume total de la fraude. Les numéros n'apparaissent que sous forme de codes de référence CheckAm."))
     return rep

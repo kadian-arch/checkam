@@ -11,6 +11,7 @@ of comparing role names by itself:
              that operator's own case files.
 
 A new kind of account is one more entry in ROLES, not a new comparison in a route."""
+import re
 from dataclasses import dataclass
 from enum import Enum
 
@@ -64,10 +65,7 @@ class Account:
     @property
     def operator(self) -> str:
         """The operator this account is limited to, or "" when it may see every operator."""
-        if self.role != "operator":
-            return ""
-        org = self.org.strip().lower()
-        return org if org in OPERATORS else "other"
+        return operator_of(self.org) if self.role == "operator" else ""
 
     def sees(self, operator: str | None) -> bool:
         """May this account see a record that belongs to this operator?"""
@@ -81,6 +79,14 @@ class Account:
 
     def permissions(self) -> list[str]:
         return sorted(p.value for p in ROLES.get(self.role, frozenset()))
+
+
+def operator_of(org: str) -> str:
+    """Which operator an operator team's organisation names, read from its first word. "MTN", "MTN: Fraud desk" and "MTN Cameroon"
+    are all MTN; "Other: Blue Mobile" and any name that does not start with a listed operator are "other". The one place this is decided,
+    so scope, reports and notices agree."""
+    first = re.match(r"[a-z]+", (org or "").strip().lower())
+    return first.group(0) if first and first.group(0) in OPERATORS else "other"
 
 
 def org_label(org: str) -> str:
@@ -97,7 +103,7 @@ def valid_org(role: str, org: str) -> bool:
     """An operator account must name one of the listed operators, or "Other operator: <name>". Any other kind needs a name."""
     o = org.strip().lower()
     if role == "operator":
-        return o in OPERATORS or o.startswith("other")
+        return operator_of(o) != "other" or o.startswith("other")
     return bool(o)
 
 
