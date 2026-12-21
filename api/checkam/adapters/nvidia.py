@@ -143,8 +143,12 @@ def missing_models() -> list[dict]:
     have = _listed[1]
     out = {m: failing[m] for m in names + SAFETY_MODELS if m in failing}   # a backup is named only when it was tried and refused
     out.update({m: "not offered by the service" for m in names if have is not None and m not in have and m not in out})
-    if _safety_ok and config.MODEL_SAFETY in out:   # the guard is served by another safety model: say so beside the refusal
-        out[config.MODEL_SAFETY] += f". Safety checks are answered by {_safety_ok} meanwhile"
+    if config.MODEL_SAFETY in out:   # say who reads the replies while the preferred safety model is refused
+        if _safety_ok:
+            out[config.MODEL_SAFETY] += f". Safety checks are answered by {_safety_ok} meanwhile"
+        elif _safety_fallback:
+            out[config.MODEL_SAFETY] += (f". No content-safety model answers for this account; replies are reviewed by {config.MODEL_FAST} "
+                                         "with a fixed safety question meanwhile")
     return [{"model": m, "why": out[m]} for m in sorted(out)] + refused_keys()
 
 
@@ -302,6 +306,7 @@ SAFETY_MODELS = list(dict.fromkeys([config.MODEL_SAFETY, "nvidia/llama-3.1-nemot
 RETRY_REFUSED = 30 * 60   # a refused model is asked again after this many seconds, so a model the service restores comes back
 _refused_at: dict[str, float] = {}
 _safety_ok = ""           # the safety model that last answered with a readable verdict (reported, never reorders)
+_safety_fallback = False  # the last safety check was read by the fast model because no safety model answered
 # a listed model is a content-safety reader by its name; jailbreak and topic models answer a different question
 _SAFETY_NAME = re.compile(r"(?i)(content-safety|safety-guard|llama-guard|nemoguard-8b-content|shieldgemma)")
 _NOT_SAFETY = re.compile(r"(?i)(jailbreak|topic|embed|reward)")
@@ -331,7 +336,7 @@ def safety(user_text: str, reply: str, trace: Trace | None = None) -> bool | Non
     """A content-safety model reads the reply we are about to show. The scam itself is expected to be 'unsafe'; only the
     response verdict matters. Each safety model is tried in turn; only when none answers does the fast model read the reply
     with the same question. None when no model could read it."""
-    global _safety_ok
+    global _safety_ok, _safety_fallback
     if not enabled():
         return None
     now = time.monotonic()
@@ -343,7 +348,7 @@ def safety(user_text: str, reply: str, trace: Trace | None = None) -> bool | Non
         verdict = _verdict(out) if out else None
         if verdict is not None:
             _refused_at.pop(model, None)
-            _safety_ok = model
+            _safety_ok, _safety_fallback = model, False
             return verdict
         if out:   # it answered, but not in a safety format we can read: not a safety reader for us
             failing[model] = "answered, but not with a safety verdict"
@@ -355,4 +360,6 @@ def safety(user_text: str, reply: str, trace: Trace | None = None) -> bool | Non
     out = chat([{"role": "system", "content": GUARD},
                 {"role": "user", "content": f"Message the person received:\n{user_text[:2000]}\n\nReply we are about to show them:\n{reply}"}],
                model=config.MODEL_FAST, trace=trace, agent="Reporter", action="safety_check_fallback", max_tokens=20, temperature=0, timeout=30)
-    return _verdict(out) if out else None
+    verdict = _verdict(out) if out else None
+    _safety_fallback = verdict is not None
+    return verdict
