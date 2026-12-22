@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { loadOfflineModel, looksRisky } from "./offline";
 import { testing } from "./tester";
-import { api, streamCheck, MAX_SHOTS, type Card, type Context, type TraceLine, type PublicStats } from "./api";
+import { api, streamCheck, MAX_SHOTS, type Card, type Context, type TraceLine, type PublicStats, inLanguage } from "./api";
 import { phase } from "./checkRun";
 import { fill, plural, LANGS, pickLang, type Dict, type Lang } from "./i18n";
 import VerdictReport from "./VerdictReport";
@@ -216,7 +216,7 @@ function Hero({ t, lang, shared }: { t: Dict; lang: Lang; shared: string }) {
   const gate = live.find((l) => l.action === "verdict_gate");
   const early = gate ? (() => { try { return JSON.parse(gate.output_summary || "{}").verdict as string; } catch { return ""; } })() : "";
 
-  async function go(who = sender, body = text, follows = "") {  // follows: the check this one adds to, so one case is counted once
+  async function go(who = sender, body = text, follows = "", answers: Record<string, string> = {}) {  // follows: the check this one adds to, so one case is counted once
     if (!body.trim() && !files.length) return;
     setBusy(true);
     setErr("");
@@ -224,7 +224,7 @@ function Hero({ t, lang, shared }: { t: Dict; lang: Lang; shared: string }) {
     setHint(null);
     setLive([]);
     try {
-      const c = await streamCheck({ text: body, sender: who, language: lang, files, context: cleanContext(ctx), follows }, (l) => setLive((x) => [...x, l]));
+      const c = await streamCheck({ text: body, sender: who, language: lang, files, context: { ...cleanContext(ctx), ...(Object.keys(answers).length ? { answers } : {}) }, follows }, (l) => setLive((x) => [...x, l]));
       if (c.nothing) { setErr(""); setNote(c.error ?? ""); }  // a greeting is not a failure
       else if (c.error) setErr(c.error);
       else { setNote(""); setCard(c); }
@@ -244,12 +244,10 @@ function Hero({ t, lang, shared }: { t: Dict; lang: Lang; shared: string }) {
   if (card) {
     return (
       <section className="hero report-wrap" ref={top} id="check">
-        <VerdictReport card={card} t={t} onAgain={() => { setCard(null); setText(""); setSender(""); setFiles([]); setRefocus(true); }}
-          askSender={card.ask_sender && !sender.trim() ? (who) => { setSender(who); setCard(null); go(who, text, card.check_id); } : undefined}
-          // the person's answer goes back to the agents with the message, so they judge both together
-          followUp={(a) => { const more = `${text}
-
-${t.followup_prefix} ${a})`; setText(more); setCard(null); go(sender, more, card.check_id); }} />
+        <VerdictReport card={inLanguage(card, lang)} t={t} onAgain={() => { setCard(null); setText(""); setSender(""); setFiles([]); setRefocus(true); }}
+          askSender={!!card.ask_sender && !sender.trim()}
+          // the sender and the answers go back with the same message: the agents judge them together, as one case
+          followUp={(who, answers) => { const s2 = who || sender; if (who) setSender(who); setCard(null); go(s2, text, card.check_id, answers); }} />
       </section>
     );
   }

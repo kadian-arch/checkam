@@ -44,9 +44,10 @@ def test_short_reply_after_who_sent_it_rechecks_with_that_sender(monkeypatch):
     reply = lambda text, to: {"message": {"chat": {"id": 77}, "from": {"language_code": "en"}, "text": text, "reply_to_message": {"message_id": to}}}
     telegram.handle(reply("MobileMoney", 502))
     assert ran and ran[-1][2].startswith("You have received") and ran[-1][4] == "MobileMoney"
-    # a longer answer is what the person adds, checked together with the message
+    # a longer answer is what the person adds: it goes back tied to our questions, and the message stays as it was
     telegram.handle(reply("Then a man called asking me to send it back to him", 501))
-    assert "send it back" in ran[-1][2] and ran[-1][2].startswith("You have received") and ran[-1][4] == ""
+    assert ran[-1][2] == "You have received 30 000 FCFA, transaction 123" and ran[-1][4] == ""
+    assert "send it back" in ran[-1][6]["answers"]["ask"]
     # the same words sent on their own, not as a reply to an answer, are not a follow-up to anything
     before = len(ran)
     telegram.handle({"message": {"chat": {"id": 77}, "from": {"language_code": "en"}, "text": "MobileMoney"}})

@@ -17,7 +17,10 @@ CLAIMS = {
         "Did someone ask you to forward or read out a code you received?",
         "Quelqu'un vous a-t-il demandé de transférer ou de lire un code que vous avez reçu ?"),
     "sent_by_mistake": (
-        r"\b(by mistake|mistakenly|wrongly sent|sent (?:it )?(?:to you )?wrong|wrong number|par erreur|erron[ée]ment|je me suis tromp[ée]|trompé de num)",
+        # the story: money said to have gone to the wrong person, and the reader asked to give it back
+        r"\b(by mistake|mistakenly|wrongly sent|sent (?:it )?(?:to you )?wrong|wrong (?:number|account|person)|accidental(?:ly)? (?:sent|transfer\w*|deposit\w*)|"
+        r"par erreur|erron[ée]ment|je me suis tromp[ée]|trompé de num|mauvais (?:num[ée]ro|compte)|"
+        r"(?:rends|renvoie|retourne|renvoyez|retournez|rendez)[- ]moi\b|send (?:it|the money|my money) back|return (?:it|the money|my money)\b)",
         "Dial your operator's balance code yourself (*126# for MTN, #150# for Orange). If the money is not there, it never came. If it is, a real mistake is reversed by the operator: never send it back yourself",
         "Composez vous-même le code de solde de votre opérateur (*126# pour MTN, #150# pour Orange). Si l'argent n'y est pas, il n'est jamais arrivé. S'il y est, une vraie erreur est annulée par l'opérateur : ne le renvoyez jamais vous-même",
         "Is the money really in your balance when you dial the code yourself?",
@@ -192,18 +195,111 @@ GENERAL = {
 }
 
 
-def questions(facts: dict, lang: str, limit: int = 3) -> list[str]:
-    """The few questions that would let the agents decide, most useful first."""
+# What an answer to each question means. "reveals": the demands a risky answer shows the message makes; "risky": which
+# answer is the risky one; "fake": the risky answer shows the claim itself is false; "text": the answer is free text, not
+# yes or no. A question missing here is still asked, and its answer is kept for the analysts, but it changes nothing.
+ANSWERS = {
+    "code_by_mistake": {"risky": "yes", "reveals": ["pin"]},
+    "sent_by_mistake": {"risky": "no", "fake": True},
+    "money_received": {"risky": "no", "fake": True},
+    "security_alert": {"risky": "yes", "reveals": ["click_link"]},
+    "account_blocked": {"risky": "yes", "reveals": ["call_back"]},
+    "agent_calling": {"risky": "yes", "reveals": ["pin"]},
+    "prize": {"risky": "yes", "reveals": ["send_money"]},
+    "relative_trouble": {"risky": "no"},
+    "new_number": {"risky": "no"},
+    "withdrawal_approval": {"risky": "no", "reveals": ["pin"]},
+    "withdrawal_prompt": {"risky": "no", "reveals": ["pin"]},
+    "official_demand": {"text": True},
+    "threat": {"risky": "no"},
+    "sim_change": {"risky": "yes", "reveals": ["pin"]},
+    "romance_money": {"risky": "no"},
+    "payment_threat": {"risky": "no"},
+    "insider_place": {"risky": "no"},
+    "parcel_held": {"risky": "no", "fake": True},
+    "loan_fee": {"risky": "yes", "reveals": ["send_money"]},
+    "official_document": {"text": True},
+    "opportunity": {"risky": "yes", "reveals": ["send_money", "personal_info"]},
+    "ask": {"text": True},
+    "rest": {"text": True},
+}
+
+_YES = re.compile(r"(?i)^\W*(y+e+s+|yeah|yep|yup|oui+|ouais|si|correct|exactly|exactement|true|vrai|of course|bien s[uû]r|they do|it does|il le fait|ils le font|d[ée]j[àa] fait|i have|j'ai)\b")
+_NO = re.compile(r"(?i)^\W*(n+o+|nope|nah|non+|never|jamais|not\b|pas\b|none|aucun\w*|nothing|rien|they don'?t|it doesn'?t|i (?:have not|haven'?t|did not|didn'?t|don'?t)|"
+                 r"je n['e]|ils ne|il ne|elle ne|on ne)\b")
+_NEGATED = re.compile(r"(?i)\b(don'?t|doesn'?t|didn'?t|haven'?t|hasn'?t|isn'?t|aren'?t|wasn'?t|never|no|not|nothing|none|ne\b|n'|pas|jamais|rien|aucun\w*|sans|without)\b")
+
+
+def polarity(answer: str) -> str:
+    """yes, no or unsure: how a person answered a yes-or-no question, in English, French or Pidgin, typos included."""
+    a = (answer or "").strip()
+    if not a or re.search(r"(?i)\b(not sure|pas s[uû]r|je ne sais pas|je sais pas|sais pas|i don'?t know|dunno|maybe|peut-[êe]tre|idk|no idea|aucune id[ée]e)\b", a):
+        return "unsure"
+    if _NO.search(a):
+        return "no"
+    if _YES.search(a):
+        return "yes"
+    return "no" if _NEGATED.search(a) else "unsure"
+
+
+ASK_WORDS = {"send_money": r"money|argent|pay|paie|payer|frais|fee|transf|envo|send (?:it|them|that) back|renvo|rends|rendre|refund|rembours", "pin": r"\bcode|pin|otp|mot de passe|password",
+             "call_back": r"\bcall|appel|whatsapp", "click_link": r"\blink|lien|click|cliqu|site", "personal_info": r"\bid\b|cni|passport|passeport|dipl[oô]m|carte"}
+
+
+def read_answers(answers: dict) -> dict:
+    """{question id: what the answer means}. Each value: {"answer": "yes|no|unsure|text", "risky": bool, "reveals": [...], "fake": bool}."""
+    out = {}
+    for qid, raw in (answers or {}).items():
+        if qid not in ANSWERS or not isinstance(raw, str) or not raw.strip():
+            continue
+        spec, raw = ANSWERS[qid], raw.strip()[:300]
+        if spec.get("text"):
+            reveals = [] if qid != "ask" or polarity(raw) == "no" else [k for k, rx in ASK_WORDS.items() if re.search("(?i)" + rx, raw)]
+            out[qid] = {"answer": "text", "text": raw, "risky": bool(reveals), "reveals": reveals, "fake": False}
+            continue
+        p = polarity(raw)
+        risky = p == spec["risky"]
+        out[qid] = {"answer": p, "text": raw, "risky": risky, "reveals": spec.get("reveals", []) if risky else [], "fake": bool(spec.get("fake")) and risky}
+    return out
+
+
+def asked(facts: dict, lang: str, limit: int = 3) -> list[dict]:
+    """The few questions that would let the agents decide, most useful first: [{"id", "text", "kind"}].
+    A question the person has already answered is never asked again."""
     i = 1 if lang == "fr" else 0
+    done = set((facts.get("answered") or {}).keys())
     # "who sent it?" is asked on its own (the answer is the sender, not more text), so it is not in this list
-    out = [question(c, lang) for c in found(facts.get("text", ""))]
+    out = [(c, question(c, lang)) for c in found(facts.get("text", ""))]
     if not facts.get("asks"):
-        out.append(GENERAL["ask"][i])
+        out.append(("ask", GENERAL["ask"][i]))
     if len((facts.get("text") or "").split()) < 25:
-        out.append(GENERAL["rest"][i])
+        out.append(("rest", GENERAL["rest"][i]))
     seen, uniq = set(), []
-    for q in out:
-        if q not in seen:
+    for qid, q in out:
+        if q not in seen and qid not in done:
             seen.add(q)
-            uniq.append(q)
+            uniq.append({"id": qid, "text": q, "kind": "text" if ANSWERS.get(qid, {}).get("text") else "yesno"})
     return uniq[:limit]
+
+
+def from_reply(message: str, reply: str) -> dict:
+    """A chat reply answers the questions sent with our answer, all at once and in the person's own words. A yes or a no
+    answers the first yes-or-no question; what they say was asked of them answers "what does it ask you to do?"; a longer
+    account they type without a yes or a no is the rest of the message. Returns {question id: answer}, as the web sends."""
+    reply = (reply or "").strip()
+    if not reply:
+        return {}
+    ids = [c for c in found(message or "") if c in ANSWERS and not ANSWERS[c].get("text")]
+    said, out = polarity(reply), {"ask": reply}
+    if said in ("yes", "no") and ids and len(reply.split()) <= 4:
+        # only a plain "yes" or "no" answers a question: "yes, a man called and asked me to send it back" tells what
+        # happened, it does not say the money is in the balance
+        out[ids[0]] = reply
+    elif said == "unsure" and len(reply.split()) >= 6:
+        out["rest"] = reply
+    return out
+
+
+def questions(facts: dict, lang: str, limit: int = 3) -> list[str]:
+    """The questions as plain text, for the chat channels."""
+    return [q["text"] for q in asked(facts, lang, limit)]

@@ -53,7 +53,7 @@ ASKS = {
                   r"|\b(sign in|log ?in|verify|confirm|connectez-vous|v[ée]rifie[rz]|confirme[rz])\b[^.\n]{0,60}(?:https?://|www\.)",
     # only a personal number counts: official lines and short codes (8787, *126#) are removed first
     "call_back": r"(?i)\b(call|appel(?:ez|le)?|whatsapp|contact(?:ez)?|joindre|text|sms)\b(?:\W+\w+){0,5}\W+(\[PHONE:[^\]]+\]|(?:\+?237[ .-]?)?[26](?:[ .-]?\d){8})",
-    "personal_info": r"(?i)\b(send|envoy\w*|envoi\w*|share|upload)\b(?:\W+\w+){0,4}\W+(cni|id card|carte d'identit\w*|carte nationale|passport|passeport|dipl[oô]me|diploma|cv|photos?)\b"
+    "personal_info": r"(?i)\b(send|envoy\w*|envoi\w*|share|upload)\b(?:\W+\w+){0,4}\W+(cni|id card|carte d'identit\w*|carte nationale|passport|passeport|dipl[oô]me|diploma|photos?)\b"
                      # the number of your wallet and the name on it: what a reversal or SIM-swap needs first
                      r"|\b(send|share|give|donne\w*|envoy\w*|communiqu\w*|dis-?moi|tell)\b(?:\W+\w+){0,4}\W+(orange money|momo|mobile money|mtn money)\s+(number|num[ée]ro|account|compte)\b"
                      r"|\b(name|nom)\s+(registered|enregistr\w*|sur (?:le|ce) compte)\b"
@@ -200,7 +200,9 @@ FOOTPRINT = {
     "pin": r"(?i)\b(give|send|share|tell|enter|type|read|confirm|provide|reply|respond|forward|dictate|ask(?:s|ed|ing)?|want(?:s|ed)?|need(?:s|ed)?|"
            r"donne[rz]?|envoie[rz]?|envoyez|partage[rz]?|communique[rz]?|tape[rz]?|saisi\w*|entre[rz]|confirme[rz]?|lis(?:ez)?|r[ée]pond\w*|demand\w*|veut|exige\w*)\b"
            r"(?:\W+\w+){0,4}\W+(pin|code|otp|password|mot de passe)\b",
-    "personal_info": r"(?i)\b(cni|id card|identity|carte|passport|passeport|photo|dipl[oô]m\w*|cv|date of birth|naissance)\b",
+    # a CV, a cover letter or a portfolio sent to the employer is how every real application is made; identity papers and
+    # diplomas are what a fake recruiter keeps or sells, so only they make a demand for documents
+    "personal_info": r"(?i)\b(cni|id card|identity|carte|passport|passeport|photo|dipl[oô]m\w*|date of birth|naissance)\b",
 }
 
 
@@ -269,7 +271,7 @@ def topup_notice(f: dict) -> bool:
 def unverified_credit(f: dict) -> bool:
     """A "you received money" notice with no sender to vouch for it. Anyone can type that text, and a fake
     credit is how the "sent by mistake, send it back" trick starts, so the real balance has to confirm it."""
-    if topup_notice(f):
+    if topup_notice(f) or f.get("credit_seen"):
         return False
     told = bool(f.get("retold") and RETOLD_CREDIT.search(f["text"]))
     # a notice cut off before the amount ("You have just received...") is still a credit notice
@@ -309,7 +311,7 @@ PAID_AT = re.compile(r"\b\d{1,2}[:hH]\d{2}\b|\b[A-Z]{2}\d{6}\.\d{4}\.\w+|\[TXN_I
 def undated_credit(f: dict) -> bool:
     """Money received, with no moment it was paid at. Every real receipt we hold has one. The sender is what the reader tells us, and
     names can be forged on an SMS, so on such a notice a good name is not enough to say the money came."""
-    return credit_notice(f) and bool(re.search(r"(?i)\b(balance|solde)\b", f["text"])) and not PAID_AT.search(f["text"])
+    return credit_notice(f) and not f.get("credit_seen") and bool(re.search(r"(?i)\b(balance|solde)\b", f["text"])) and not PAID_AT.search(f["text"])
 
 
 # money that is "there" but waits for somebody: an operator credits the account first and writes afterwards
@@ -463,8 +465,22 @@ def _times(n: int, lang: str = "en") -> str:
 
 def L(case: "Case", en: str, fr: str) -> str:
     """Every reason is written in both official languages at the source, so the answer never depends on
-    a model to be in French."""
+    a model to be in French. Both are remembered, so the answer can be shown in the other language too."""
+    pairs = getattr(case, "pairs", None)
+    if pairs is not None and isinstance(en, str) and isinstance(fr, str):
+        pairs[en.rstrip(". ")] = pairs[fr.rstrip(". ")] = (en, fr)
     return fr if case.language == "fr" else en
+
+
+def in_language(case: "Case", text: str) -> str:
+    """A sentence written by L, in the case's language now. Text nobody wrote through L is left as it is."""
+    if not isinstance(text, str):
+        return text
+    key = text.rstrip(". ")
+    pair = (getattr(case, "pairs", None) or {}).get(key)
+    if not pair:
+        return text
+    return pair[1 if case.language == "fr" else 0].rstrip(". ") + text[len(key):]
 
 
 BRANDS = {"mtn": r"(?i)\bmtn|momo|mobile ?money\b", "orange": r"(?i)\borange\b", "camtel": r"(?i)\bcamtel|blue\b",
@@ -505,6 +521,7 @@ class Case:
     holdout_text: str = ""
     test: bool = False
     hypotheses: list = field(default_factory=list)
+    pairs: dict = field(default_factory=dict)  # every sentence L wrote, in both languages
 
 
 def _not_held(case: "Case") -> str:
@@ -556,8 +573,27 @@ def apply_context(facts: dict, context: dict | None, trace=None) -> dict:
     if wants:
         ctx["wants"] = wants
         facts["asks"] = sorted(set(facts.get("asks", [])) | {CONTEXT_WANTS[w] for w in wants})
+    read = claims.read_answers(context.get("answers") if isinstance(context.get("answers"), dict) else {})
+    if read:
+        # an answer to one of our questions: a risky answer shows a demand the message makes, or that its claim is false; a safe
+        # answer rules out what only the model read into the message. What the message's own words ask always stays
+        facts["answered"] = read
+        for qid, a in read.items():
+            facts["asks"] = sorted(set(facts.get("asks", [])) | set(a["reveals"]))
+            if a["fake"]:
+                facts.setdefault("answer_fake", []).append(qid)
+            if a["answer"] == "no" and not a["risky"] or a["answer"] == "yes" and not a["risky"]:
+                ruled_out = set(claims.ANSWERS[qid].get("reveals", []))
+                dropped = ruled_out & set(facts.get("model_asks", []))
+                if dropped:
+                    facts["asks"] = sorted(set(facts["asks"]) - dropped)
+                    facts["model_asks"] = sorted(set(facts["model_asks"]) - dropped)
+                facts.setdefault("answer_safe", []).append(qid)
+                if qid in ("money_received", "sent_by_mistake") and a["answer"] == "yes":
+                    facts["credit_seen"] = True  # the reader saw the money in their own balance: the credit is real
+        ctx["answers"] = {k: v["answer"] for k, v in read.items()}
     if ctx and trace is not None:
-        trace.log("Intake", "reader_context", output=ctx, target="Planner", why="the reader told us how it reached them, what it wants and who it claims to be")
+        trace.log("Intake", "reader_context", output=ctx, target="Planner", why="the reader told us how it reached them, what it wants and who it claims to be, and answered our questions")
     return ctx
 
 
@@ -631,7 +667,10 @@ def intake(text: str, trace: Trace, image: tuple[str, str] | None = None, sender
         ignored = sorted(said - kept - set(asks))
         if ignored:
             trace.log("Intake", "ignored_demand", input=ignored, output="the model read demands the message has no words for", status="rejected")
+        model_only = sorted(kept - set(asks))
         asks = sorted(set(asks) | kept)
+    else:
+        model_only = []
     retold = bool(RETOLD.search(facts["text"]))
     if retold and RETOLD_CODE.search(facts["text"]):
         asks = sorted(set(asks) | {"pin"})
@@ -640,7 +679,7 @@ def intake(text: str, trace: Trace, image: tuple[str, str] | None = None, sender
         asks = sorted(set(asks) | {"send_money"})
     # answers go out in an official language: the user's choice, else French for French messages, else English
     lang = lang_hint if lang_hint in ("en", "fr") else ("fr" if message_lang == "fr" else "en")
-    out = {**facts, "asks": asks, "brands": brands, "language": lang, "message_language": message_lang,
+    out = {**facts, "asks": asks, "model_asks": model_only, "brands": brands, "language": lang, "message_language": message_lang,
            "claimed_sender": (llm or {}).get("claimed_sender"), "amount_fcfa": (llm or {}).get("amount_fcfa"),
            "urgency": (llm or {}).get("urgency", "some" if re.search(r"(?i)urgent|immédiat|now|maintenant|24 ?h", facts["text"]) else "none"),
            "story": (llm or {}).get("story"), "channel": channel, "sender": sender, "qr_links": qr_links,
@@ -666,6 +705,12 @@ def intake(text: str, trace: Trace, image: tuple[str, str] | None = None, sender
         out["promise"] = out["windfall"] = True   # what the message grants decides, whatever words surround it
     if out["promise"] and not windfall and advice.announcement(facts["text"]) and not announcement_bait(out):
         out["promise"] = False
+    if out["promise"] and contest_entry(facts["text"]) and not asks and not facts["links"] and not out["body_numbers"] and not staked:
+        # a contest the reader ENTERS through the operator ("subscribe for a chance to win", "play the quiz and win 30K", "earn
+        # 200F per referral") is how operators advertise. The scam's shape is a windfall already GRANTED ("you have won") with a
+        # way to collect it. Here nothing is to be paid, no code given, no private number called and no outside link opened
+        out["promise"] = out["windfall"] = False
+        out["entry"] = True
     if notices.missed_call(facts["text"]) and not out["promise"] and not set(asks) & {"pin", "send_money", "personal_info"}:
         # the number in it is the person who called (and the network shows that same number as the sender): it names no one to pay,
         # and "call back" is what anybody does with a missed call
@@ -1206,7 +1251,8 @@ def _vet_site(case: Case, host: str, age: int | None, established: bool) -> list
                            "scam" if pushed and not shares else "context",
                            # a site that has been somebody's for years and copies no name is a reason to check, not proof of a trap:
                            # companies and ministries send people to partners ("pay your exam fees with MoMo on ...")
-                           ("medium" if ordinary else "strong") if pushed and not shares else "weak", [{"table": "message", "id": host, "detail": f"{claim[0]}: {', '.join(claim[1][:3])}"}]))
+                           # no answer from the registry is no evidence either way: it never makes the link proof on its own
+                           ("medium" if ordinary or age is None else "strong") if pushed and not shares else "weak", [{"table": "message", "id": host, "detail": f"{claim[0]}: {', '.join(claim[1][:3])}"}]))
     for strength, en, fr in linkcheck.shape(host):
         if strength == "strong" and pushed:
             f.setdefault("wrong_site", []).append(host)
@@ -1348,6 +1394,9 @@ GREETS_AS_OPERATOR = r"(?i)^\W*(dear (?:valued )?customer|cher\(?e?\)? client|ch
 
 def speaks_as(f: dict, brand: str) -> bool:
     text = f["text"].strip()
+    who = str(f.get("sender") or "").strip()
+    if who and text.startswith(who):  # intake puts the sender on the first line; the message itself starts after it
+        text = text[len(who):].strip()
     claimed = str(f.get("claimed_sender") or "").lower()
     receipt = bool(CREDIT.search(text) and RECEIPT_WORDS.search(text))  # a receipt is written in the operator's own voice
     return bool(re.search("(?i)" + SPEAKS_AS.get(brand, r"$^"), text) or brand in claimed or receipt
@@ -1616,6 +1665,22 @@ def pay_to_private(f: dict) -> bool:
 
 
 
+# taking part: what the reader would have to do to win, through the operator's own code, app or programme
+# only a CHANCE: "receive 10 000 F for subscribing", "35 000 F for answering a survey" promise a sure payout for nothing, and
+# that is the fake promotion's shape (measured: counting subscribing or taking part as entry lost two real scams)
+ENTRY = re.compile(r"(?i)\b(chances? (?:to|of) win\w*|stand a chance|tentez? (?:votre )?chance|chances? de gagner|play\b.{0,40}\bwin|jou(?:ez|e)\b.{0,40}\bgagn|"
+                   r"quiz|tirage au sort|draws?\b)")
+# a windfall said to be already won or granted, which only a draw the reader never entered could give
+ALREADY_WON = re.compile(r"(?i)\b(you (?:have |'ve )?(?:just )?won|vous avez (?:\w+ )?gagn|you are (?:the |a |our )?(?:lucky )?winners?|vous [êe]tes (?:le |la |l'heureu\w+ |notre )?gagnant|"
+                         r"congratulations|f[ée]licitations|has been (?:credited|selected|awarded)|a [ée]t[ée] (?:cr[ée]dit[ée]|s[ée]lectionn[ée])|"
+                         r"(?:you|vous) (?:have been|avez [ée]t[ée]) (?:selected|chosen|s[ée]lectionn[ée]|choisi)|claim|r[ée]clame[rz]?)\b")
+
+
+def contest_entry(text: str) -> bool:
+    """A promotion that offers a chance to win by taking part, as opposed to a prize the reader is told they already have."""
+    return bool(ENTRY.search(text or "")) and not ALREADY_WON.search(text or "")
+
+
 def harm_path(f: dict) -> bool:
     """A way this message could cost its reader something: it asks for money, a code, documents or a call
     back, pushes a link, promises a windfall, gives a private number, or threatens in an operator's name.
@@ -1764,7 +1829,9 @@ def red_flags(case: Case, twin_text: str = "") -> list[str]:
     pushes_link = "click_link" in f["asks"] or bool(f.get("promise"))
     flags += [f"outside link {h}" for h in f["links"] if h not in twin_hosts and h not in f.get("established", [])
               and ((pushes_link and h not in SHORTENERS) if trusted_sender else harm_path(f))]
-    if f.get("sender_kind") == "personal" and f["brands"]:
+    # the same test as the sender check: speaking AS the operator from a personal number, not naming it
+    # (a missed-call notice names "Orange Mobile News" and really arrives from the caller's number)
+    if f.get("sender_kind") == "personal" and any(speaks_as(f, b) for b in f["brands"] if b != "government"):
         flags.append("claims a brand from a personal number")
     if f.get("injection"):
         flags.append("instructions aimed at AI")
@@ -1873,6 +1940,17 @@ def arbitrate(case: Case, trace: Trace) -> None:
             "You describe a contact you cut off or saw through. The account alone cannot show what it asked of you, so nobody can clear it. If it asked for money, a code or a call back, it was an attempt: report it and do not answer again",
             "Vous décrivez un contact que vous avez coupé ou démasqué. Le récit seul ne montre pas ce qu'on vous a demandé, donc personne ne peut le blanchir. S'il demandait de l'argent, un code ou de rappeler, c'était une tentative : signalez-la et ne répondez plus"),
             "scam", "medium", [{"table": "message", "id": "account", "detail": "a contact the teller cut off or doubted"}], status="accepted"))
+    for qid in case.facts.get("answer_fake", []):
+        if not any(f.tool == "reader_answer" for f in case.findings):
+            case.findings.append(Finding(_fid(), "reader_answer", L(case,
+                "You checked it yourself and what the message claims is not true. A message that lies about money or a parcel is the start of a scam",
+                "Vous avez vérifié vous-même et ce que le message affirme est faux. Un message qui ment sur de l'argent ou un colis est le début d'une arnaque"),
+                "scam", "strong", [{"table": "message", "id": "answer", "detail": qid}], status="accepted"))
+    if case.facts.get("credit_seen") and not risky_asks(case.facts) and not private_contact(case.facts) and not any(f.tool == "reader_answer" for f in case.findings):
+        case.findings.append(Finding(_fid(), "reader_answer", L(case,
+            "You checked your balance yourself and the money is there, so this payment is real. If anyone now asks you to send it back, refuse: a real mistake is reversed by the operator",
+            "Vous avez vérifié votre solde vous-même et l'argent y est, donc ce paiement est réel. Si quelqu'un vous demande maintenant de le renvoyer, refusez : une vraie erreur est annulée par l'opérateur"),
+            "genuine", "strong", [{"table": "message", "id": "answer", "detail": "money in the reader's balance"}], status="accepted"))
     opportunity = advice.announcement(case.facts["text"]) and not trusted and not warns
     if opportunity and not any(f.tool == "opportunity" for f in case.findings):
         claim = linkcheck.claimed(case.facts["text"], case.language)
@@ -1911,10 +1989,12 @@ def arbitrate(case: Case, trace: Trace) -> None:
             if own and not bait:
                 age = _site_age(case, own, trace)
                 if age is not None and age < 180:
+                    # a new company has a new site too: with nothing asked that costs the reader anything (this branch has no
+                    # bait), the age is something to know, not evidence. A fee or documents asked later is what makes it one
                     case.findings.append(Finding(_fid(), "contact_address", L(case,
-                        f"The address is on {own}, a site created only {age} days ago. Fakes copy an organisation's name on a new site",
-                        f"L'adresse est sur {own}, un site créé il y a seulement {age} jours. Les faux copient le nom d'un organisme sur un site récent"),
-                        "scam", "strong", [{"table": "registry", "id": own, "detail": f"{age} days old"}], status="accepted"))
+                        f"The address is on {own}, a site created {age} days ago. New companies have new sites, so this proves nothing alone. If they ask you for a fee, a code or your ID papers, stop",
+                        f"L'adresse est sur {own}, un site créé il y a {age} jours. Les nouvelles entreprises ont des sites récents, cela ne prouve donc rien à lui seul. Si l'on vous demande des frais, un code ou vos pièces d'identité, arrêtez"),
+                        "context", "weak", [{"table": "registry", "id": own, "detail": f"{age} days old"}], status="accepted"))
                 elif age is not None and age > 730:
                     case.findings.append(Finding(_fid(), "contact_address", L(case,
                         f"You are asked to write to an address on {own}, a site that carries the organisation's name and has existed for {age // 365} years",
@@ -2353,6 +2433,7 @@ QUIET_PRICED = {
 PRICED_WHY = ("It names an amount but gives no number to pay, no link and asks for no code", "Il cite un montant mais ne donne ni numéro à payer ni lien, et ne demande aucun code")
 CREDIT_HEADLINE = {"en": "It reads like a real receipt. Only your own balance proves the money came.",
                    "fr": "Il ressemble à un vrai reçu. Seul votre solde prouve que l'argent est arrivé."}
+SEEN_HEADLINE = {"en": "The money is in your balance, so this payment is real.", "fr": "L'argent est dans votre solde, donc ce paiement est réel."}
 UNDATED_HEADLINE = {"en": "We cannot confirm this payment. Look at your own balance first.", "fr": "Nous ne pouvons pas confirmer ce paiement. Regardez d'abord votre solde."}
 APPROVAL_HEADLINE = {"en": "Did you start this withdrawal? If not, do not enter your code.", "fr": "Avez-vous lancé ce retrait ? Sinon, n'entrez pas votre code."}
 MISSED_HEADLINE = {"en": "This reads like a missed call notice. You do not need its link.", "fr": "Cela ressemble à un avis d'appel manqué. Vous n'avez pas besoin de son lien."}
@@ -2417,7 +2498,8 @@ def rule_reasons(case: Case) -> list[dict]:
     return out
 
 
-def report(case: Case, verdict: str, confidence: float, trace: Trace) -> dict:
+def report(case: Case, verdict: str, confidence: float, trace: Trace, models: bool = True) -> dict:
+    """models=False: our own sentences only, no model rewriting them (the copy of the answer in the other language)."""
     lang = case.language if case.language in TEXT["scam"] else "en"
     # when the answer turns on who sent it, the way to tell comes first: it is the one thing the reader can act on
     acc = [f for f in case.findings if f.status == "accepted" and (f.direction in ("scam", "genuine") or f.tool in ("sender_decides", "approval", "missed_call"))]
@@ -2489,6 +2571,12 @@ def report(case: Case, verdict: str, confidence: float, trace: Trace) -> dict:
         why = [{"text": L(case, "It shares signs with scams we have already checked. Answer the questions below before you do anything.",
                           "Il partage des signes avec des arnaques que nous avons déjà vérifiées. Répondez aux questions ci-dessous avant de faire quoi que ce soit."),
                 "weight": "weak", "evidence": []}]
+    said = {"yes": ("yes", "oui"), "no": ("no", "non"), "unsure": ("not sure", "pas sûr"), "text": None}
+    for qid, a in (case.facts.get("answered") or {}).items():
+        if qid in claims.CLAIMS or qid in ("ask",):
+            q = claims.question(qid, lang) if qid in claims.CLAIMS else claims.GENERAL["ask"][1 if lang == "fr" else 0]
+            ans = L(case, *said[a["answer"]]) if said.get(a["answer"]) else a["text"][:120]
+            why.append({"text": L(case, f"You answered \"{q}\": {ans}.", f"Vous avez répondu à « {q} » : {ans}."), "weight": "weak", "evidence": []})
     headline = TEXT[verdict][lang]
     scheme = advice.scheme_of(case.facts["text"], case.facts.get("scam_types", []), case.facts.get("scheme", "")) if verdict in ("scam", "suspicious") else None
     if scheme and not advice.scheme_supported(scheme, case.facts["text"]):
@@ -2500,7 +2588,9 @@ def report(case: Case, verdict: str, confidence: float, trace: Trace) -> dict:
                                    "fr": f"Attention : cela ressemble à {advice.label(scheme, 'fr')}."}}[verdict][lang]
     scheme_headline = headline if scheme else None
     # with nothing found there is nothing to write about; the template is the honest answer
-    llm = None if not why else nvidia.chat_json([
+    for w in why:
+        w["text"] = in_language(case, w["text"])  # a finding is written once, in the language of the check
+    llm = None if not why or not models else nvidia.chat_json([
         {"role": "system", "content": "You write the verdict card for a person in Cameroon who just received a message. Use ONLY the findings given. "
          "The headline is about THIS message (what it is), never about other people, victims or past reports. Plain words, short sentences. "
          "Never name a model, tool, database or AI: say what was found, not who found it. The verdict is already decided and final: "
@@ -2525,7 +2615,7 @@ def report(case: Case, verdict: str, confidence: float, trace: Trace) -> dict:
     # ("You received 25000 FCFA by mistake" under a SCAM stamp), and the biggest line is the one people read
     if verdict not in ("scam", "suspicious") and llm and isinstance(llm.get("headline"), str) and well_written(llm["headline"], lang):
         headline = llm["headline"]
-    safe = nvidia.safety(case.facts["text"], "\n".join([headline, explain] + [w["text"] for w in why]), trace)
+    safe = nvidia.safety(case.facts["text"], "\n".join([headline, explain] + [w["text"] for w in why]), trace) if models else None
     if safe is False:
         for w, p in zip(why, plain):
             w["text"] = p
@@ -2568,7 +2658,8 @@ def report(case: Case, verdict: str, confidence: float, trace: Trace) -> dict:
             for w, p in zip(why, plain):
                 if p == said_free and not case.facts["links"]:
                     w["text"] = L(case, *PRICED_WHY)
-    elif verdict == "cant_tell" and case.facts.get("relayed"):
+    elif verdict == "cant_tell" and (case.facts.get("relayed") or case.facts.get("announcement")):
+        # an offer with none of the fakes' signs: say so, and say where it can be confirmed, rather than "not enough to go on"
         headline = ANNOUNCEMENT_HEADLINE["cant_tell"][lang]
         explain = next((f.claim.rstrip(".") + "." for f in case.findings if f.tool == "opportunity" and f.status == "accepted"), explain)
     elif verdict == "cant_tell" and case.facts.get("approval"):
@@ -2579,6 +2670,8 @@ def report(case: Case, verdict: str, confidence: float, trace: Trace) -> dict:
         headline = LINKED_HEADLINE[lang]  # what is behind a link can cost money, so "nothing can" would be false
     elif verdict == "cant_tell" and undated_credit(case.facts):
         headline, explain = UNDATED_HEADLINE[lang], why[0]["text"].rstrip(".") + "."
+    elif verdict == "looks_genuine" and case.facts.get("credit_seen"):
+        headline = SEEN_HEADLINE[lang]
     elif verdict == "looks_genuine" and credit_notice(case.facts):
         headline = CREDIT_HEADLINE[lang]
     nearest = max([x for x in (case.facts.get("nearest_scam"), next((e.get("similarity") for fd in case.findings if fd.tool == "genuine_twin" for e in fd.evidence if e.get("similarity") is not None), None)) if x is not None], default=None)
@@ -2593,7 +2686,7 @@ def report(case: Case, verdict: str, confidence: float, trace: Trace) -> dict:
     route = OFFICIAL_ROUTE.search(case.facts["text"])
     do_now, dont = advice.steps(verdict, scheme, {**case.facts, "credit": balance_code(case.facts) if credit_notice(case.facts) else ""}, lang, route.group(0) if route else "", linkcheck.claimed(case.facts["text"], lang, strict=True))
     scheme_note = case.facts.get("scheme_note") if scheme is None else None
-    if scheme is None and verdict in ("scam", "suspicious") and config.MODEL_API_KEY and why:
+    if scheme is None and verdict in ("scam", "suspicious") and config.MODEL_API_KEY and why and models:
         tail = nvidia.chat_json([
             {"role": "system", "content": "You advise a person in Cameroon about a message that looks like a scam we have no name for. Reply with JSON only: {\"steps\": [up to 2 short imperative sentences]}. "
                                           "Only advice that is true for this message and safe for anyone: never a phone number, USSD code, website, amount or promise of getting money back. Write in " + ("French" if lang == "fr" else "English") + "."},
@@ -2602,6 +2695,7 @@ def report(case: Case, verdict: str, confidence: float, trace: Trace) -> dict:
         do_now = (do_now + [x for x in tail.get("steps", []) if isinstance(x, str) and advice.vetted(x) and x not in do_now][:2])[:4]
     if unfamiliar and verdict == "cant_tell":
         do_now = (do_now + [("Nothing we know looks like this wording, so confirm it with the sender another way before acting", "Rien de ce que nous connaissons ne ressemble à cette formulation : confirmez-la avec l'expéditeur par un autre moyen avant d'agir")[1 if lang == "fr" else 0]])[:4]
+    explain = in_language(case, explain)
     card = {
         "novelty": novelty, "unfamiliar": unfamiliar,
         "check_id": case.check_id, "run_id": case.run_id, "verdict": verdict, "confidence": round(confidence, 2), "evidence_level": level, "quiet": quiet,
@@ -2611,6 +2705,8 @@ def report(case: Case, verdict: str, confidence: float, trace: Trace) -> dict:
         "do_now": do_now, "dont": dont, "scheme": scheme, "scheme_note": scheme_note,
         # when the agents cannot decide yet, the questions that would let them
         "questions": claims.questions(case.facts, lang) if verdict in ("cant_tell", "suspicious") and not case.facts.get("relayed") else [],
+        # the same questions with their ids and kinds, so each answer comes back tied to its question
+        "asks_back": claims.asked(case.facts, lang) if verdict in ("cant_tell", "suspicious") and not case.facts.get("relayed") else [],
         "ask_sender": verdict in ("cant_tell", "suspicious") and not (case.facts.get("sender") or "").strip(),
         "genuine_twin": next((e for f in case.findings if f.tool == "genuine_twin" for e in f.evidence if "text" in e), None) if verdict != "looks_genuine" else None,  # nothing is being imitated
         "campaign": {"id": case.campaign["id"], "size": int(case.campaign.get("sightings") or len(case.campaign["members"]))}
@@ -2628,6 +2724,7 @@ def report(case: Case, verdict: str, confidence: float, trace: Trace) -> dict:
         card["headline"], card["explain"], card["scheme_note"] = fr(card["headline"]), fr(card["explain"]), fr(card["scheme_note"])
         card["do_now"], card["dont"] = [fr(x) for x in card["do_now"]], [fr(x) for x in card["dont"]]
         card["questions"] = [fr(x) if isinstance(x, str) else x for x in card["questions"]]
+        card["asks_back"] = [{**q, "text": fr(q["text"])} for q in card["asks_back"]]
         for w in card["why"]:
             w["text"] = fr(w["text"])
     trace.log("Reporter", "card", output={"verdict": verdict, "confidence": card["confidence"], "headline": card["headline"]}, confidence=card["confidence"])
@@ -2690,6 +2787,9 @@ def run_check(text: str = "", *, image: tuple[str, str] | None = None, sender: s
                           "scheme": hit.get("scheme"), **store.case_of(follows, saved)})
         return {**hit, "check_id": check_id, "run_id": trace.run_id, "trace": trace.public() + [public_line(x) for x in hit.get("trace", [])], "receipt": _receipt(check_id, hit, text)}
     edited = _image_forensics(images, trace)  # measured and logged for analysts; it never reaches the verdict
+    rest = ((context or {}).get("answers") or {}).get("rest") if isinstance((context or {}).get("answers"), dict) else None
+    if isinstance(rest, str) and rest.strip():
+        text = (text or "").rstrip() + "\n" + rest.strip()[:3000]  # "is there more to the message?": the rest is message, read with it
     facts = intake(text, trace, images=images, sender=sender, lang_hint=language)
     apply_context(facts, context, trace)
     facts["scam_story"] = scam_story(facts["text"])
@@ -2734,6 +2834,15 @@ def run_check(text: str = "", *, image: tuple[str, str] | None = None, sender: s
                        "source": {"kind": world.CHECKS, "at": store.now(), "runId": trace.run_id}, "entities": []}], trace, agent="Reporter")
         case.campaign = None
     card = report(case, verdict, confidence, trace)
+    # the same answer in the other official language, so switching the page's language switches the verdict too
+    other = "fr" if case.language == "en" else "en" if case.language == "fr" else None
+    if other:
+        keep, case.language = case.language, other
+        try:
+            alt = report(case, verdict, confidence, Trace(trace.run_id, echo=False), models=False)
+        finally:
+            case.language = keep
+        card["alt"] = {other: {k: alt[k] for k in ("headline", "explain", "why", "do_now", "dont", "questions", "asks_back", "scheme_note", "language")}}
     if edited and edited["confident"]:
         # the only thing a citizen is told, and only when two independent signals are strong; never "fake", never a change of verdict
         card["image_note"] = L(case, IMAGE_EDITED_NOTE["en"], IMAGE_EDITED_NOTE["fr"])

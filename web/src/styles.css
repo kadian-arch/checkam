@@ -873,3 +873,16 @@ textarea.wide-input { min-height: 84px; }
 
 /* the page before its script has run speaks one language too (theme.js sets it) */
 html[lang=en] #root > main > [lang=fr], html[lang=fr] #root > main > [lang=en] { display: none; }
+
+/* the questions after a verdict: one form, each answer tied to its question, one button */
+.sheet.ask .ask-block + .ask-block { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line-2); }
+.sheet.ask .questions { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 16px; }
+.sheet.ask .questions p { margin: 0 0 8px; font-weight: 600; overflow-wrap: anywhere; }
+.sheet.ask .questions textarea { width: 100%; box-sizing: border-box; }
+.sheet.ask .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.sheet.ask .chips .chip { font: 600 14px var(--body); padding: 9px 18px; min-height: 42px; border-radius: 999px; border: 1px solid var(--line-2);
+  background: transparent; color: var(--text); cursor: pointer; }
+.sheet.ask .chips .chip.on { background: var(--signal); color: var(--signal-ink); border-color: var(--signal); }
+.sheet.ask > .primary { margin-top: 20px; }
+.sheet.ask > .primary:disabled { opacity: .45; cursor: not-allowed; }
+.sheet.ask > .primary.ready { box-shadow: 0 0 0 3px rgba(245,165,36,.28); }

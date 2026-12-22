@@ -14,10 +14,18 @@ export type Radar = { days: number; checks: number; flagged: number; top: { sche
 export type PublicStats = { checks: number; flagged: number; alerts: number; evidence?: number | null; radar?: Radar; retention?: { keep_months: number; archive_months: number } };
 export type Card = {
   check_id: string; run_id: string; verdict: Verdict; confidence: number; measured?: Measured | null; evidence_level?: "strong" | "positive" | "limited" | "none" | "quiet"; quiet?: boolean; nothing?: boolean; headline: string;
-  explain: string; why: Why[]; language: string; do_now: string[]; dont: string[]; questions?: string[]; ask_sender?: boolean; genuine_twin: Evidence | null;
+  explain: string; why: Why[]; language: string; do_now: string[]; dont: string[]; questions?: string[]; asks_back?: { id: string; text: string; kind: "yesno" | "text" }[]; ask_sender?: boolean; genuine_twin: Evidence | null;
   campaign: { id: string; size: number } | null; rounds: number; trace: TraceLine[]; error?: string;
   receipt?: { id: string; url: string }; cached?: number; scheme?: string | null; image_note?: string; qr_note?: string;
+  /** the same answer in the other official language, written by the server at the same time */
+  alt?: Record<string, Pick<Card, "headline" | "explain" | "why" | "do_now" | "dont" | "questions" | "asks_back" | "language"> & { scheme_note?: string | null }>;
 };
+
+/** The answer in the language the page is showing now: switching the language switches the verdict too. */
+export function inLanguage(card: Card, lang: string): Card {
+  const alt = card.language !== lang ? card.alt?.[lang] : undefined;
+  return alt ? { ...card, ...alt } : card;
+}
 
 /** What the signed-in account may do, as the server decides it (api/checkam/access.py). */
 export type Me = { email: string; role: string; label: string; org: string; operator: string; permissions: string[] };
@@ -58,7 +66,7 @@ export async function hearRecording(sound: Blob, name: string): Promise<Heard> {
 // Runs a check and reports every agent step the moment it happens (server-sent events over POST).
 export const MAX_SHOTS = 6;
 
-export type Context = { channel?: string; relation?: string; wants?: string[]; dictated?: boolean };
+export type Context = { channel?: string; relation?: string; wants?: string[]; dictated?: boolean; answers?: Record<string, string> };
 
 export async function streamCheck(input: { text: string; sender: string; language: string; files?: File[]; context?: Context; follows?: string },
                                   onStep: (l: TraceLine) => void): Promise<Card> {

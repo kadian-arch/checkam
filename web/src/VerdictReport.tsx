@@ -20,9 +20,13 @@ function plain(e: Evidence, t: Dict): string {
   return e.detail ?? "";
 }
 
-export default function VerdictReport({ card, t, onAgain, askSender, followUp, extra }: { card: Card; t: Dict; onAgain: () => void; askSender?: (who: string) => void; followUp?: (answer: string) => void; extra?: React.ReactNode }) {
+export default function VerdictReport({ card, t, onAgain, askSender, followUp, extra }: { card: Card; t: Dict; onAgain: () => void; askSender?: boolean; followUp?: (who: string, answers: Record<string, string>) => void; extra?: React.ReactNode }) {
   const [who, setWho] = useState("");
-  const [answer, setAnswer] = useState("");
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const asks = followUp ? (card.asks_back ?? []) : [];
+  const answered = Object.values(answers).some((a) => a.trim());
+  const ready = (askSender && who.trim().length > 0) || answered;
+  const answer = (id: string, a: string) => setAnswers((x) => ({ ...x, [id]: a }));
   const [flagOpen, setFlagOpen] = useState(false);
   const [flagged, setFlagged] = useState(false);
   const [flagNote, setFlagNote] = useState("");
@@ -73,23 +77,40 @@ export default function VerdictReport({ card, t, onAgain, askSender, followUp, e
       {/* a page that opened this check can add its own box right under the answer (Before you pay: the questions to ask) */}
       {extra}
 
-      {askSender && (
-        <form className="sheet ask" onSubmit={(e) => { e.preventDefault(); if (who.trim()) askSender(who.trim()); }}>
-          <h2>{t.ask_sender_title}</h2>
-          <p className="muted">{t.ask_sender_sub}</p>
-          <div className="row">
-            <input value={who} onChange={(e) => setWho(e.target.value)} maxLength={80} placeholder={t.sender_placeholder} aria-label={t.ask_sender_title} />
-            <button className="primary inline" disabled={!who.trim()}>{t.check_again}</button>
-          </div>
-        </form>
-      )}
-
-      {followUp && card.questions && card.questions.length > 0 && (
-        <form className="sheet ask" onSubmit={(e) => { e.preventDefault(); if (answer.trim()) followUp(answer.trim()); }}>
-          <h2>{t.followup_title}</h2>
-          <ul className="questions">{card.questions.map((q) => <li key={q}>{q}</li>)}</ul>
-          <textarea value={answer} onChange={(e) => setAnswer(e.target.value)} rows={3} maxLength={1000} placeholder={t.followup_placeholder} aria-label={t.followup_title} />
-          <button className="primary inline" disabled={!answer.trim()}>{t.check_again}</button>
+      {followUp && (askSender || asks.length > 0) && (
+        // one form, one button: the sender and every answer go back together, each answer tied to its question
+        <form className="sheet ask" onSubmit={(e) => { e.preventDefault(); if (ready) followUp(who.trim(), Object.fromEntries(Object.entries(answers).filter(([, a]) => a.trim()))); }}>
+          {askSender && (
+            <div className="ask-block">
+              <h2>{t.ask_sender_title}</h2>
+              <p className="muted">{t.ask_sender_sub}</p>
+              <input value={who} onChange={(e) => setWho(e.target.value)} maxLength={80} placeholder={t.sender_placeholder} aria-label={t.ask_sender_title} />
+            </div>
+          )}
+          {asks.length > 0 && (
+            <div className="ask-block">
+              <h2>{t.followup_title}</h2>
+              <ul className="questions">
+                {asks.map((q) => (
+                  <li key={q.id}>
+                    <p>{q.text}</p>
+                    {q.kind === "yesno" ? (
+                      <div className="chips" role="group" aria-label={q.text}>
+                        {(["yes", "no", "unsure"] as const).map((v) => (
+                          <button key={v} type="button" aria-pressed={answers[q.id] === v} className={answers[q.id] === v ? "chip on" : "chip"}
+                            onClick={() => answer(q.id, answers[q.id] === v ? "" : v)}>{t[`answer_${v}` as keyof Dict] as string}</button>
+                        ))}
+                      </div>
+                    ) : (
+                      <textarea value={answers[q.id] ?? ""} onChange={(e) => answer(q.id, e.target.value)} rows={2} maxLength={q.id === "rest" ? 3000 : 300}
+                        placeholder={t.followup_placeholder} aria-label={q.text} />
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <button className={ready ? "primary inline ready" : "primary inline"} disabled={!ready}>{t.check_again}</button>
         </form>
       )}
 

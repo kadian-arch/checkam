@@ -1,3 +1,4 @@
+import { inLanguage } from "./api";
 import { useRef, useState } from "react";
 import { fill, type Dict, type Lang } from "./i18n";
 import { useCheckRun } from "./checkRun";
@@ -44,7 +45,7 @@ export default function Pay({ t, lang }: { t: Dict; lang: Lang }) {
     const qtext = t.pay_q as Record<string, string>;
     return (
       <section className="pay-page report-wrap" id="check">
-        <VerdictReport card={card} t={t}
+        <VerdictReport card={inLanguage(card, lang)} t={t}
           onAgain={() => { setCard(null); setReason(""); setPaste(""); setAmount(""); setWho(""); setHow(""); requestAnimationFrame(() => formTop.current?.focus()); }}
           extra={
             <div className="pay-box">

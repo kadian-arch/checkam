@@ -1,30 +1,31 @@
-"""Real scholarship posts shared in WhatsApp groups came back as "fake visa or scholarship offer". A listing site that has
+"""Scholarship posts shared in WhatsApp groups came back as "fake visa or scholarship offer". A listing site that has
 existed for years passing on an offer is how real ones travel; what a fake needs (a fee, a number, a new site) still counts."""
 import pytest
 
 from checkam import agents, notices
 from checkam.adapters import linkcheck
 
-UBC = """University of British Columbia Scholarships in Canada 2027 | Fully Funded
+# invented posts in the shape of the real ones (tests never carry a real message)
+UBC = """Northlake University Graduate Scholarships in Canada 2027 | Fully Funded
 
 Host Country: Canada
 
 Eligible Country: All Countries
 
 Benefits:
-* Full Scholarship with $30,000 Stipend Per Year
+* Full Scholarship with $28,000 Stipend Per Year
 
 Click here to apply >>
-https://www.scholarshipregion.com/university-of-british-columbia-scholarships/
+https://www.scholarshiplistings-hub.com/northlake-university-scholarships/
 
-Shared by Scholarship Region
-Join our WhatsApp channel: https://whatsapp.com/channel/0029VbDDeFN3GJOvYnu5Cd28"""
-WORLD_BANK = """Joint Japan/World Bank Graduate Scholarship Program 2027 | Fully Funded
-Host Country: Netherlands
+Shared by Scholarship Listings Hub
+Join our WhatsApp channel: https://whatsapp.com/channel/0029VaInventedChannel01"""
+WORLD_BANK = """Joint Asia/Pacific Bank Graduate Scholarship Program 2027 | Fully Funded
+Host Country: Belgium
 Benefits: full scholarship with living allowances, travel costs and health insurance
-Click here to apply https://www.scholarshipregion.com/joint-japan-world-bank-graduate-scholarship/"""
-INTERNSHIP = """Getty is inviting applications for its 2027-2028 Graduate Internships ($52,500 Grant + relocation support)
-Learn more and apply: https://careersandopportunities.com/2026/09/14/internship-17/"""
+Click here to apply https://www.scholarshiplistings-hub.com/joint-asia-pacific-bank-graduate-scholarship/"""
+INTERNSHIP = """The Meridian Museum is inviting applications for its 2027-2028 Graduate Internships ($48,000 Grant + relocation support)
+Learn more and apply: https://opportunitydesk-careers.com/2026/09/14/internship-21/"""
 
 
 @pytest.fixture
@@ -59,7 +60,7 @@ def test_a_new_site_passing_on_an_offer_is_still_a_warning(age):
 
 
 def test_a_page_anyone_can_build_is_not_a_listing_site(age):
-    assert card(UBC.replace("www.scholarshipregion.com", "scholarships-ubc.blogspot.com"))["verdict"] in ("scam", "suspicious")
+    assert card(UBC.replace("www.scholarshiplistings-hub.com", "scholarships-northlake.blogspot.com"))["verdict"] in ("scam", "suspicious")
 
 
 def test_a_government_lottery_on_somebody_elses_site_is_not_a_relayed_offer(age):
