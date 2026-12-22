@@ -32,8 +32,8 @@ SCHEMES = {
               "a fake prize", "un faux gain"),
     "seller": (r"seller|vendeur|commande|order|boutique|\bshop\b|annonce|marketplace|jumia|iphone|occasion|second[- ]hand|billets?|tickets?|fake_seller_delivery", "a fake seller or shop", "un faux vendeur ou une fausse boutique"),
     "family": (r"maman|papa|tonton|tata|ma ch[ée]rie|mon fr[èe]re|ma s[œo]e?ur|hospital|h[ôo]pital|accident(?!al)s?|urgence|emergency|stuck|bloqu[ée]e? [àa]|border|fronti[èe]re|"
-               r"phone is (?:almost )?(?:off|dead)|batterie|family_emergency|hacked_account_money", "a fake emergency from someone you know",
-               "une fausse urgence d'un proche"),
+               r"phone is (?:almost )?(?:off|dead)|batterie|family_emergency|hacked_account_money", "a money request in the name of someone you know",
+               "une demande d'argent au nom d'un proche"),
     "romance": (r"romance|my love|mon amour|darling|sweetheart|i love you|je t'aime|soulmate|[âa]me s[œo]e?ur|marry|[ée]pouser|dating|site de rencontres?|fianc[ée]",
                 "a romance scam", "une arnaque sentimentale"),
     "extortion": (r"threat_extortion|ce qui (?:va|vas) (?:t'|vous )arriver|(?:tu vas|vous allez) (?:le )?regretter|what (?:will|is going to) happen to you|you will regret|blackmail|chantage|sextortion|nudes?\b|intimate (?:photo|video|image)|(?:photo|vid[ée]o|image)s? intimes?|"
@@ -204,7 +204,7 @@ def scheme_of(text: str, scam_types: list[str], model_scheme: str = "") -> str |
         direct = 2 * len(re.findall(rx, text, flags=re.I)) + 2 * len(re.findall(rx, model_scheme or "", flags=re.I))
         if picked == name:
             direct += 5
-        if not direct:
+        if not direct or not story_told(name, text):
             continue  # neighbours can break a tie, never name a scheme the message itself does not show
         n = direct + len(re.findall(rx, " ".join(scam_types or []), flags=re.I))
         if n > top:
@@ -285,10 +285,26 @@ SUPPORT_EXTRA = {
 }
 
 
+# a kind whose story is a claim: the message must make that claim. "Je te rembourse lundi" is a borrower's promise; the
+# "sent by mistake" story needs money said to have arrived, or to have gone to the wrong person
+STORY = {"reversal": ("sent_by_mistake", "money_received")}
+
+
+def story_told(scheme: str, text: str) -> bool:
+    """A kind whose story is a claim is named only when the message makes that claim. With no text (a kind picked from a
+    record's code alone) there is nothing to contradict the pick."""
+    if scheme not in STORY or not (text or "").strip():
+        return True
+    from . import claims
+    return bool(set(STORY[scheme]) & set(claims.found(text)))
+
+
 def scheme_supported(scheme: str | None, text: str) -> bool:
     """Does the text itself show this kind of scam? A model's pick with nothing in the text behind it is not enough for a
     card to speak as if it were sure, and then no advice written for that kind is shown."""
     if not scheme or scheme not in SCHEMES:
+        return False
+    if not story_told(scheme, text):
         return False
     rx = rf"(?<![^\W_])(?:{SCHEMES[scheme][0]}" + (f"|{NAMING_HINTS[scheme]}" if scheme in NAMING_HINTS else "") + ")"
     if not re.search(rx, text or "", flags=re.I):
@@ -315,7 +331,10 @@ def steps(verdict: str, scheme: str | None, facts: dict, lang: str, route: str =
                      "Ne payez jamais pour postuler, et n'envoyez ni pièce d'identité ni diplômes avant d'avoir confirmé l'offre")[i])
         return do, dont
     if verdict == "looks_genuine":
-        if facts.get("credit"):
+        if facts.get("credit_seen"):
+            do.append(("Keep the money. If anyone says it was sent by mistake and asks for it back, refuse and let them go to the operator: a real mistake is reversed by the operator",
+                       "Gardez l'argent. Si quelqu'un dit qu'il a été envoyé par erreur et le réclame, refusez et renvoyez-le vers l'opérateur : une vraie erreur est annulée par l'opérateur")[i])
+        elif facts.get("credit"):
             code = facts["credit"]
             do.append((f"Dial {code} yourself and look at your balance before you hand over goods, change or send anything back. Anyone can copy this text",
                        f"Composez vous-même le {code} et regardez votre solde avant de donner la marchandise, la monnaie ou de renvoyer quoi que ce soit. N'importe qui peut copier ce texte")[i])

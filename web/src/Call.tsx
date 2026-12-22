@@ -1,3 +1,4 @@
+import { inLanguage } from "./api";
 import { useEffect, useRef, useState } from "react";
 import type { Dict, Lang } from "./i18n";
 import type { Context } from "./api";
@@ -57,7 +58,7 @@ export default function Call({ t, lang }: { t: Dict; lang: Lang }) {
   }
 
   if (card && full) {
-    return <section className="report-wrap" id="check"><VerdictReport card={card} t={t} onAgain={again} /></section>;
+    return <section className="report-wrap" id="check"><VerdictReport card={inLanguage(card, lang)} t={t} onAgain={again} /></section>;
   }
 
   if (card) {

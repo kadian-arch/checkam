@@ -106,3 +106,10 @@ def test_an_old_site_does_not_excuse_a_number_to_pay_or_a_prize():
     assert agents.pays_on_old_site(facts)
     for extra in ({"promise": True}, {"body_numbers": 1}, {"old_sites": []}, {"windfall": True}):
         assert not agents.pays_on_old_site({**facts, **extra})
+
+
+def test_a_registry_that_does_not_answer_is_not_proof_against_the_link(monkeypatch):
+    # a lookup that times out says nothing about the site: the same notice was once called a scam when the registry was slow
+    monkeypatch.setattr(linkcheck, "age_days", lambda host, budget=5.0: None)
+    assert verdict(NOTICE.format("https://www.campuschina.org et https://www.cscac.cn")) != "scam"
+    assert verdict(NOTICE.format("https://www.cscac.cn") + " Frais de dossier : envoyez 15000 FCFA au 677123456") in ("scam", "suspicious")

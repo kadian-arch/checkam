@@ -139,12 +139,14 @@ def test_the_bot_passes_the_case_on_and_asks_only_once(monkeypatch):
     say = lambda text, **x: telegram.handle({"message": {"chat": {"id": 4411}, "from": {"language_code": "en"}, "text": text, **x}})
     telegram._remember(4411, [9], "You have received 30 000 FCFA", "", "C-aa", asked=True)
     say("677 00 00 01")
-    assert ran[-1][2] == "You have received 30 000 FCFA" and ran[-1][-1] == "C-aa"
+    assert ran[-1][2] == "You have received 30 000 FCFA" and ran[-1][5] == "C-aa"
     n = len(ran)
     say("677 00 00 01")  # the question has been answered: the same words now belong to no case
-    assert all(a[-1] != "C-aa" for a in ran[n:])
+    assert all(len(a) < 6 or a[5] != "C-aa" for a in ran[n:])
     say("he asked for my code", reply_to_message={"message_id": 9})  # a swipe always finds its case
-    assert ran[-1][-1] == "C-aa"
+    assert ran[-1][5] == "C-aa"
+    # the reply goes back tied to the questions, and the message itself is left as it was
+    assert ran[-1][2] == "You have received 30 000 FCFA" and ran[-1][6]["answers"]["ask"] == "he asked for my code"
 
 
 def test_an_answer_that_opens_with_yes_or_no_is_an_answer():

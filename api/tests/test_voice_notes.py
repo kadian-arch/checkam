@@ -156,7 +156,9 @@ def test_a_spoken_reply_to_our_question_is_a_follow_up(tg, hears):
     hears["text"] = "Yes, a man called and asked me to send it back"
     telegram.handle(note(reply_to_message={"message_id": 71}))
     args = tg["checked"][0]
-    assert args[2].startswith("You have received") and "send it back" in args[2] and args[5] == "C-12345678"
+    assert args[2] == "You have received 30 000 FCFA, transaction 123" and args[5] == "C-12345678"
+    answers = args[6]["answers"]
+    assert "send it back" in answers["ask"] and "money_received" not in answers  # it tells what happened, not what is in the balance
 
 
 def test_telegram_says_why_when_it_could_not_hear(tg, hears):

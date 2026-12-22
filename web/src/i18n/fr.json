@@ -153,7 +153,7 @@
     "credential": "quelqu'un qui veut votre code ou votre compte",
     "prize": "un faux gain (loterie, tirage, promotion)",
     "seller": "un faux vendeur ou une fausse livraison",
-    "family": "une fausse urgence d'un proche",
+    "family": "une demande d'argent au nom d'un proche",
     "exam": "un faux concours, de faux résultats ou une fausse liste d'admission",
     "romance": "une arnaque sentimentale",
     "extortion": "un chantage ou une menace",
@@ -171,7 +171,6 @@
   "paste_btn": "Coller",
   "followup_title": "Quelques questions pour pouvoir décider",
   "followup_placeholder": "Répondez avec vos mots, même brièvement",
-  "followup_prefix": "(Ce que je peux ajouter :",
   "ios_share_title": "Ajoutez CheckAm au menu Partager de votre iPhone (une seule fois, 1 minute)",
   "ios_share_steps": [
     "Ouvrez l'application Raccourcis et appuyez sur + pour créer un raccourci.",
@@ -344,7 +343,7 @@
   "working_steps": "Recherche de ce qu'il faut faire…",
   "privacy_p4_none": "Les enregistrements permettent à CheckAm de repérer la même arnaque qui circule et d'avertir plus tôt. Les numéros de téléphone sont remplacés par des codes avant toute sauvegarde, donc un enregistrement ne contient pas votre numéro. Un enregistrement est conservé {keep} mois, puis il est compté dans des totaux mensuels anonymes et supprimé. Les enregistrements ne sont ni publiés ni vendus.",
   "wait_usual": "Une vérification soigneuse prend en général 10 à 20 secondes. Elle compare votre message à de vrais signalements d'arnaques.",
-  "wait_long": "Toujours en cours. Les nouvelles arnaques et les connexions lentes demandent plus de temps. Gardez cette page ouverte.",
+  "wait_long": "Vérification en cours. Les messages que nous n'avons jamais vus, les liens et les connexions lentes demandent un peu plus de temps. Gardez cette page ouverte.",
   "wait_secs": "{n} s",
   "wait_sending": "Envoi de votre message…",
   "wait_done": "terminé",
@@ -579,8 +578,11 @@
   "chats_scan": "Scannez avec votre téléphone",
   "chats_qr": "Code QR qui ouvre CheckAm sur WhatsApp",
   "test_mode": "Mode test : vos vérifications ont une réponse mais ne sont pas comptées. Ouvrez checkam.me/?test=off pour l'arrêter.",
-  "measured_short": "juste ≥{pct} % dans nos tests",
+  "measured_short": "juste au moins {pct} fois sur 100 dans nos tests",
   "measured_tip": "Les réponses de ce type étaient justes dans {right} de nos {n} tests",
   "measured_label": "Justesse mesurée",
-  "measured_long": "au moins {pct} % ({right} réponses de ce type sur {n})"
+  "measured_long": "au moins {pct} % ({right} réponses de ce type sur {n})",
+  "answer_yes": "Oui",
+  "answer_no": "Non",
+  "answer_unsure": "Pas sûr"
 }

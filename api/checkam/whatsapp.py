@@ -525,8 +525,8 @@ def _on_message(pid: str, msg: dict) -> None:
         if follow == "sender":
             args = (pid, to, person, ui, held, [], text, check_id)
         else:
-            more = f"{held}\n\n{telegram.TEXT['fr' if agents._guess_lang(held) == 'fr' else ui]['more']} {text})"
-            args = (pid, to, person, ui, more, [], known, check_id)
+            # the reply is tied to the questions it answers, never pasted onto the message as if the message said it
+            args = (pid, to, person, ui, held, [], known, check_id, {"answers": claims.from_reply(held, text)})
     elif follow == "new" or new:
         args = (pid, to, person, ui, text, media, "", "", heard.CONTEXT if msg.get("spoken") else None)
     else:

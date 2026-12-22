@@ -120,3 +120,17 @@ def test_a_busy_registry_is_asked_again_and_never_remembered(monkeypatch):
     monkeypatch.setattr(linkcheck.time, "sleep", lambda s: None)
     assert linkcheck._age("busy-registry-example.com") is None
     assert Busy.asked == 2 and "busy-registry-example.com" not in linkcheck._cache
+
+
+def _flags(text, sender):
+    trace = agents.Trace(echo=False)
+    return agents.red_flags(agents.Case("r", text, agents.intake(text, trace, sender=sender)))
+
+
+def test_naming_an_operator_from_a_number_is_not_claiming_to_be_it():
+    # a real missed-call notice names Orange and arrives from the caller's own number
+    assert "claims a brand from a personal number" not in _flags(MISSED, "690112233")
+
+
+def test_speaking_as_an_operator_from_a_number_is_a_red_flag():
+    assert "claims a brand from a personal number" in _flags("Orange Money: votre compte sera suspendu aujourd'hui, appelez le service client.", "690112233")

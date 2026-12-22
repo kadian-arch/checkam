@@ -153,7 +153,7 @@
     "credential": "someone after your PIN or account",
     "prize": "a fake prize",
     "seller": "a fake seller or delivery",
-    "family": "a fake emergency from someone you know",
+    "family": "a money request in the name of someone you know",
     "exam": "a fake concours or admission offer",
     "romance": "a romance scam",
     "extortion": "blackmail or a threat",
@@ -171,7 +171,6 @@
   "paste_btn": "Paste",
   "followup_title": "A few questions so we can decide",
   "followup_placeholder": "Answer in your own words, even briefly",
-  "followup_prefix": "(What I can add:",
   "ios_share_title": "Add CheckAm to your iPhone Share menu (once, 1 minute)",
   "ios_share_steps": [
     "Open the Shortcuts app and tap + to make a new shortcut.",
@@ -344,7 +343,7 @@
   "working_steps": "Working out what to do…",
   "privacy_p4_none": "Saved records let CheckAm spot the same scam going round and warn people sooner. Phone numbers are replaced by codes before anything is saved, so a record does not hold your number. A record is kept for {keep} months, then it is counted into anonymous monthly totals and deleted. Records are not published and not sold.",
   "wait_usual": "A careful check usually takes 10 to 20 seconds. It compares your message with real scam reports.",
-  "wait_long": "Still working. New scams and slow connections take longer. Please keep this page open.",
+  "wait_long": "Still checking. Messages we have not seen before, links and slow connections take a little longer. Please keep this page open.",
   "wait_secs": "{n} s",
   "wait_sending": "Sending your message…",
   "wait_done": "done",
@@ -579,8 +578,11 @@
   "chats_scan": "Scan with your phone",
   "chats_qr": "QR code that opens CheckAm on WhatsApp",
   "test_mode": "Test mode: your checks are answered but not counted. Open checkam.me/?test=off to end it.",
-  "measured_short": "right ≥{pct}% in our tests",
+  "measured_short": "right at least {pct} times in 100 in our tests",
   "measured_tip": "Answers like this were right in {right} of {n} of our tests",
   "measured_label": "Right in our tests",
-  "measured_long": "at least {pct}% ({right} of {n} answers like this)"
+  "measured_long": "at least {pct}% ({right} of {n} answers like this)",
+  "answer_yes": "Yes",
+  "answer_no": "No",
+  "answer_unsure": "Not sure"
 }

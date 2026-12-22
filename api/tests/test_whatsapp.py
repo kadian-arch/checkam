@@ -184,12 +184,13 @@ def test_start_and_privacy_need_no_check_and_the_number_is_never_kept(wa, monkey
 def test_a_reply_to_our_questions_goes_back_to_the_agents_with_the_message(wa, monkeypatch):
     seen = []
     card = {"verdict": "cant_tell", "language": "en", "headline": "Need more", "questions": ["Did anyone ask you for money?"], "ask_sender": False, "evidence_level": "none"}
-    monkeypatch.setattr(whatsapp.agents, "run_check", lambda text, **k: seen.append(text) or card)
+    monkeypatch.setattr(whatsapp.agents, "run_check", lambda text, **k: seen.append((text, k.get("context"))) or card)
     post(payload(text_msg("You have received 30 000 FCFA, transaction 123 from a stranger please confirm", mid="wamid.F1")))
     assert "Did anyone ask you" in wa.sent[-1][2] and len(wa.sent) == 1
     question_id = f"wamid.OUT{len(wa.sent)}"
     post(payload(text_msg("Then a man called asking me to send it back to him", mid="wamid.F2", context={"from": "15550783881", "id": question_id})))
-    assert len(seen) == 2 and seen[1].startswith("You have received") and "send it back" in seen[1]
+    assert len(seen) == 2 and seen[1][0] == seen[0][0]  # the message is checked as it was, never with the reply pasted in
+    assert "send it back" in seen[1][1]["answers"]["ask"]
 
 
 def test_a_failure_inside_the_channel_is_logged_and_never_raised(monkeypatch, capsys):

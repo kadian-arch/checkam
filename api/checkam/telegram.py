@@ -922,8 +922,8 @@ def _route(chat_id: int, ui: str, msg: dict, text: str) -> None:
         if kind == "sender":
             target, args = _check, (chat_id, ui, held, "", text.strip(), check_id)
         else:
-            more = f"{held}\n\n{TEXT['fr' if agents._guess_lang(held) == 'fr' else ui]['more']} {text.strip()})"
-            target, args = _check, (chat_id, ui, more, "", known, check_id)
+            # the reply is tied to the questions it answers, never pasted onto the message as if the message said it
+            target, args = _check, (chat_id, ui, held, "", known, check_id, {"answers": claims.from_reply(held, text)})
     elif kind == "new" or (kind is None and wants_check(msg, text)):
         target, args = _check, (chat_id, ui, text, photo_id, "", "", context)
     else:

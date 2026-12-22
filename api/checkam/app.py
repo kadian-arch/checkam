@@ -255,14 +255,14 @@ async def _images(uploads: list[UploadFile]) -> list[tuple[str, str]]:
 
 @app.post("/check/image/stream")
 async def check_image_stream(request: Request, image: list[UploadFile] = File(...), text: str = Form("", max_length=4000), sender: str = Form("", max_length=80),
-                             language: str = Form("", max_length=5), context: str = Form("", max_length=600), follows: str = Form("", max_length=20)):
+                             language: str = Form("", max_length=5), context: str = Form("", max_length=4000), follows: str = Form("", max_length=20)):
     imgs, test = await _images(image), _is_test(request)
     return _stream(lambda on_line: agents.run_check(text, images=imgs, sender=sender, language=language, on_line=on_line, context=_ctx(context), follows=follows, test=test))
 
 
 @app.post("/check/image")
 async def check_image(request: Request, image: list[UploadFile] = File(...), text: str = Form("", max_length=4000), sender: str = Form("", max_length=80),
-                      language: str = Form("", max_length=5), context: str = Form("", max_length=600)):
+                      language: str = Form("", max_length=5), context: str = Form("", max_length=4000)):
     return agents.run_check(text, images=await _images(image), sender=sender, language=language, context=_ctx(context), test=_is_test(request))
 
 
