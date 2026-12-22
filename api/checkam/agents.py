@@ -692,11 +692,21 @@ def nothing_to_check(facts: dict) -> bool:
     return not signals and (len(words_) < 4 or bool(GREETING.match(facts["text"])))
 
 
+# Function words: every sentence needs them whatever its subject, so they tell the language without
+# saying anything about the content. Words shared by two languages ("a", "on", "me", "plus") are left out.
+FR_WORDS = re.compile(r"\b(vous|votre|vos|tu|te|toi|moi|je|j'|nous|notre|il|elle|ils|le|la|les|l'|un|une|des|du|de|d'|et|ou|est|sont|avez|avons|"
+                      r"ai|au|aux|ce|cet|cette|ces|qui|que|qu'|ne|pas|mon|ma|mes|ta|tes|sa|ses|avec|sur|dans|pour|par|s'il|"
+                      r"reçu|merci|bonjour|bonsoir|cher|chère|vite|après|aussi|très|mais|donc|si|c'est|n'|m'|t')(?=\W|$)")
+EN_WORDS = re.compile(r"\b(you|your|yours|i|my|we|our|he|she|they|the|is|are|was|were|be|been|have|has|had|received|for|please|to|of|and|"
+                      r"in|it|this|that|these|with|will|would|can|could|not|do|does|from|at|by|or|if|so|but|hello|dear|now)\b")
+FR_ACCENT = re.compile(r"[àâçéèêëîïôûùüÿœ]")
+
+
 def _guess_lang(t: str) -> str:
-    t = t.lower()
-    fr = len(re.findall(r"\b(vous|votre|le|la|les|est|avez|reçu|pour|merci)\b", t))
-    pcm = len(re.findall(r"\b(na|dey|abeg|wey|una|don|fit|sabi|wetin)\b", t))
-    en = len(re.findall(r"\b(you|your|the|is|have|received|for|please)\b", t))
+    t = t.lower().replace("\u2019", "'")
+    fr = len(FR_WORDS.findall(t)) + len(re.findall(r"\b\w*" + FR_ACCENT.pattern + r"\w*", t))
+    pcm = len(re.findall(r"\b(na|dey|abeg|wey|una|don|fit|sabi|wetin|wuna|weti|sef|oya)\b", t))
+    en = len(EN_WORDS.findall(t))
     return max((("fr", fr), ("pcm", pcm), ("en", en)), key=lambda x: x[1])[0] if max(fr, pcm, en) else "en"
 
 
@@ -2382,6 +2392,31 @@ def contradicts(text: str, verdict: str) -> bool:
 PHONE_CODE = re.compile(r"\[PHONE:(\w+?)-\w+\]")  # our code for a number means nothing to the reader; its first digits do
 
 
+ASK_REASON = {
+    "send_money": ("It asks you to send or pay money. Check with the person or the organisation on a number you already know before you pay.",
+                   "Il vous demande d'envoyer ou de payer de l'argent. Vérifiez auprès de la personne ou de l'organisation, sur un numéro que vous connaissez déjà, avant de payer."),
+    "call_back": ("It asks you to call a personal number. Real organisations give their own official lines.",
+                  "Il vous demande d'appeler un numéro personnel. Les vraies organisations donnent leurs propres lignes officielles."),
+    "personal_info": ("It asks for your documents or personal details. Send them only through the organisation's own office or website.",
+                      "Il demande vos documents ou vos informations personnelles. Envoyez-les seulement par le bureau ou le site de l'organisation."),
+    "click_link": ("It wants you to open a link. Go to the organisation's own app or website yourself instead.",
+                   "Il veut que vous ouvriez un lien. Allez plutôt vous-même sur l'application ou le site de l'organisation."),
+}
+
+
+def rule_reasons(case: Case) -> list[dict]:
+    """The rules can raise a warning from what the message itself asks or promises, with no tool finding behind it.
+    A warning must always say what raised it, so these become the reasons the reader sees."""
+    f = case.facts
+    demands = (risky_asks(f) - {"pin"}) | (set() if plain_old_link(f) else set(f["asks"]) & {"click_link"})
+    out = [{"text": L(case, *ASK_REASON[a]), "weight": "medium", "evidence": []} for a in sorted(demands) if a in ASK_REASON]
+    if f.get("promise"):
+        out.append({"text": L(case, "It promises money, a prize or a gift. Fake promotions use these words. Check the offer on the operator's or the organisation's official app, website or customer line before you act.",
+                              "Il promet de l'argent, un prix ou un cadeau. Les fausses promotions utilisent ces mots. Vérifiez l'offre sur l'application, le site ou le service client officiel de l'opérateur ou de l'organisation avant d'agir."),
+                    "weight": "weak", "evidence": []})
+    return out
+
+
 def report(case: Case, verdict: str, confidence: float, trace: Trace) -> dict:
     lang = case.language if case.language in TEXT["scam"] else "en"
     # when the answer turns on who sent it, the way to tell comes first: it is the one thing the reader can act on
@@ -2441,12 +2476,19 @@ def report(case: Case, verdict: str, confidence: float, trace: Trace) -> dict:
     if "pin" in case.facts["asks"]:
         why.insert(0, {"text": L(case, "It asks for a PIN or a secret code. No operator ever does that.", "Il demande un code secret. Aucun opérateur ne fait jamais ça."),
                        "weight": "strong", "evidence": []})
+    if verdict in ("scam", "suspicious") and not why:
+        # what the message itself asks or promises comes before any score: the reader can check it
+        why = rule_reasons(case)
     p = case.facts.get("learned_probability")
     if verdict == "suspicious" and not why and p is not None:
         # the learned weights raised it: say so, with their number, and that nothing in it proves it yet
         why.append({"text": L(case, f"Nothing in it proves a scam yet, but it shares signs with scams we have already checked. Compared with our {learned.trained_on()} labelled messages, the estimated chance of a scam is {round(p * 100)}%. Answer the questions below before you do anything.",
                               f"Rien dedans ne prouve encore une arnaque, mais il partage des signes avec des arnaques que nous avons déjà vérifiées. Comparé à nos {learned.trained_on()} messages étiquetés, le risque estimé est de {round(p * 100)} %. Répondez aux questions ci-dessous avant de faire quoi que ce soit."),
                     "weight": "weak", "evidence": [{"table": "learned_weights", "id": "probability", "detail": f"{p:.2f}"}]})
+    if verdict in ("scam", "suspicious") and not why:
+        why = [{"text": L(case, "It shares signs with scams we have already checked. Answer the questions below before you do anything.",
+                          "Il partage des signes avec des arnaques que nous avons déjà vérifiées. Répondez aux questions ci-dessous avant de faire quoi que ce soit."),
+                "weight": "weak", "evidence": []}]
     headline = TEXT[verdict][lang]
     scheme = advice.scheme_of(case.facts["text"], case.facts.get("scam_types", []), case.facts.get("scheme", "")) if verdict in ("scam", "suspicious") else None
     if scheme and not advice.scheme_supported(scheme, case.facts["text"]):
