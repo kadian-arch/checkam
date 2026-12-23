@@ -961,6 +961,14 @@ def _tool_link_history(case: Case, trace: Trace) -> list[Finding]:
     ages = {host: _site_age(case, host, trace) for host in case.facts["links"]}
     case.facts.setdefault("old_sites", []).extend(h for h, days in ages.items()
                                                   if linkcheck.closed(h) or h in case.facts["own_forms"] or (days is not None and days > 730 and not linkcheck.built_free(h)))
+    # a registry that did not answer: no trust is drawn from it, and no suspicion either
+    case.facts["unanswered_sites"] = [h for h, days in ages.items() if days is None and linkcheck.enabled()]
+    f_ = case.facts
+    # whether a notice's link is bait could only be judged once the sites were looked up: a job or scholarship notice whose
+    # only "promise" was the offer itself, sending readers to a site that is not new, announces; it lures no one
+    if f_.get("promise") and not f_.get("windfall") and not f_.get("stake_return") and advice.announcement(f_["text"]) \
+            and not announcement_bait({**f_, "promise": False}):
+        f_["promise"] = False
     if relayed_offer(case.facts, _claim(case)):
         case.facts["relayed"] = True
         case.facts["promise"] = case.facts["windfall"] = False  # what it offers is the scholarship or the post itself
@@ -1078,11 +1086,17 @@ ANYONES = {"facebook.com", "instagram.com", "linkedin.com", "youtube.com", "yout
            "drive.google.com", "google.com", "linktr.ee", "telegram.me", "fb.com", "fb.me"}
 
 
+def anyone_hosts(host: str) -> bool:
+    """A site where anyone can put up a page (a site builder, a drive, a SharePoint of any company): how old the site is
+    says nothing about who made the page on it."""
+    return linkcheck.built_free(host) or linkcheck.belongs(host, tuple(ANYONES)) or host.endswith(".sharepoint.com")
+
+
 def _whose(case: Case, address: str, host: str, claim: tuple, trace: Trace) -> tuple[str, str, bool] | None:
     """What ties a link outside an organisation's own sites to it, in English and French, and whether that makes it theirs (the same page,
     the same owner) or only known to them. None: nothing found, which is not proof of the opposite."""
     who, qui, how = claim[0], _de(_claim(case, "fr")[0]), None
-    shared = linkcheck.built_free(host) or host in CHAT_LINKS or host in SHORTENERS or linkcheck.belongs(host, tuple(ANYONES)) or host.endswith(".sharepoint.com")
+    shared = anyone_hosts(host) or host in CHAT_LINKS or host in SHORTENERS
     with timer() as tm:
         if host.endswith(".sharepoint.com"):
             if linkopen.owned_by(address, claim[1]):
@@ -1214,7 +1228,9 @@ def _vet_site(case: Case, host: str, age: int | None, established: bool) -> list
     # a ministry's notice names its partner's site, a newsletter names the university's: pointing to someone else's site is
     # not pretending to be on it. With nothing asked and a site that has been there for years it is context; a look-alike
     # address, a new site or any demand still counts in full below
-    ordinary = age is not None and age > 730 and not linkcheck.built_free(host) and not any(s == "strong" for s, *_ in linkcheck.shape(host))
+    # what we could not learn counts neither way: a registry that does not answer weighs like an old site against the link
+    # (no proof of a trap) and gives it no trust either (old_sites, the "has existed for years" note, need a real answer)
+    ordinary = (age is None or age > 730) and not anyone_hosts(host) and not any(s == "strong" for s, *_ in linkcheck.shape(host))
     shares = not harm_path(f) and ordinary
     claim = _claim(case)
     if host in f.get("own_forms", []):
@@ -1251,8 +1267,7 @@ def _vet_site(case: Case, host: str, age: int | None, established: bool) -> list
                            "scam" if pushed and not shares else "context",
                            # a site that has been somebody's for years and copies no name is a reason to check, not proof of a trap:
                            # companies and ministries send people to partners ("pay your exam fees with MoMo on ...")
-                           # no answer from the registry is no evidence either way: it never makes the link proof on its own
-                           ("medium" if ordinary or age is None else "strong") if pushed and not shares else "weak", [{"table": "message", "id": host, "detail": f"{claim[0]}: {', '.join(claim[1][:3])}"}]))
+                           ("medium" if ordinary else "strong") if pushed and not shares else "weak", [{"table": "message", "id": host, "detail": f"{claim[0]}: {', '.join(claim[1][:3])}"}]))
     for strength, en, fr in linkcheck.shape(host):
         if strength == "strong" and pushed:
             f.setdefault("wrong_site", []).append(host)
@@ -1736,17 +1751,24 @@ def verifiable_channel(f: dict) -> bool:
     return bool([d for d in f.get("email_domains", []) if d not in FREE_MAIL] or f["links"] or f.get("official_links") or APPLY_IN_PERSON.search(f["text"]))
 
 
+def not_new(f: dict) -> set:
+    """Sites not shown to be new: old ones, and ones the registry did not answer for. The rules that only hold suspicion
+    back read this; the ones that give trust (looks genuine, the sender settles it, "has existed for years") read
+    old_sites alone, so what a lookup could not learn counts neither way."""
+    return set(f.get("old_sites", [])) | set(f.get("unanswered_sites", []))
+
+
 def plain_old_link(f: dict) -> bool:
-    """'Register on the official page: <link>' where the site has existed for years and the message neither
+    """'Register on the official page: <link>' where the site is not new and the message neither
     promises, threatens nor asks for anything else: how people share pages. Short links hide where they go."""
-    return bool(f["links"]) and all(h in f.get("old_sites", []) and h not in SHORTENERS for h in f["links"]) and not f.get("promise") \
+    return bool(f["links"]) and all(h in not_new(f) and h not in SHORTENERS for h in f["links"]) and not f.get("promise") \
         and not risky_asks(f) and not THREAT.search(f["text"]) and not f.get("body_numbers", len(f["numbers"]))
 
 
 def pays_on_old_site(f: dict) -> bool:
     """'Pay your exam fees on <site>': the money goes through a site that has existed for years and to no person. That is how
     bills are paid, and a hacked or rented site is still possible, so it earns a warning and never the word 'scam' alone."""
-    return bool(f["links"]) and all(h in f.get("old_sites", []) and h not in SHORTENERS and h not in CHAT_LINKS for h in f["links"]) \
+    return bool(f["links"]) and all(h in not_new(f) and h not in SHORTENERS and h not in CHAT_LINKS for h in f["links"]) \
         and not f.get("promise") and not f.get("windfall") and not private_contact(f) and not THREAT.search(f["text"]) \
         and not f.get("body_numbers", len(f["numbers"]))
 
@@ -1767,7 +1789,7 @@ def relayed_offer(f: dict, claim: tuple | None) -> bool:
     government or an operator."""
     pages = [h for h in f["links"] if linkcheck.registrable(h) not in SOCIAL_SITES]
     return bool(pages) and advice.announcement(f["text"]) and (claim is None or claim[0] == linkcheck.INTERNATIONAL) \
-        and all(h in f.get("old_sites", []) and h not in SHORTENERS and h not in CHAT_LINKS and not linkcheck.is_form(h)
+        and all(h in not_new(f) and h not in SHORTENERS and h not in CHAT_LINKS and not linkcheck.is_form(h)
                 and not any(s == "strong" for s, *_ in linkcheck.shape(h)) for h in pages) \
         and not any(h in CHAT_LINKS for h in f["links"]) and not risky_asks(f) and not f.get("stake_return") \
         and not notices.grants_something(f["text"]) and not FREE_CASH.search(f["text"]) and not PROMISE.search(STUDY_MONEY.sub(" ", RECRUITING.sub(" ", f["text"]))) \
@@ -1779,7 +1801,9 @@ def relayed_offer(f: dict, claim: tuple | None) -> bool:
 def announcement_bait(f: dict) -> list[str]:
     """What turns a job, concours or scholarship notice from 'check it at the source' into 'this is how the fakes work'."""
     bait = []
-    page = known_page(f)  # "apply here" on a site that has existed for years is how real notices are shared
+    # "apply here" on a site that has existed for years is how real notices are shared; a site the registry did not
+    # answer for is not proven new, so it is not bait either (it earns no trust: see known_page)
+    page = known_page(f)
     if risky_asks(f) or ("click_link" in f["asks"] and not page):
         bait.append("asks for money, documents, a call or a click")
     if f["links"] and not page:

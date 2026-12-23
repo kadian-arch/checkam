@@ -211,3 +211,10 @@ def test_a_site_that_only_answers_with_www_is_read(monkeypatch):
         return 200, {}, b'<a href="https://www.facebook.com/OrangeCameroun">x</a>'
     monkeypatch.setattr(linkopen, "_get", get)
     assert linkopen._home_links("orange.cm") == {"facebook.com/OrangeCameroun"} and asked == ["https://orange.cm/", "https://www.orange.cm/"]
+
+
+def test_a_page_on_a_site_anyone_can_use_is_not_excused_by_the_age_of_that_site(web, monkeypatch):
+    # sharepoint.com and docs.google.com are decades old; the page on them was made by whoever made it
+    monkeypatch.setattr(linkcheck, "age_days", lambda host, budget=5.0: 7000)
+    for link in ("https://other.sharepoint.com/sites/jobs", "https://docs.google.com/forms/d/e/FAKE/viewform"):
+        assert check(JOB.format(link))["verdict"] in ("suspicious", "scam"), link
