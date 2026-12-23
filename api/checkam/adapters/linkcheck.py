@@ -220,6 +220,47 @@ def built_free(host: str) -> bool:
     return any(host == f.rstrip(".") or host.endswith("." + f.rstrip(".")) or f in host for f in FREE_BUILDERS if "/" not in f)
 
 
+# Cyrillic and Greek letters that print like Latin ones, the ones look-alike addresses are made of
+LOOKALIKE = str.maketrans({"а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "і": "i", "ј": "j", "ѕ": "s",
+                           "ԁ": "d", "һ": "h", "к": "k", "м": "m", "н": "h", "т": "t", "в": "b", "ո": "n", "ı": "i",
+                           "α": "a", "ο": "o", "ρ": "p", "ν": "v", "τ": "t", "κ": "k", "ι": "i", "μ": "u", "ε": "e"})
+
+
+def _readable(host: str) -> str:
+    try:
+        return host.encode("ascii").decode("idna") if "xn--" in host else host
+    except UnicodeError:
+        return host
+
+
+def foreign_letters(host: str) -> bool:
+    """Any letter outside plain a-z in an address, written out or as xn--: another alphabet (Cyrillic о, Greek ο) or an
+    accented copy (ý, ń). The addresses people in Cameroon really use are written in plain letters, and these are how a
+    real name is copied."""
+    return "xn--" in host or not host.isascii()
+
+
+def misspelt(token: str, brand: str) -> bool:
+    """"mtnn", "orrange", "oragne", "0range": a brand name one keystroke away. Short names (mtn, uba) only by a doubled or
+    added letter, since one changed letter turns them into other ordinary words."""
+    if token == brand or not token.isalpha() and not any(c.isdigit() for c in token):
+        return False
+    t = token.replace("0", "o").replace("1", "l")
+    if t == brand:
+        return True
+    if not t or t[0] != brand[0]:
+        return False  # a copy keeps the first letter people read: "range" and "arange" are words, not copies of orange
+    if len(brand) <= 4:
+        return len(t) == len(brand) + 1 and any(t[:i] + t[i + 1:] == brand for i in range(len(t)))
+    if abs(len(t) - len(brand)) > 1:
+        return False
+    if len(t) == len(brand):
+        diff = [i for i in range(len(t)) if t[i] != brand[i]]
+        return len(diff) == 1 or (len(diff) == 2 and diff[1] == diff[0] + 1 and t[diff[0]] == brand[diff[1]] and t[diff[1]] == brand[diff[0]])
+    longer, shorter = (t, brand) if len(t) > len(brand) else (brand, t)
+    return any(longer[:i] + longer[i + 1:] == shorter for i in range(len(longer)))
+
+
 def shape(host: str) -> list[tuple[str, str, str]]:
     """(strength, English, French) for each thing the address itself gives away. strength is 'strong' or 'weak'."""
     host = host.lower().strip(".")
@@ -227,9 +268,13 @@ def shape(host: str) -> list[tuple[str, str, str]]:
     if re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", host):
         return [("strong", "It sends you to a bare number address instead of a website name, which real companies do not do",
                  "Il vous envoie vers une adresse faite de chiffres au lieu d'un nom de site, ce que les vraies entreprises ne font pas")]
-    if "xn--" in host:
+    if foreign_letters(host):
         out.append(("strong", "The address uses foreign letters made to look like ours, a way to copy a real name",
                     "L'adresse utilise des lettres étrangères faites pour ressembler aux nôtres, une façon de copier un vrai nom"))
+    # read look-alike letters as the letters they imitate (Cyrillic о as o, т as t): "оrange-money.cm" is checked as orange-money.cm
+    import unicodedata
+    # and accents dropped: "mtń.cm" is checked as mtn.cm
+    host = "".join(c for c in unicodedata.normalize("NFKD", _readable(host).translate(LOOKALIKE)) if not unicodedata.combining(c))
     dom = registrable(host)
     tokens = [t for t in re.split(r"[.\-_0-9]+", host) if t]
     for brand, official in BRANDS.items():
@@ -238,6 +283,14 @@ def shape(host: str) -> list[tuple[str, str, str]]:
                 out.append(("strong", f"The address contains the name {brand.upper() if len(brand) < 5 else brand.title()} but is not their site (theirs ends in {official[0]})",
                             f"L'adresse contient le nom {brand.upper() if len(brand) < 5 else brand.title()} mais n'est pas leur site (le leur finit par {official[0]})"))
                 break
+    else:
+        # digits standing for letters ("0range", "paypa1") are read as the letters
+        typed = [t for t in re.split(r"[.\-_]+", host.replace("0", "o").replace("1", "l")) if t]
+        copied = next(((b, o) for b, o in BRANDS.items() for t in typed if misspelt(t, b) or (t == b and t not in tokens)), None)
+        if copied and not any(host == d or host.endswith("." + d) for d in copied[1]):
+            b = copied[0].upper() if len(copied[0]) < 5 else copied[0].title()
+            out.append(("strong", f"The address copies the name {b} with one letter changed, added or doubled (theirs ends in {copied[1][0]})",
+                        f"L'adresse copie le nom {b} avec une lettre changée, ajoutée ou doublée (le leur finit par {copied[1][0]})"))
     if built_free(host):
         out.append(("weak", "It is a page anyone can build for free, not a company's own website",
                     "C'est une page que n'importe qui peut créer gratuitement, pas le site propre d'une entreprise"))

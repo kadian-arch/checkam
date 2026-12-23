@@ -185,6 +185,11 @@ Report a vulnerability privately: [SECURITY.md](SECURITY.md).
 - CheckAm checks what a person sends it. It does not watch a phone, block anything or protect against fraud nobody shows it. See the plan below.
 - Another project elsewhere (an anti-fraud tool from Nigeria) also uses the name CheckAm. This one is an independent student project for Cameroon, with its own code and data.
 
+## The official service
+The only official CheckAm service is **https://checkam.me**, with the WhatsApp number shown on that site. The code is open so that anyone can read how a verdict is reached, check it and run it for their own work. A copy or a fork is someone else's service: it does not hold our signing key, so it cannot produce an answer that opens as "Signature verified" on `checkam.me/v/...`. Before you trust a screenshot of a CheckAm answer, open its link on checkam.me.
+
+The Apache-2.0 licence covers the code only. Its section 6 gives no right to use the CheckAm name or logo, so a copy must not present itself as CheckAm.
+
 ## Data and licences
 - Data: **Stop Arnaque 237 v1.0** (CC BY 4.0, DOI 10.5281/zenodo.23287617), built by Kum Donalsien Akwo. Phone numbers in it are HMAC codes that cannot be reversed.
 - Code: Apache-2.0. The conformance harnesses in `engines/*/conformance`, `engines/scout-intent/evals` and the H-MEM reference in `engines/h-mem/reference` come from Meterless under Apache-2.0 (see `engines/NOTICE.md`).

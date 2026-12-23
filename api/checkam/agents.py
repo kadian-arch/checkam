@@ -957,6 +957,11 @@ def _tool_number_history(case: Case, trace: Trace) -> list[Finding]:
 
 def _tool_link_history(case: Case, trace: Trace) -> list[Finding]:
     out = _open_links(case, trace)
+    for d in case.facts.get("disguised_links", []):
+        out.append(Finding(_fid(), "link_check", L(case,
+            f"The address starts with {d['shows']}, but everything before the @ is ignored: the link really opens {d['opens']}. Real organisations never write addresses like this",
+            f"L'adresse commence par {d['shows']}, mais tout ce qui précède le @ est ignoré : le lien ouvre en réalité {d['opens']}. Les vraies organisations n'écrivent jamais d'adresse ainsi"),
+            "scam", "strong", [{"table": "message", "id": d["opens"], "detail": f"shown as {d['shows']}"}]))
     # the age of every site first: whether one link is an ordinary page depends on what the others are
     ages = {host: _site_age(case, host, trace) for host in case.facts["links"]}
     case.facts.setdefault("old_sites", []).extend(h for h, days in ages.items()
@@ -1650,9 +1655,25 @@ SCAM_STORY = re.compile(
 WARNING_WORDS = re.compile(r"(?i)\b(beware|attention|m[ée]fiez|warning|alerte|arnaque|scam|jamais|never|ne (?:vous )?laissez pas|do not|don'?t)\b")
 
 
+# "we recover your lost funds / your hacked account / your stolen phone, for a fee": the second scam on people already robbed.
+# It addresses victims, so it uses the very words a warning uses ("victime d'arnaque") and is judged apart from them.
+RECOVERY = re.compile(r"(?i)\b(?:r[ée]cup[ée]r\w*|recover\w*|retrieve\w*|get back|restaur\w*)\W+(?:\w+\W+){0,4}?"
+                      r"(?:fonds|argent|funds|money|crypto\w*|bitcoin|usdt|investissements?|investments?|comptes? pirat\w*|hacked accounts?|t[ée]l[ée]phones? vol\w*|stolen phones?)")
+SERVICE_FEE = re.compile(r"(?i)\b(?:frais|fees?|payez|pay|d[ée]p[ôo]t|deposit|tarif|cost|co[ûu]t|contact\w*|whatsapp|telegram|appel\w*|call)\b")
+
+
+# a warning about recovery scams talks about the crooks and tells you not to pay; the offer itself never does
+ABOUT_CROOKS = re.compile(r"(?i)\b(escrocs?|fraudsters?|scammers?|crooks?|brouteurs?|ne (?:payez|versez|envoyez) jamais|never pay|m[ée]fiez[- ]vous|beware)\b")
+
+
+def recovery_offer(text: str) -> bool:
+    return bool(RECOVERY.search(text)) and bool(SERVICE_FEE.search(text)) and not ABOUT_CROOKS.search(text)
+
+
 def scam_story(text: str) -> bool:
-    """A story only scams tell, unless the message is itself warning people about it."""
-    return bool(SCAM_STORY.search(text)) and not WARNING_WORDS.search(text)
+    """A story only scams tell, unless the message is itself warning people about it. A paid offer to recover what was lost
+    counts even in a warning's words."""
+    return (bool(SCAM_STORY.search(text)) and not WARNING_WORDS.search(text)) or recovery_offer(text)
 
 
 CONTACT_VERB = re.compile(r"(?i)\b(whatsapp|call|appel\w*|contact\w*|send|envoie\w*|[ée]cri\w*|write|reply|r[ée]pond\w*)\b")
@@ -1703,7 +1724,7 @@ def harm_path(f: dict) -> bool:
     message scammers also write (a job notice, an appointment, a shared link) is not evidence against it."""
     return bool(risky_asks(f) or "click_link" in f["asks"] or f.get("promise")
                 or mobile_in_body(f)
-                or (f["brands"] and THREAT.search(f["text"])) or f.get("injection") or f.get("hidden_characters")
+                or (f["brands"] and THREAT.search(f["text"])) or f.get("injection") or f.get("hidden_characters") or f.get("disguised_links")
                 or pay_to_private(f) or scam_story(f["text"]) or f.get("page_asks"))
 
 
@@ -1869,7 +1890,7 @@ def red_flags(case: Case, twin_text: str = "") -> list[str]:
         flags.append("pay now to get more back")
     flags += [f"link to {h} does not belong to who it claims to be" for h in f.get("wrong_site", [])]
     flags += [f"site {h} is only a few weeks old" for h in f.get("young_site", [])]
-    if f.get("hidden_characters"):
+    if f.get("hidden_characters") or f.get("disguised_links"):
         flags.append("hidden characters")
     if any(fd.tool in ("number_history", "link_history") and fd.direction == "scam" and fd.status == "accepted" and fd.weight == "strong" for fd in case.findings):
         flags.append("reported number or link")
@@ -1903,7 +1924,7 @@ class AnalystClearance:
     def dangerous(self) -> bool:
         f = self.case.facts
         return bool("pin" in f["asks"] or USSD_TO_PERSON.search(f["text"]) or private_contact(f) or f.get("injection")
-                    or f.get("hidden_characters") or f.get("stake_return"))
+                    or f.get("hidden_characters") or f.get("disguised_links") or f.get("stake_return"))
 
     def apply(self, trace: Trace) -> bool:
         fd = self.memory()
@@ -2062,7 +2083,7 @@ def arbitrate(case: Case, trace: Trace) -> None:
     # that way sends you to the operator's own page, so the promise cannot be a trap, whoever typed the message
     f0 = case.facts
     own_promo = bool(f0.get("official_links")) and not f0["links"] and not risky_asks(f0) and not USSD_TO_PERSON.search(f0["text"]) \
-        and not mobile_in_body(f0) and not f0.get("stake_return") and not f0.get("injection") and not f0.get("hidden_characters")
+        and not mobile_in_body(f0) and not f0.get("stake_return") and not f0.get("injection") and not f0.get("hidden_characters") or f0.get("disguised_links")
     official_only = (bool(OFFICIAL_ROUTE.search(case.facts["text"])) or own_promo) and not flags and not credit \
         and (trusted or own_promo or not case.facts.get("promise"))
     if flags:
@@ -2284,7 +2305,7 @@ class SenderHinge:
         as_operator = {**f, "sender_kind": "official"}
         if risky_asks(as_operator) or "pin" in f["asks"] or private_contact(f) or USSD_TO_PERSON.search(f["text"]):
             return False
-        if f.get("stake_return") or f.get("injection") or f.get("hidden_characters") or f.get("impossible_date") or f.get("receipt_flaw") \
+        if f.get("stake_return") or f.get("injection") or f.get("hidden_characters") or f.get("disguised_links") or f.get("impossible_date") or f.get("receipt_flaw") \
                 or f.get("known_copy") or f.get("scam_story") or f.get("retold") or scam_story(f["text"]):
             return False
         # the fakes' own openers stay warnings whoever sent them: a "you received money" notice is settled by the
@@ -2378,6 +2399,8 @@ def rule_verdict(case: Case) -> tuple[str, float, int]:
         score += 3
     if case.facts["hidden_characters"]:
         score += 2
+    if case.facts.get("disguised_links"):
+        score += 3  # an address dressed as another site: no real organisation writes one
     if case.facts.get("known_copy"):
         score += 2  # the same message people have already reported as a scam
     if case.facts.get("scam_story") or (case.facts.get("windfall") and private_contact(case.facts)):
