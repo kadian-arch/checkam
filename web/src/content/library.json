@@ -1,21 +1,21 @@
 {
- "generated": "2026-12-13",
+ "generated": "2026-12-23",
  "source": "Stop Arnaque 237 labelled messages (data/sample/messages.parquet)",
- "labelled_messages": 267,
- "scam_messages": 87,
- "retold_accounts": 14,
+ "labelled_messages": 402,
+ "scam_messages": 119,
+ "retold_accounts": 15,
  "note": "Each scam message is counted in one scheme only. Examples are real messages with numbers, names and links removed.",
  "schemes": [
   {
    "key": "momo_reversal",
-   "count": 14,
+   "count": 15,
    "channels": [
     {
-     "channel": "phone_call",
-     "count": 6
+     "channel": "sms",
+     "count": 7
     },
     {
-     "channel": "sms",
+     "channel": "phone_call",
      "count": 6
     },
     {
@@ -23,11 +23,11 @@
      "count": 2
     }
    ],
-   "asks_from": 8,
+   "asks_from": 9,
    "asks": [
     {
      "ask": "send_money",
-     "count": 8
+     "count": 9
     },
     {
      "ask": "give_pin_code",
@@ -89,11 +89,11 @@
   },
   {
    "key": "code_theft",
-   "count": 7,
+   "count": 8,
    "channels": [
     {
      "channel": "phone_call",
-     "count": 3
+     "count": 4
     },
     {
      "channel": "whatsapp",
@@ -104,15 +104,15 @@
      "count": 1
     }
    ],
-   "asks_from": 3,
+   "asks_from": 4,
    "asks": [
     {
      "ask": "dial_code",
-     "count": 2
+     "count": 3
     },
     {
      "ask": "give_pin_code",
-     "count": 1
+     "count": 2
     },
     {
      "ask": "open_link",
@@ -180,7 +180,7 @@
   },
   {
    "key": "fake_prize",
-   "count": 20,
+   "count": 26,
    "channels": [
     {
      "channel": "social_media",
@@ -188,14 +188,14 @@
     },
     {
      "channel": "sms",
-     "count": 3
-    },
-    {
-     "channel": "website_app",
-     "count": 1
+     "count": 5
     },
     {
      "channel": "whatsapp",
+     "count": 5
+    },
+    {
+     "channel": "website_app",
      "count": 1
     }
    ],
@@ -286,25 +286,33 @@
   },
   {
    "key": "fake_job",
-   "count": 22,
+   "count": 29,
    "channels": [
     {
      "channel": "social_media",
-     "count": 22
+     "count": 28
+    },
+    {
+     "channel": "whatsapp",
+     "count": 1
     }
    ],
-   "asks_from": 22,
+   "asks_from": 28,
    "asks": [
     {
      "ask": "give_id_personal_info",
-     "count": 20
+     "count": 26
+    },
+    {
+     "ask": "pay_fee",
+     "count": 2
     },
     {
      "ask": "open_link",
      "count": 1
     },
     {
-     "ask": "pay_fee",
+     "ask": "send_money",
      "count": 1
     }
    ],
@@ -372,11 +380,11 @@
   },
   {
    "key": "gov_handout",
-   "count": 11,
+   "count": 13,
    "channels": [
     {
      "channel": "social_media",
-     "count": 11
+     "count": 13
     }
    ],
    "asks_from": 10,
@@ -449,19 +457,28 @@
   },
   {
    "key": "investment",
-   "count": 3,
+   "count": 11,
    "channels": [
     {
-     "channel": "whatsapp",
-     "count": 2
+     "channel": "social_media",
+     "count": 8
     },
     {
-     "channel": "social_media",
+     "channel": "whatsapp",
+     "count": 3
+    }
+   ],
+   "asks_from": 1,
+   "asks": [
+    {
+     "ask": "open_link",
+     "count": 1
+    },
+    {
+     "ask": "send_money",
      "count": 1
     }
    ],
-   "asks_from": 0,
-   "asks": [],
    "en": {
     "name": "Investment, money doubling and crypto",
     "starts": "\"Send 30,000 and get 60,000 before noon.\" Or a Telegram or WhatsApp group sells \"products\" or mining machines with a fixed daily income and referral bonuses.",
@@ -517,29 +534,33 @@
   },
   {
    "key": "pay_first",
-   "count": 3,
+   "count": 5,
    "channels": [
+    {
+     "channel": "whatsapp",
+     "count": 2
+    },
     {
      "channel": "phone_call",
      "count": 1
     },
     {
-     "channel": "website_app",
+     "channel": "social_media",
      "count": 1
     },
     {
-     "channel": "whatsapp",
+     "channel": "website_app",
      "count": 1
     }
    ],
-   "asks_from": 2,
+   "asks_from": 3,
    "asks": [
     {
-     "ask": "install_app",
-     "count": 1
+     "ask": "send_money",
+     "count": 2
     },
     {
-     "ask": "send_money",
+     "ask": "install_app",
      "count": 1
     }
    ],
@@ -598,19 +619,24 @@
   },
   {
    "key": "fake_seller",
-   "count": 3,
+   "count": 5,
    "channels": [
     {
      "channel": "social_media",
-     "count": 2
+     "count": 3
     },
     {
      "channel": "whatsapp",
+     "count": 2
+    }
+   ],
+   "asks_from": 1,
+   "asks": [
+    {
+     "ask": "send_money",
      "count": 1
     }
    ],
-   "asks_from": 0,
-   "asks": [],
    "en": {
     "name": "Fake seller online",
     "starts": "A seller on Facebook Marketplace or a WhatsApp group offers phones, power banks, clothes or even a WhatsApp channel. They ask you to pay first, sometimes with a video call \"with the driver\".",
@@ -667,19 +693,27 @@
   },
   {
    "key": "friend_request",
-   "count": 2,
+   "count": 3,
    "channels": [
+    {
+     "channel": "whatsapp",
+     "count": 2
+    },
     {
      "channel": "sms",
      "count": 1
-    },
-    {
-     "channel": "whatsapp",
-     "count": 1
     }
    ],
-   "asks_from": 1,
+   "asks_from": 2,
    "asks": [
+    {
+     "ask": "give_pin_code",
+     "count": 1
+    },
+    {
+     "ask": "open_link",
+     "count": 1
+    },
     {
      "ask": "send_money",
      "count": 1
@@ -731,11 +765,11 @@
   },
   {
    "key": "romance",
-   "count": 1,
+   "count": 2,
    "channels": [
     {
      "channel": "whatsapp",
-     "count": 1
+     "count": 2
     }
    ],
    "asks_from": 0,
@@ -786,18 +820,22 @@
   },
   {
    "key": "threat",
-   "count": 1,
+   "count": 2,
    "channels": [
     {
      "channel": "phone_call",
      "count": 1
+    },
+    {
+     "channel": "whatsapp",
+     "count": 1
     }
    ],
-   "asks_from": 1,
+   "asks_from": 2,
    "asks": [
     {
      "ask": "send_money",
-     "count": 1
+     "count": 2
     }
    ],
    "en": {

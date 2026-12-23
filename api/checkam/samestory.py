@@ -23,8 +23,8 @@ _vecs: dict[str, list[float]] = {}
 _lock = threading.Lock()
 
 
-def _key(text: str) -> str:
-    return hashlib.sha1(f"{config.MODEL_EMBED}|{text}".encode()).hexdigest()
+def _key(text: str, model: str | None = None) -> str:
+    return hashlib.sha1(f"{model or nvidia.embed_model()}|{text}".encode()).hexdigest()
 
 
 def _unit(v: list[float]) -> list[float]:
@@ -41,7 +41,14 @@ def vectors(texts: list[str]) -> list[list[float]] | None:
             got = nvidia.embed(new[i:i + BATCH])
             if not got:
                 return None
-            _vecs.update({_key(t): _unit(v) for t, v in zip(new[i:i + BATCH], got)})
+            _vecs.update({_key(t): _unit(v) for t, v in zip(new[i:i + BATCH], got)})   # keyed by the model that answered
+        if any(_key(t) not in _vecs for t in texts):   # the model changed part way: the rest are made by the new one
+            got = nvidia.embed([t for t in texts if _key(t) not in _vecs])
+            if not got:
+                return None
+            _vecs.update({_key(t): _unit(v) for t, v in zip([t for t in texts if _key(t) not in _vecs], got)})
+            if any(_key(t) not in _vecs for t in texts):
+                return None
         out = [_vecs[_key(t)] for t in texts]
         for k in list(_vecs)[:-4 * MOST]:
             del _vecs[k]

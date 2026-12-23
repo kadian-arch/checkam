@@ -141,15 +141,19 @@ def missing_models() -> list[dict]:
     offered()
     names = [config.MODEL_REASON, config.MODEL_FAST, config.MODEL_EMBED, config.MODEL_SAFETY]
     have = _listed[1]
-    out = {m: failing[m] for m in names + SAFETY_MODELS if m in failing}   # a backup is named only when it was tried and refused
+    out = {m: failing[m] for m in names + SAFETY_MODELS + EMBED_MODELS if m in failing}   # a backup is named only when it was tried and refused
     out.update({m: "not offered by the service" for m in names if have is not None and m not in have and m not in out})
-    if config.MODEL_SAFETY in out:   # say who reads the replies while the preferred safety model is refused
-        if _safety_ok:
-            out[config.MODEL_SAFETY] += f". Safety checks are answered by {_safety_ok} meanwhile"
-        elif _safety_fallback:
-            out[config.MODEL_SAFETY] += (f". No content-safety model answers for this account; replies are reviewed by {config.MODEL_FAST} "
-                                         "with a fixed safety question meanwhile")
-    return [{"model": m, "why": out[m]} for m in sorted(out)] + refused_keys()
+    covered = set()   # refused, but another model does the same job now: nothing is lost
+    if config.MODEL_SAFETY in out and (_safety_ok or _safety_fallback):
+        covered.add(config.MODEL_SAFETY)
+        out[config.MODEL_SAFETY] += (f". Safety checks are answered by {_safety_ok} meanwhile" if _safety_ok else
+                                     f". Replies are reviewed by {config.MODEL_FAST} with a fixed safety question meanwhile")
+    if config.MODEL_EMBED in out and _embed_model != config.MODEL_EMBED and _embed_model not in out:
+        covered.add(config.MODEL_EMBED)
+        out[config.MODEL_EMBED] += f". Embeddings are made by {_embed_model} meanwhile"
+    for m in [m for m in out if m in SAFETY_MODELS + EMBED_MODELS and m not in names]:
+        covered.add(m)   # a backup that is refused while the main job is done is only a note
+    return [{"model": m, "why": out[m], "covered": m in covered} for m in sorted(out)] + [{**k, "covered": False} for k in refused_keys()]
 
 
 def _post(path: str, body: dict, timeout: float) -> dict:
@@ -266,28 +270,66 @@ def read_image(image_b64: str, mime: str, trace: Trace | None = None) -> str | N
 
 _embed_down_until = 0.0  # when the embedding service last failed a person's check: skip it for a minute
 
+# Embedding models, best first. The one set on the host leads; when the service refuses it (on 23 Dec 2026 nemotron-3.5-embed-1b
+# answered "DEGRADED function cannot be invoked"), the next one that answers takes over and stays until the better one answers
+# again. Vectors from two models never meet: stored vectors are keyed by the model that made them and a person's message is
+# embedded with the model the stored vectors came from.
+EMBED_MODELS = list(dict.fromkeys([config.MODEL_EMBED, "nvidia/llama-3.2-nv-embedqa-1b-v2", "nvidia/llama-3.2-nemoretriever-300m-embed-v1",
+                                   "nvidia/nv-embedqa-e5-v5", "baai/bge-m3"]))
+_EMBED_NAME = re.compile(r"(?i)(embed|bge-m3)")
+_NOT_EMBED = re.compile(r"(?i)(rerank|reward|vlm|code)")
+_embed_model = config.MODEL_EMBED  # the model whose vectors are stored now
+
+
+def embed_model() -> str:
+    """The model the stored vectors come from, and so the one a person's message must be embedded with."""
+    return _embed_model
+
+
+def embed_candidates() -> list[str]:
+    """Who to ask for passages, best first; same rules as safety_candidates."""
+    have = offered()
+    found = sorted(m for m in (have or ()) if _EMBED_NAME.search(m) and not _NOT_EMBED.search(m))
+    ordered = list(dict.fromkeys(EMBED_MODELS + found))
+    return [m for m in ordered if m == config.MODEL_EMBED or have is None or m in have]
+
+
+def _embed_call(model: str, texts: list[str], kind: str) -> list[list[float]]:
+    out = _post("/embeddings", {"model": model, "input": [privacy.mask(x)[:2000] for x in texts],
+                                "input_type": kind, "encoding_format": "float", "truncate": "END"}, 8 if kind == "query" else 90)
+    return [d["embedding"] for d in out["data"]]
+
 
 def embed(texts: list[str], trace: Trace | None = None, kind: str = "passage") -> list[list[float]] | None:
-    """A person's own message (kind "query") gets a short budget: the check has a wording match to fall back on, so one
-    slow embedding call must never hold up an answer. After a failure the call is skipped for a minute."""
-    global _embed_down_until
+    """A person's own message (kind "query") gets a short budget and only the model of the stored vectors: the check has a
+    wording match to fall back on, so one slow embedding call must never hold up an answer. After a failure the call is skipped
+    for a minute. Passages try each model in turn; the one that answers becomes the model of the stored vectors."""
+    global _embed_down_until, _embed_model
     if not enabled() or not texts:
         return None
     if kind == "query" and time.monotonic() < _embed_down_until:
         return None
+    vecs, status, used = None, "", _embed_model
     with timer() as t:
-        try:
-            out = _post("/embeddings", {"model": config.MODEL_EMBED, "input": [privacy.mask(x)[:2000] for x in texts],
-                                        "input_type": kind, "encoding_format": "float", "truncate": "END"}, 8 if kind == "query" else 90)
-            vecs = [d["embedding"] for d in out["data"]]
-            status = "ok"
-        except Exception as e:
-            vecs, status = None, f"error: {e}"
-            if kind == "query":
-                _embed_down_until = time.monotonic() + 60
+        for model in ([_embed_model] if kind == "query" else embed_candidates()):
+            now = time.monotonic()
+            if kind != "query" and model in _refused_at and now - _refused_at[model] < RETRY_REFUSED:
+                continue
+            try:
+                vecs, status, used = _embed_call(model, texts, kind), "ok", model
+                _refused_at.pop(model, None)
+                if kind != "query":
+                    _embed_model = model
+                break
+            except Exception as e:
+                status = f"error: {e}"
+                if model in failing:   # refused by the service, not merely slow: the next model takes over for a while
+                    _refused_at[model] = now
+        if vecs is None and kind == "query":
+            _embed_down_until = time.monotonic() + 60
     if trace:
         trace.log("Investigator", "embed", input=f"{len(texts)} texts", output=f"{len(vecs)} vectors" if vecs else status,
-                  status="ok" if vecs else "error", sponsor="nvidia", latency_ms=t.ms, model=config.MODEL_EMBED)
+                  status="ok" if vecs else "error", sponsor="nvidia", latency_ms=t.ms, model=used)
     return vecs
 
 

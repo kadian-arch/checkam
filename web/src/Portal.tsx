@@ -146,9 +146,10 @@ function Overview({ token, guard, go, own }: { token: string; guard: G; go: Go; 
   return (
     <>
       <header className="pane-head"><h1>{L("Overview")}</h1><p className="muted">{own ? L("Messages that name your network or carry numbers from its number ranges.") : L("Live from the case store and the campaign graph.")}</p></header>
-      {(st.models_missing ?? []).length > 0 && <div className="error small" role="alert">
-        <p>{L("The AI service is refusing these models. CheckAm answers without them, and uses each again as soon as it answers.")}</p>
-        <ul>{st.models_missing.map((m: any) => <li key={m.model}><span className="mono">{m.model}</span>: {m.why}</li>)}</ul>
+      {/* only what nothing else does right now: a refused model with a working stand-in costs the person nothing */}
+      {(st.models_missing ?? []).filter((m: any) => !m.covered).length > 0 && <div className="error small" role="alert">
+        <p>{L("The AI service is refusing these models and nothing stands in for them. CheckAm answers without them, and uses each again as soon as it answers.")}</p>
+        <ul>{st.models_missing.filter((m: any) => !m.covered).map((m: any) => <li key={m.model}><span className="mono">{m.model}</span>: {m.why}</li>)}</ul>
       </div>}
       {!own && <div className="ops" role="group" aria-label={L("Operator")}>
         {OPS.map(([k, label]) => (

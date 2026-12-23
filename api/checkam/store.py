@@ -746,7 +746,10 @@ def contributions_csv(rows: list[dict] | None = None, excel_safe: bool = False) 
     w = csv.DictWriter(buf, fieldnames=DATASET_FIELDS, lineterminator="\r\n")
     w.writeheader()
     safe = (lambda v: ("'" + v) if v[:1] in ("=", "+", "-", "@", "\t", "\r") else v) if excel_safe else (lambda v: v)
+    from .privacy import hide_identifiers
     for row in contribution_records() if rows is None else rows:
+        # masked again on the way out: rows stored before a masking rule existed leave with the same protection as new ones
+        row = {**row, "text": hide_identifiers(str(row["text"]))} if row.get("text") else row
         w.writerow({k: safe(str(v)) for k, v in row.items()})
     return "﻿" + buf.getvalue()
 

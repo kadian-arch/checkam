@@ -124,30 +124,28 @@ CI runs all three on every push and pull request.
 ## Evaluation
 "Flagged" means scam or suspicious. Precision is the share of flagged messages that are scams; recall is the share of scams that are flagged.
 
-**The system as it is today** (13 December 2026), on the 267 labelled messages of Stop Arnaque 237 version 1.0 (87 scams, 180 genuine). Each message is checked with its own record and every near copy of it hidden from every tool, once with the sender name and once as text only.
+**The system as it is today** (23 December 2026), on the 402 labelled messages of Stop Arnaque 237 version 2.0 that people really received (119 scams, 283 genuine; the written examples are left out). Each message is checked with its own record and every near copy of it hidden from every tool, once with the sender name and once as text only.
 
 | Setting | Precision | Recall | Genuine flagged | "Can't tell" |
 |---|---|---|---|---|
-| Rules only, sender name given | 1.00 (84 of 84) | 0.97 (84 of 87) | 0 of 180 | 17 |
-| Rules only, text only | 0.85 (83 of 98) | 0.95 (83 of 87) | 15 of 180 | 104 |
-| Rules and hosted model, sender name given | 1.00 (87 of 87) | 1.00 (87 of 87) | 0 of 180 | 7 |
-| Rules and hosted model, text only | 0.86 (85 of 99) | 0.98 (85 of 87) | 14 of 180 | 34 |
+| Rules only, sender name given | 0.97 (117 of 121) | 0.98 (117 of 119) | 4 of 283 | 14 |
+| Rules only, text only | 0.86 (117 of 136) | 0.98 (117 of 119) | 19 of 283 | 48 |
+| Rules and hosted model, sender name given (version 1.0, 13 December 2026) | 1.00 (87 of 87) | 1.00 (87 of 87) | 0 of 180 | 7 |
+| Rules and hosted model, text only (version 1.0, 13 December 2026) | 0.86 (85 of 99) | 0.98 (85 of 87) | 14 of 180 | 34 |
 
 No genuine message in any row was called "scam": every genuine message flagged was answered "be careful". In the model run on text only, 10 of the 14 are MTN notices of money, credit or a bonus received, which use the same words as the fakes and are told apart only by the sender or the balance. Two scam records are missed there: a victim's own transfer receipt, which proves a loss but carries no scam wording, and a person's account of a call that does not say what the caller wanted.
 
 Read these with four facts beside them:
 - We built the rules by studying mistakes on these same messages, so every row is optimistic for messages CheckAm has never seen.
-- In this data almost every genuine message carries an operator's sender name (157 of 180) and almost no scam does (1 of 87). Rows with the sender lean on that. Text only is closer to real use, since most people paste the text alone.
+- In this data a sender name is given for 270 of the 283 genuine messages and for 36 of the 119 scams. Rows with the sender lean on that. Text only is closer to real use, since most people paste the text alone.
 - The sender change (6 December): a missing sender is now treated as missing evidence, not as evidence against a message. When a message speaks as an operator and nothing in it can cost money except who sent it, CheckAm answers "can't tell" and says exactly what to look for on the phone: the operator's own sender name, or an ordinary phone number, which means a copy. The fakes' own openers stay warnings whoever sent them: a "you received money" notice, money asked for, a private number, cash given for nothing or for a survey. On text only this cut genuine messages flagged from 43 to 17 and recall moved from 0.95 to 0.93. We checked it on the same studied messages, so it too needs the independent set below.
 - Until 5 December the check that hides near copies missed long copies (a setting in Python's `difflib`), so some template messages could see their twins. It is fixed and tested (`api/tests/test_near_copy.py`); every row above uses the fixed check.
 
-**Newer messages.** Before the latest changes we ran the system as it stood, rules only and text only, on messages collected since version 1.0 of the dataset and not published yet. It flagged 18 of 21 scams and 5 of 65 genuine messages. Three public scams were cleared because the number to pay was missing from the text, and official denials of fake recruitments were flagged as fakes. Both causes are now fixed and tested. Some of these messages had been seen while building the rules, so this is not a blind figure. (`api/tests/test_missing_route_and_denials.py`)
-
 **The one run nobody had studied before scoring**: on 26 October 2026, 148 labelled messages (46 scams, 102 genuine) with the hosted model on and the sender given: precision 0.90 (36 of 40 flagged), recall 0.78 (36 of 46), 4 false alarms. We then fixed the rules from its misses, so that set is no longer blind.
 
-- Sets re-run on every change: the 267 messages above, a red team of 65 messages and a Pidgin, spoken and elder set of 31 (5 of them written by an outside contributor).
+- Sets re-run on every change: the 402 messages above, a red team of 65 messages and a Pidgin, spoken and elder set of 31 (5 of them written by an outside contributor).
 - The next independent figure will come from a new set of messages collected from outside the team and frozen before anyone studies it. It will be published whatever it is, text only first.
-- Every verdict and reason of these four runs is in `evals/` (`results-v1-13dec-rules-sender-all.json`, `results-v1-13dec-rules-nosender-all.json`, `results-v1-13dec-model-sender-all.json`, `results-v1-13dec-model-nosender-all.json`).
+- Every verdict and reason is in `evals/`: version 2.0 rules-only runs in `results-v2-rules-sender-all.json` and `results-v2-rules-nosender-all.json`; the version 1.0 runs (`results-v1-13dec-rules-sender-all.json`, `results-v1-13dec-rules-nosender-all.json`, `results-v1-13dec-model-sender-all.json`, `results-v1-13dec-model-nosender-all.json`).
 
 ### Messages nobody has studied
 The figures above come from messages that were in view while the rules were written, so they are optimistic. A set of unseen messages is scored with `python api/scripts/score_blind.py file.csv`. It prints totals with their 95% range, never a message or which one was missed, drops copies of anything already held, and records the file's fingerprint and how many times it was scored. Only the first run counts.
@@ -173,7 +171,7 @@ Report a vulnerability privately: [SECURITY.md](SECURITY.md).
 
 ## Limitations
 - A campaign link shows a shared signal (number, link, wording), not proof that one person is behind it.
-- The dataset is small (60 reports, 160 alerts, 267 messages) and skews to the South West and Littoral. New checks grow it.
+- The dataset is small (79 reports, 285 alerts, 434 messages) and skews to the South West (42 of 79 reports), though reports now come from 10 regions. New checks grow it.
 - With a hosted model a new message takes about 10 to 40 seconds; the verdict shows the moment the agents decide it. Repeats answer in about a second.
 - A receipt or bank notice with no sender shown can be impossible to judge; CheckAm then asks who sent it.
 - Speech is written down on the server and its quality depends on the recording and the language; Pidgin has no dedicated recogniser, so it is heard as the nearest English.
@@ -191,7 +189,7 @@ The only official CheckAm service is **https://checkam.me**, with the WhatsApp n
 The Apache-2.0 licence covers the code only. Its section 6 gives no right to use the CheckAm name or logo, so a copy must not present itself as CheckAm.
 
 ## Data and licences
-- Data: **Stop Arnaque 237 v1.0** (CC BY 4.0, DOI 10.5281/zenodo.23287617), built by Kum Donalsien Akwo. Phone numbers in it are HMAC codes that cannot be reversed.
+- Data: **Stop Arnaque 237 v2.0** (CC BY 4.0, DOI 10.5281/zenodo.23287617), built by Kum Donalsien Akwo. Phone numbers in it are HMAC codes that cannot be reversed.
 - Code: Apache-2.0. The conformance harnesses in `engines/*/conformance`, `engines/scout-intent/evals` and the H-MEM reference in `engines/h-mem/reference` come from Meterless under Apache-2.0 (see `engines/NOTICE.md`).
 - Libraries: FastAPI, Uvicorn, httpx, DuckDB, JPype and JayDeBeApi, cryptography, pyspellchecker, pytesseract and Tesseract, Pillow, scikit-learn, React, Vite; versions in `api/requirements.txt` and `web/package.json`.
 - The demo messages, the red-team set and `examples/` were written by the team to look like real messages and are synthetic; any number in them is made up.

@@ -33,7 +33,19 @@ SILENCE = 120              # loudest moment below this (of 32767) is a recording
 TIMEOUT = 45
 
 NVIDIA_SERVER = config.env("SPEECH_NVIDIA_SERVER", "grpc.nvcf.nvidia.com:443")
-NVIDIA_FUNCTION = config.env("SPEECH_NVIDIA_FUNCTION", "b702f636-f60c-4a3d-a6f4-f3568c13bd7d")  # whisper-large-v3 on build.nvidia.com
+# Hosted speech models, best first. NVIDIA retires hosted endpoints (whisper-large-v3 answered NOT_FOUND on 23 Dec 2026), so
+# the call walks down this list and keeps the first that answers; one set on the host leads. Each id is the function-id on the
+# model's "Try API" page at build.nvidia.com.
+NVIDIA_FUNCTIONS = list(dict.fromkeys(f for f in (
+    config.env("SPEECH_NVIDIA_FUNCTION"),
+    "2b940e91-a70e-4483-a958-d50408b96589",   # nvidia/parakeet-tdt-0.6b: 25 European languages, English and French included
+    "71203149-d3b7-4460-8231-1be2543a1fca",   # nvidia/parakeet-1.1b-rnnt-multilingual-asr
+    "b702f636-f60c-4a3d-a6f4-f3568c13bd7d",   # openai/whisper-large-v3, deprecated; kept last in case it is restored
+) if f))
+# "multi" lets the model recognise the language; a model that wants a code is asked with "" and then en-US, never a guessed French
+LANGUAGE_CODES = ("multi", "", "en-US")
+GONE_FOR = 30 * 60
+_gone: dict[str, float] = {}   # function-id -> when the service last said it does not exist
 METHOD = "/nvidia.riva.asr.RivaSpeechRecognition/Recognize"
 
 # Whisper was trained on film subtitles: over noise or music it can write a subtitle credit nobody said
@@ -160,19 +172,33 @@ def _ask_nvidia(pcm: bytes, timeout: float) -> str:
     import grpc
     request, call = _recognize()
     deadline, last = time.monotonic() + timeout, None
-    for key in _nvidia_keys():
-        left = deadline - time.monotonic()
-        if left < 2:
-            break
-        body = request(config={"encoding": 1, "sample_rate_hertz": RATE, "language_code": "multi",
-                               "max_alternatives": 1, "audio_channel_count": 1, "enable_automatic_punctuation": True}, audio=pcm)
-        try:
-            out = call(body, timeout=left, metadata=(("function-id", NVIDIA_FUNCTION), ("authorization", f"Bearer {key}")))
-            return " ".join(r.alternatives[0].transcript.strip() for r in out.results if r.alternatives)
-        except grpc.RpcError as e:
-            last = e.code().name
-            if e.code() not in (grpc.StatusCode.RESOURCE_EXHAUSTED, grpc.StatusCode.UNAUTHENTICATED, grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.PERMISSION_DENIED):
-                break  # the same sound will be refused again, whichever key sends it
+    usable = [f for f in NVIDIA_FUNCTIONS if time.monotonic() - _gone.get(f, -GONE_FOR) >= GONE_FOR] or NVIDIA_FUNCTIONS
+    for function in usable:
+        for code in LANGUAGE_CODES:
+            moved_on = False
+            for key in _nvidia_keys():
+                left = deadline - time.monotonic()
+                if left < 2:
+                    raise RuntimeError(f"speech call failed: {last or 'no time left'}")
+                body = request(config={"encoding": 1, "sample_rate_hertz": RATE, "language_code": code,
+                                       "max_alternatives": 1, "audio_channel_count": 1, "enable_automatic_punctuation": True}, audio=pcm)
+                try:
+                    out = call(body, timeout=left, metadata=(("function-id", function), ("authorization", f"Bearer {key}")))
+                    _gone.pop(function, None)
+                    return " ".join(r.alternatives[0].transcript.strip() for r in out.results if r.alternatives)
+                except grpc.RpcError as e:
+                    last = e.code().name
+                    if e.code() in (grpc.StatusCode.RESOURCE_EXHAUSTED, grpc.StatusCode.UNAUTHENTICATED, grpc.StatusCode.UNAVAILABLE,
+                                    grpc.StatusCode.PERMISSION_DENIED):
+                        continue          # this key is refused or busy; another key may be served
+                    if e.code() == grpc.StatusCode.NOT_FOUND:
+                        _gone[function] = time.monotonic()   # retired: the next model, and this one again in half an hour
+                        moved_on = True
+                    elif e.code() != grpc.StatusCode.INVALID_ARGUMENT:
+                        raise RuntimeError(f"speech call failed: {last}")   # the same sound will be refused again
+                    break             # NOT_FOUND: next model; INVALID_ARGUMENT: next language code
+            if moved_on:
+                break
     raise RuntimeError(f"speech call failed: {last or 'no key or no time left'}")
 
 
