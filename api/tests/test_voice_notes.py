@@ -142,6 +142,26 @@ def test_when_every_speech_model_is_gone_the_note_is_busy_not_invented(monkeypat
         speech._ask_nvidia(b"\0" * 3200, 30)
 
 
+def test_a_model_with_no_worker_hands_over_and_cannot_spend_the_whole_wait(monkeypatch):
+    # 23 Dec 2026: both Parakeet models answered DEADLINE_EXCEEDED ("failed to establish link to worker") and the first one ate
+    # the whole wait, so the person was told the service could not be reached while other models were never asked
+    import grpc
+    waits = []
+    asked = _fake_service(monkeypatch, lambda f, c: grpc.StatusCode.DEADLINE_EXCEEDED if f == "f/new" else "pay the fee")
+    request, call = speech._recognize()
+    monkeypatch.setattr(speech, "_recognize", lambda: (request, lambda body, timeout, metadata: waits.append(timeout) or call(body, timeout, metadata)))
+    assert speech._ask_nvidia(b"\0" * 3200, 45) == "pay the fee"
+    assert [f for f, _ in asked] == ["f/new", "f/other"]
+    assert max(waits) <= speech.PER_CALL
+    asked.clear()
+    assert speech._ask_nvidia(b"\0" * 3200, 45) == "pay the fee"
+    assert asked[0][0] == "f/other"            # resting: not asked again at once
+    speech._gone["f/new"] -= speech.RESTING_FOR
+    asked.clear()
+    speech._ask_nvidia(b"\0" * 3200, 45)
+    assert asked[0][0] == "f/new"              # after the rest it is asked first again
+
+
 def test_the_request_carries_the_field_numbers_of_the_service():
     pytest.importorskip("google.protobuf")
     request, response = speech._messages()

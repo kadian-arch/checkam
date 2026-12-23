@@ -7,7 +7,7 @@ counted apart, and the headline figures are only about messages people received 
 
   python api/scripts/evaluate.py --split all --workers 6               # whatever mode .env gives
   python api/scripts/evaluate.py --split test --workers 4 --tag full
-  MODEL_API_KEY= python api/scripts/evaluate.py --tag rules             # agents without Nemotron
+  python api/scripts/evaluate.py --rules-only --tag rules                # agents without Nemotron, on any shell
 """
 import argparse
 import json
@@ -24,6 +24,10 @@ sys.path.insert(0, str(ROOT / "api"))
 os.environ.setdefault("CHECKAM_SEED_ON_START", "false")
 # the learned weights were trained on these very messages: scoring with them here would flatter us
 os.environ["CHECKAM_LEARNED"] = "off"
+# --rules-only empties the key here, before config reads .env: on Windows `$env:MODEL_API_KEY = ""` deletes the variable,
+# and config would then take the key from .env and the run would quietly use the hosted model
+if "--rules-only" in sys.argv:
+    os.environ["MODEL_API_KEY"] = ""
 
 from checkam import agents, config  # noqa: E402
 from checkam.similarity import is_near_copy  # noqa: E402
@@ -37,6 +41,7 @@ ap.add_argument("--limit", type=int, default=0)
 ap.add_argument("--sample", type=int, default=0, help="stratified random sample of this size (seed 7)")
 ap.add_argument("--ids", default="", help="comma-separated ids to re-run, e.g. the misses of a previous run")
 ap.add_argument("--with-sender", action="store_true", help="also give the sender the person saw on their phone")
+ap.add_argument("--rules-only", action="store_true", help="no hosted model, whatever .env holds; the mode line says nemotron=off")
 ap.add_argument("--loose", action="store_true", help="hide only the message's own record (default also hides near-copies of it)")
 args = ap.parse_args()
 

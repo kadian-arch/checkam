@@ -4540,30 +4540,44 @@
     ],
     [
      [
-      "Today's system, rules only, sender given (23 Dec 2026)"
+      "Today's system as the live service runs it (rules and hosted model), sender given (23 Dec 2026)"
+     ],
+     [
+      "0.97"
      ],
      [
       "0.98"
      ],
      [
-      "0.94"
-     ],
-     [
-      "2"
+      "4"
      ]
     ],
     [
      [
-      "Today's system, rules only, text only (23 Dec 2026)"
+      "Today's system as the live service runs it (rules and hosted model), text only (23 Dec 2026)"
      ],
      [
-      "0.88"
+      "0.86"
      ],
      [
-      "0.94"
+      "0.98"
      ],
      [
-      "15"
+      "19"
+     ]
+    ],
+    [
+     [
+      "Today's system, rules only, as when the hosted model cannot be reached, text only (23 Dec 2026)"
+     ],
+     [
+      "0.87"
+     ],
+     [
+      "0.93"
+     ],
+     [
+      "17"
      ]
     ],
     [
@@ -4626,7 +4640,7 @@
   },
   {
    "kind": "para",
-   "text": "In this data a sender name is given for 270 of the 283 genuine messages and for 36 of the 119 scams, so the rows with the sender lean on it. Text only is closer to real use. On 6 December the system was changed to treat a missing sender as missing evidence: when a message speaks as an operator and nothing in it can cost money except who sent it, CheckAm answers \"can't tell\" and says what to look for on the phone. The fakes' own openers stay warnings whoever sent them: a \"you received money\" notice, money asked for, a private number, cash given for nothing or for a survey. On text only this cut genuine messages flagged from 43 to 17, while recall moved from 0.95 to 0.93; 113 checks now end in \"can't tell\" with that advice.",
+   "text": "In this data a sender name is given for 270 of the 283 genuine messages and for 36 of the 119 scams, so the rows with the sender lean on it. Text only is closer to real use. On 6 December the system was changed to treat a missing sender as missing evidence: when a message speaks as an operator and nothing in it can cost money except who sent it, CheckAm answers \"can't tell\" and says what to look for on the phone. The fakes' own openers stay warnings whoever sent them: a \"you received money\" notice, money asked for, a private number, cash given for nothing or for a survey. On text only this cut genuine messages flagged from 43 to 17, while recall moved from 0.95 to 0.93 (version 1.0, rules only, measured then); 113 checks ended in \"can't tell\" with that advice.",
    "fmt": {
     "spacing": {
      "after": "140"
@@ -4635,7 +4649,7 @@
   },
   {
    "kind": "para",
-   "text": "The rows for today's system were measured on messages we had studied while building the rules, so they are optimistic for messages CheckAm has never seen. Until 5 December 2026 the check that hides near copies missed long copies because of a default setting in Python's difflib; it is fixed and covered by a test, and the rows above use the fixed check. The first blind run is the only figure measured on messages nobody had studied; its misses were then used to improve the rules, so that set is no longer blind. The next independent figure will come from new messages collected from outside the team and frozen before anyone studies them.",
+   "text": "The live service uses the hosted model as it checks; when the model cannot be reached the rules still answer, and the rules-only row shows that case: fewer scams caught and more \"can't tell\" (165 of 402 against 48), with no genuine message called a scam. On the 145 messages added in version 2.0, the live setting caught 31 of 33 scams and flagged 13 of 112 genuine messages as text only, 4 with the sender name. The rows for today's system were measured on messages we had studied while building the rules, so they are optimistic for messages CheckAm has never seen. Until 5 December 2026 the check that hides near copies missed long copies because of a default setting in Python's difflib; it is fixed and covered by a test, and the rows above use the fixed check. The first blind run is the only figure measured on messages nobody had studied; its misses were then used to improve the rules, so that set is no longer blind. The next independent figure will come from new messages collected from outside the team and frozen before anyone studies them.",
    "fmt": {
     "spacing": {
      "after": "140"
