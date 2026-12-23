@@ -18,7 +18,7 @@ CM_PHONE = re.compile(
 )
 TOKEN = re.compile(r"\[PHONE:([0-9a-z]{3}-[a-z]{6}|intl-[a-z]{6})\]")
 URL = re.compile(r"(?i)\b((?:https?://|www\.)[^\s<>\"']+|(?:[a-z0-9-]+(?:\[\.\]|\.))+(?:com|cm|net|org|click|xyz|top|info|online|site|link|me|io|app|ly|gl|co|gd|cc|tk|ml|ga|cf|gq|ws|biz|live|shop|store|vip|fr|ng|ca|us|uk|gle|microsoft|gov|edu|eu|africa|cn)\b(?:/[^\s]*)?)")
-INVISIBLE = re.compile(r"[\U000E0000-\U000E007F\U000E0100-\U000E01EF\uFE00-\uFE0E\u200B\u200C\u200E\u200F\u2060-\u2064\uFEFF\u00AD]"
+INVISIBLE = re.compile(r"[\U000E0000-\U000E007F\U000E0100-\U000E01EF\uFE00-\uFE0E\u200B\u200C\u200E\u200F\u2060-\u2064\uFEFF\u00AD\u202A-\u202E\u2066-\u2069]"
                        r"|(?<=\w)\u200D|(?<=\w)\uFE0F(?!\u20E3)")  # not the joiner and selector of an emoji (1\uFE0F\u20E3, family emoji)
 PIN_ASK = re.compile(r"(?i)\b(pin|code secret|mot de passe|password|otp|code de (?:confirmation|v[ée]rification)|\*126\*|#150)\b")
 
@@ -130,9 +130,18 @@ def raw_numbers(text: str) -> list[tuple[str, str]]:
     return list(out.items())
 
 
+# letters dressed in another form, read as the plain letter: mathematical bold 𝐌𝐓𝐍 as MTN, full-width ６７７ as 677.
+# Only these blocks: NFKC on everything would also rewrite ordinary punctuation people type.
+STYLED = re.compile(r"[\U0001D400-\U0001D7FF\uFF01-\uFF5E\u2460-\u24FF\U0001F130-\U0001F189]")
+
+
 def strip_invisible(text: str) -> tuple[str, int]:
+    """Invisible characters (zero-width, direction overrides that reverse how an address reads) are removed and counted;
+    styled letters are read as plain ones."""
+    import unicodedata
     found = len(INVISIBLE.findall(text or ""))
-    return INVISIBLE.sub("", text or ""), found
+    plain = STYLED.sub(lambda m: unicodedata.normalize("NFKC", m.group(0)), INVISIBLE.sub("", text or ""))
+    return plain, found
 
 
 EMAIL = re.compile(r"(?i)[a-z0-9][\w.+-]*@((?:[a-z0-9-]+\.)+[a-z]{2,})")
@@ -143,6 +152,26 @@ AMOUNT_THEN_SENTENCE = re.compile(r"(?:\d[\d,]*(?:[Ff]|[Ff]?[Cc][Ff][Aa]|[Xx][Aa
 WEB_OTP = re.compile(r"(?im)(?:^|\s)@?((?:[a-z0-9-]+(?:\.|\[\.\]))+[a-z]{2,})\s+#\S+\s*$")
 
 
+# "https://mtn.cm@login-verif.net/momo": a browser ignores everything before the @, so the link opens login-verif.net.
+# The part before it is a decoy, written to look like the real site. Read the address the way the browser does.
+USERINFO = re.compile(r"(?i)(https?://|\bwww\.)([^\s/@<>\"']{1,200})@(?=[a-z0-9\[])")
+
+
+def _without_decoys(text: str) -> tuple[str, list[str]]:
+    decoys = [m.group(2).lower() for m in USERINFO.finditer(text)]
+    return USERINFO.sub(lambda m: m.group(1), text), decoys
+
+
+def disguised_links(text: str) -> list[dict]:
+    """Each address that shows one site before an @ and opens another after it."""
+    out = []
+    for m in USERINFO.finditer(text):
+        opens = _host(re.split(r"[\s<>\"']", text[m.end():], maxsplit=1)[0])
+        if opens:
+            out.append({"shows": m.group(2).lower().removeprefix("www."), "opens": opens})
+    return out
+
+
 def _host(address: str) -> str:
     return re.sub(r"(?i)^https?://", "", address).replace("[.]", ".").split("/")[0].lower().removeprefix("www.").rstrip(".,;:!?)")
 
@@ -150,7 +179,7 @@ def _host(address: str) -> str:
 def addresses(text: str) -> dict[str, str]:
     """The full address behind each site named in a message, to open it. Never stored: an address can carry a person's own code."""
     found: dict[str, str] = {}
-    for m in URL.findall(WEB_OTP.sub(" ", EMAIL.sub(" ", strip_invisible(text)[0]))):
+    for m in URL.findall(WEB_OTP.sub(" ", EMAIL.sub(" ", _without_decoys(strip_invisible(text)[0])[0]))):
         if not AMOUNT_THEN_SENTENCE.fullmatch(m) and _host(m):
             found.setdefault(_host(m), m.rstrip(".,;:!?)"))
     return found
@@ -172,12 +201,13 @@ def extract(text: str) -> dict:
         numbers.append({"code": code, "prefix": d[:3]})
     numbers += [{"code": c, "prefix": c[:3]} for c in TOKEN.findall(clean)]
     # an email address is a way to write to someone, not a site the message sends you to
+    linkable, decoys = _without_decoys(clean)
     emails = []
-    for m in EMAIL.finditer(clean):
+    for m in EMAIL.finditer(linkable):
         if m.group(1).lower() not in emails:
             emails.append(m.group(1).lower())
     links = []
-    for m in URL.findall(WEB_OTP.sub(" ", EMAIL.sub(" ", clean))):
+    for m in URL.findall(WEB_OTP.sub(" ", EMAIL.sub(" ", linkable))):
         if AMOUNT_THEN_SENTENCE.fullmatch(m):
             continue
         host = _host(m)
@@ -191,6 +221,7 @@ def extract(text: str) -> dict:
         "official_links": [h for h in links if OFFICIAL_DOMAINS.search(h)],
         "email_domains": emails,
         "hidden_characters": hidden,
+        "disguised_links": disguised_links(clean),
         "asks_for_secret": bool(PIN_ASK.search(clean)),
     }
 
