@@ -88,7 +88,58 @@ def test_subtitle_credits_the_model_invents_are_removed():
 def test_the_language_is_never_forced():
     """Told the wrong language, the model translates instead of writing what was said."""
     import inspect
-    assert '"multi"' in inspect.getsource(speech._ask_nvidia) and "language" not in inspect.signature(speech.transcribe).parameters
+    assert speech.LANGUAGE_CODES[0] == "multi" and not any(c.startswith("fr") for c in speech.LANGUAGE_CODES)
+    assert "language" not in inspect.signature(speech.transcribe).parameters
+
+
+class _Rpc(Exception):
+    def __init__(self, code):
+        self._code = code
+
+    def code(self):
+        return self._code
+
+
+def _fake_service(monkeypatch, answers):
+    """answers(function, language_code) -> words, or a grpc status code to raise."""
+    import grpc
+    monkeypatch.setattr(grpc, "RpcError", _Rpc)
+    asked = []
+
+    def call(body, timeout, metadata):
+        function = dict(metadata)["function-id"]
+        asked.append((function, body.config.language_code))
+        got = answers(function, body.config.language_code)
+        if isinstance(got, grpc.StatusCode):
+            raise _Rpc(got)
+        return type("R", (), {"results": [type("X", (), {"alternatives": [type("A", (), {"transcript": got})()]})()]})()
+    request, _ = speech._messages()
+    monkeypatch.setattr(speech, "_recognize", lambda: (request, call))
+    monkeypatch.setattr(speech, "_nvidia_keys", lambda: ["nvapi-test"])
+    monkeypatch.setattr(speech, "NVIDIA_FUNCTIONS", ["f/new", "f/other", "f/retired"])
+    monkeypatch.setattr(speech, "_gone", {})
+    return asked
+
+
+def test_a_retired_speech_model_hands_over_to_the_next(monkeypatch):
+    import grpc
+    asked = _fake_service(monkeypatch, lambda f, c: grpc.StatusCode.NOT_FOUND if f == "f/new" else "send the money")
+    assert speech._ask_nvidia(b"\0" * 3200, 30) == "send the money"
+    assert [f for f, _ in asked] == ["f/new", "f/other"] and "f/new" in speech._gone
+
+
+def test_a_model_that_wants_a_language_code_is_asked_without_a_guess_first(monkeypatch):
+    import grpc
+    asked = _fake_service(monkeypatch, lambda f, c: grpc.StatusCode.INVALID_ARGUMENT if c == "multi" else "hello")
+    assert speech._ask_nvidia(b"\0" * 3200, 30) == "hello"
+    assert asked == [("f/new", "multi"), ("f/new", "")]
+
+
+def test_when_every_speech_model_is_gone_the_note_is_busy_not_invented(monkeypatch):
+    import grpc
+    _fake_service(monkeypatch, lambda f, c: grpc.StatusCode.NOT_FOUND)
+    with pytest.raises(RuntimeError, match="NOT_FOUND"):
+        speech._ask_nvidia(b"\0" * 3200, 30)
 
 
 def test_the_request_carries_the_field_numbers_of_the_service():

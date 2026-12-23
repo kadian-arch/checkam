@@ -249,10 +249,15 @@ def mask(text: str, keep=None) -> str:
 # ---------------------------------------------------------------------------------------------------------------
 # What else identifies a person in a message: an email address, a bank account, a card, an identity document number. These are
 # recognised by their form, which is what they are (an address has an @, an account follows the IBAN layout, a card number passes
-# the Luhn check). A name or a street cannot be found by its form; those need the model and are not claimed here.
+# the Luhn check). A name is found only where an operator receipt prints it in a fixed place; a name or a street anywhere else needs the model
+# and is not claimed here.
 EMAIL_ANY = re.compile(r"(?i)\b[a-z0-9][\w.+-]*@(?:[a-z0-9-]+\.)+[a-z]{2,}\b")
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}\b")
 CARD = re.compile(r"(?<![\d])(?:\d[ -]?){12,18}\d(?![\d])")
+# Operator receipts print the other person's name in capitals in fixed places: "withdrawn ... at JOHN MBAH on 2026-12-22",
+# "Cash in of 550 XAF to JOHN MBAH (2376...)". That position is a form, so it is hidden like the number beside it.
+RECEIPT_NAME = re.compile(r"\b(at|to|from|by|à|de|par|chez)\s+([A-ZÀ-Ý][A-ZÀ-Ý'\-]+(?:\s+[A-ZÀ-Ý][A-ZÀ-Ý'\-]+){1,4})"
+                          r"(?=\s*\(\s*(?:\+?237|\[PHONE)|\s+(?:on|le)\s+\d{4}-\d{2}-\d{2})")
 ID_DOC = re.compile(r"(?i)\b(c\.?n\.?i\.?|carte (?:nationale )?d'identit[ée]|national id(?: card)?|id card|passport|passeport)\b[^\d\n\[]{0,14}((?:[A-Z]{0,3}\d[A-Z0-9 \-]{5,16}[A-Z0-9]))", re.I)
 
 
@@ -283,6 +288,7 @@ def hide_identifiers(text: str, keep=None) -> str:
     text = IBAN.sub(lambda m: token("ACCOUNT", m.group(0)) if len(re.sub(r"\s", "", m.group(0))) >= 15 else m.group(0), text)
     text = CARD.sub(lambda m: token("CARD", m.group(0)) if _luhn(re.sub(r"\D", "", m.group(0))) else m.group(0), text)
     text = ID_DOC.sub(lambda m: m.group(0).replace(m.group(2), token("ID", m.group(2))), text)
+    text = RECEIPT_NAME.sub(lambda m: f"{m.group(1)} {token('NAME', m.group(2))}", text)
     return text
 
 

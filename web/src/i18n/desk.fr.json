@@ -10,7 +10,7 @@
   "Messages that name your network or carry numbers from its number ranges.": "Les messages qui citent votre réseau ou contiennent des numéros de ses plages.",
   "Live from the case store and the campaign graph.": "En direct de la base des dossiers et du graphe des campagnes.",
   "This page is not part of your account.": "Cette page ne fait pas partie de votre compte.",
-  "The AI service is refusing these models. CheckAm answers without them, and uses each again as soon as it answers.": "Le service d'IA refuse ces modèles. CheckAm répond sans eux et utilise de nouveau chacun dès qu'il répond.",
+  "The AI service is refusing these models and nothing stands in for them. CheckAm answers without them, and uses each again as soon as it answers.": "Le service d'IA refuse ces modèles et aucun autre ne les remplace. CheckAm répond sans eux et utilise de nouveau chacun dès qu'il répond.",
   "Operator": "Opérateur",
   "Citizen checks": "Vérifications des citoyens",
   "Demanded in flagged messages": "Réclamé dans les messages à risque",

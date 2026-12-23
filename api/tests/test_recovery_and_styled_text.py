@@ -26,3 +26,23 @@ def test_styled_letters_and_digits_are_read_plain():
 def test_a_direction_override_is_hidden_and_counted():
     clean, found = privacy.strip_invisible("https://orange-update\u202emoc.kpa\u202c")
     assert found == 2 and "\u202e" not in clean
+
+
+def test_the_name_an_operator_receipt_prints_is_hidden():
+    t = privacy.mask("You have withdrawn 3100 XAF from your mobile money account at JOHN NDIP MBAH on 2026-12-22 15:11:08.")
+    assert "JOHN" not in t and "MBAH" not in t and "[NAME" in t
+    t = privacy.mask("Cash in of 550 XAF on 2026-09-19 to JOHN MBAH (237650000000) has been successfully completed.")
+    assert "MBAH" not in t
+
+
+def test_a_service_name_in_a_receipt_stays():
+    t = privacy.mask("A transaction of 250 XAF by MTNC BUNDLES_FORFAITS (MTN_Bundles) on your mobile money account")
+    assert "MTNC BUNDLES_FORFAITS" in t
+
+
+def test_an_export_masks_rows_stored_before_the_rule():
+    from checkam import store
+    out = store.contributions_csv([{"date": "2026-12-22", "who": "", "source": "checkam_contribution", "link": "",
+                                    "text": "withdrawn 3100 XAF at JOHN NDIP MBAH on 2026-12-22 15:11", "language": "en",
+                                    "label": "genuine", "organisation_or_scam_type": "", "notes": ""}])
+    assert "MBAH" not in out

@@ -472,6 +472,22 @@ def L(case: "Case", en: str, fr: str) -> str:
     return fr if case.language == "fr" else en
 
 
+LIST_MARK = re.compile(r"^\s*(?:\(?\d{1,2}[.)]?|[-*\u2022\u2013])\s+")
+
+
+def rewrite_of(found: str, written, lang: str) -> str:
+    """A model's rewording of a finding, or "" when it cannot be shown. The evidence is ours: every number in it stays,
+    and the rewording brings in no number of its own (a list number "1", a guessed amount). A list mark the model put
+    in front is taken off first."""
+    if not isinstance(written, str) or not written.strip():
+        return ""
+    s = LIST_MARK.sub("", written.strip(), count=1).strip()
+    digits = lambda t: sorted(re.findall(r"\d+", t.replace(" ", "")))
+    if digits(s) != digits(found) or not well_written(s, lang) or not accents_kept(found, s, lang):
+        return ""
+    return s
+
+
 def in_language(case: "Case", text: str) -> str:
     """A sentence written by L, in the case's language now. Text nobody wrote through L is left as it is."""
     if not isinstance(text, str):
@@ -829,23 +845,32 @@ def warm_embeddings(rows: list[dict], trace: Trace | None = None) -> None:
     if not _warming.acquire(blocking=False):
         return
     try:
-        key = lambda text: hashlib.sha1(f"{config.MODEL_EMBED}|{text}".encode()).hexdigest()
         try:
             saved = json.loads(EMBED_FILE.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             saved = {}
-        missing = [r for r in rows if key(r["text"]) not in saved]
-        if missing:
+        for _ in range(2):   # a second pass only when the embedding model changed during the first: all vectors from one model
+            model = nvidia.embed_model()
+            key = lambda text, m=model: hashlib.sha1(f"{m}|{text}".encode()).hexdigest()
+            missing = [r for r in rows if key(r["text"]) not in saved]
+            if not missing:
+                break
             vecs = nvidia.embed([r["text"] for r in missing], trace)
             if not vecs:
                 return
+            if nvidia.embed_model() != model:
+                continue
             saved.update({key(r["text"]): v for r, v in zip(missing, vecs)})
+            break
+        else:
+            return
             try:
                 EMBED_FILE.parent.mkdir(parents=True, exist_ok=True)
                 EMBED_FILE.write_text(json.dumps(saved), encoding="utf-8")
             except OSError:
                 pass  # a read-only disk only costs the next restart a rebuild
         _cache["scam_vecs"] = {r["id"]: saved[key(r["text"])] for r in rows if key(r["text"]) in saved}
+        _cache["scam_vecs_model"] = model
     finally:
         _warming.release()
 
@@ -1306,7 +1331,7 @@ def _tool_similar_scams(case: Case, trace: Trace) -> list[Finding]:
     rows = [r for r in _scam_messages(trace) if r["id"] not in case.holdout and norm(r["text"]) != held]
     mine = shingles(case.facts["text"])
     vec = None
-    if "scam_vecs" in _cache:
+    if "scam_vecs" in _cache and _cache.get("scam_vecs_model") == nvidia.embed_model():   # same model, same space
         v = nvidia.embed([case.facts["text"]], trace, kind="query")
         vec = v[0] if v else None
     scored = []
@@ -2652,9 +2677,9 @@ def report(case: Case, verdict: str, confidence: float, trace: Trace, models: bo
     said = (llm or {}).get("findings")
     if isinstance(said, list) and len(said) == len(why):
         for w, s in zip(why, said):
-            # a rewrite that drops a number from the evidence is not used
-            if isinstance(s, str) and s.strip() and all(x in s.replace(" ", "") for x in re.findall(r"\d+", w["text"].replace(" ", ""))) and well_written(s, lang) and accents_kept(w["text"], s, lang):
-                w["text"] = s.strip()
+            s = rewrite_of(w["text"], s, lang)
+            if s:
+                w["text"] = s
     explain = (llm or {}).get("explain")
     if not (isinstance(explain, str) and well_written(explain, lang)):
         explain = " ".join(w["text"].rstrip(".") + "." for w in why[:2])

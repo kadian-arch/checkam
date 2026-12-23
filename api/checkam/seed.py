@@ -21,7 +21,7 @@ def _arr(v) -> list[str]:
 
 def _vectors(texts: dict[str, str], trace: Trace) -> dict[str, list[float]]:
     cache = json.loads(CACHE.read_text()) if CACHE.exists() else {}
-    key = lambda t: hashlib.sha256(f"{config.MODEL_EMBED}|{t}".encode()).hexdigest()[:20]
+    key = lambda t: hashlib.sha256(f"{nvidia.embed_model()}|{t}".encode()).hexdigest()[:20]   # vectors of one model only
     todo = {i: t for i, t in texts.items() if t and key(t) not in cache}
     ids = list(todo)
     for start in range(0, len(ids), 48):

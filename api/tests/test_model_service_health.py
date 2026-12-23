@@ -33,6 +33,8 @@ def one_key(monkeypatch):
     monkeypatch.setattr(nvidia, "_listed", (nvidia.time.monotonic(), None))   # no network in tests: the list counts as asked
     monkeypatch.setattr(nvidia, "_safety_ok", "")
     monkeypatch.setattr(nvidia, "_safety_fallback", False)
+    monkeypatch.setattr(nvidia, "_embed_model", config.MODEL_EMBED)   # no hand-over left over from another test
+    monkeypatch.setattr(nvidia, "_refused_at", {})
     nvidia.failing.clear()
     yield
     nvidia.failing.clear()
@@ -50,7 +52,7 @@ def test_the_overview_names_models_the_service_no_longer_lists(monkeypatch, one_
     monkeypatch.setattr(nvidia._client, "get", lambda *a, **k: httpx.Response(200, json=listed, request=httpx.Request("GET", "https://x/v1/models")))
     monkeypatch.setattr(nvidia, "_listed", (None, None))
     monkeypatch.setattr(nvidia.time, "monotonic", lambda: 60.0)  # a machine started a minute ago must still ask on the first look
-    assert nvidia.missing_models() == [{"model": config.MODEL_SAFETY, "why": "not offered by the service"}]
+    assert nvidia.missing_models() == [{"model": config.MODEL_SAFETY, "why": "not offered by the service", "covered": False}]
     nvidia.failing[config.MODEL_EMBED] = "400 DEGRADED function cannot be invoked"  # listed, yet refused
     assert {m["model"]: m["why"] for m in nvidia.missing_models()}[config.MODEL_EMBED] == "400 DEGRADED function cannot be invoked"
 
@@ -220,3 +222,59 @@ def test_the_overview_says_the_fast_model_reads_replies_when_no_safety_model_ans
     nvidia.safety("msg", "reply")
     row = {m["model"]: m["why"] for m in nvidia.missing_models()}["g/one"]
     assert f"reviewed by {config.MODEL_FAST} with a fixed safety question" in row
+
+
+@pytest.fixture
+def embedders(monkeypatch, one_key):
+    """The 23 Dec 2026 state: the configured embedding model answers DEGRADED, a backup answers."""
+    monkeypatch.setattr(nvidia, "EMBED_MODELS", ["e/one", "e/two"])
+    monkeypatch.setattr(config, "MODEL_EMBED", "e/one")
+    monkeypatch.setattr(nvidia, "_embed_model", "e/one")
+    monkeypatch.setattr(nvidia, "_listed", (nvidia.time.monotonic(), {"e/one", "e/two", config.MODEL_FAST}))
+    monkeypatch.setattr(nvidia, "_refused_at", {})
+    down = {"e/one"}
+    def post(url, json=None, **k):
+        if json["model"] in down:
+            return _resp(400, {"detail": "DEGRADED function cannot be invoked"})
+        return _resp(200, {"data": [{"embedding": [1.0, 0.0]} for _ in json["input"]]})
+    monkeypatch.setattr(nvidia._client, "post", post)
+    return down
+
+
+def test_a_refused_embedding_model_hands_over_to_the_next(embedders):
+    assert nvidia.embed(["a", "b"]) == [[1.0, 0.0], [1.0, 0.0]]
+    assert nvidia.embed_model() == "e/two"
+
+
+def test_a_message_is_embedded_with_the_model_of_the_stored_vectors(embedders):
+    nvidia.embed(["a"])                       # stored vectors now come from e/two
+    embedders.discard("e/one")                # e/one is back, but the stored vectors are still e/two's
+    seen = []
+    real = nvidia._embed_call
+    nvidia._embed_call = lambda model, texts, kind: seen.append(model) or real(model, texts, kind)
+    try:
+        nvidia.embed(["mine"], kind="query")
+    finally:
+        nvidia._embed_call = real
+    assert seen == ["e/two"]
+
+
+def test_a_refusal_with_a_stand_in_is_marked_covered(embedders):
+    nvidia.embed(["a"])
+    row = {m["model"]: m for m in nvidia.missing_models()}["e/one"]
+    assert row["covered"] and "made by e/two" in row["why"]
+
+
+def test_a_refusal_with_no_stand_in_is_not_covered(embedders):
+    embedders.add("e/two")
+    assert nvidia.embed(["a"]) is None
+    row = {m["model"]: m for m in nvidia.missing_models()}["e/one"]
+    assert not row["covered"]
+
+
+def test_the_guard_read_by_the_fast_model_is_covered(guards):
+    state, _ = guards
+    state["down"] = {"g/one", "g/two", "g/three"}
+    nvidia.safety("msg", "reply")
+    row = {m["model"]: m for m in nvidia.missing_models()}["g/one"]
+    assert row["covered"]

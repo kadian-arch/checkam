@@ -3024,7 +3024,7 @@
       "Speech"
      ],
      [
-      "Whisper large v3, hosted by NVIDIA, or any service with the same kind of route"
+      "NVIDIA hosted speech recognition (Parakeet, with a fallback list), or any service with the OpenAI transcription route"
      ],
      [
       "The person is told the service is busy and can type; nothing is judged"
@@ -3174,7 +3174,7 @@
       "Screenshots and speech"
      ],
      [
-      "Vision model, Tesseract OCR, Whisper large v3"
+      "Vision model, Tesseract OCR, NVIDIA Parakeet speech recognition"
      ],
      [
       "OCR service and SIS speech recognition (also for voice notes)"
@@ -3668,7 +3668,7 @@
       "Trained by the project (logistic regression)"
      ],
      [
-      "Trained on 267 messages. Settles messages the rules leave unsure. Cannot clear a flag or raise one the rules cleared."
+      "Trained on the 267 messages of version 1.0. Settles messages the rules leave unsure. Cannot clear a flag or raise one the rules cleared."
      ]
     ],
     [
@@ -4487,7 +4487,7 @@
   },
   {
    "kind": "para",
-   "text": "Each of the 267 labelled messages (87 scams, 180 genuine) is checked by the full system with its own record and every near copy of it hidden from every tool (75 percent or more shared wording). Every message is run twice: once with the sender name shown on the phone and once as text only, because most people paste the text alone. \"Be careful\" counts as flagged. Precision is the share of flagged messages that are scams. Recall is the share of scams that are flagged. A false alarm is a genuine message that is flagged.",
+   "text": "Each of the 402 labelled messages that people really received in Stop Arnaque 237 version 2.0 (119 scams, 283 genuine; the 32 written examples are left out) is checked by the full system with its own record and every near copy of it hidden from every tool (75 percent or more shared wording). Every message is run twice: once with the sender name shown on the phone and once as text only, because most people paste the text alone. \"Be careful\" counts as flagged. Precision is the share of flagged messages that are scams. Recall is the share of scams that are flagged. A false alarm is a genuine message that is flagged.",
    "fmt": {
     "spacing": {
      "after": "140"
@@ -4532,7 +4532,7 @@
      [
       [
        {
-        "t": "False alarms (of 180)",
+        "t": "False alarms (of 283 genuine)",
         "b": true
        }
       ]
@@ -4540,27 +4540,27 @@
     ],
     [
      [
-      "Today's system, rules only, sender given (13 Dec 2026)"
+      "Today's system, rules only, sender given (23 Dec 2026)"
      ],
      [
-      "1.00"
+      "0.98"
      ],
      [
-      "0.97"
+      "0.94"
      ],
      [
-      "0"
+      "2"
      ]
     ],
     [
      [
-      "Today's system, rules only, text only (13 Dec 2026)"
+      "Today's system, rules only, text only (23 Dec 2026)"
      ],
      [
-      "0.85"
+      "0.88"
      ],
      [
-      "0.95"
+      "0.94"
      ],
      [
       "15"
@@ -4568,7 +4568,7 @@
     ],
     [
      [
-      "Today's system, rules and hosted model, sender given (13 Dec 2026)"
+      "Rules and hosted model, sender given (version 1.0, 13 Dec 2026; false alarms of 180)"
      ],
      [
       "1.00"
@@ -4582,7 +4582,7 @@
     ],
     [
      [
-      "Today's system, rules and hosted model, text only (13 Dec 2026)"
+      "Rules and hosted model, text only (version 1.0, 13 Dec 2026; false alarms of 180)"
      ],
      [
       "0.86"
@@ -4626,7 +4626,7 @@
   },
   {
    "kind": "para",
-   "text": "In this data 157 of the 180 genuine messages carry an operator's sender name and only 1 of the 87 scams does, so the rows with the sender lean on it. Text only is closer to real use. On 6 December the system was changed to treat a missing sender as missing evidence: when a message speaks as an operator and nothing in it can cost money except who sent it, CheckAm answers \"can't tell\" and says what to look for on the phone. The fakes' own openers stay warnings whoever sent them: a \"you received money\" notice, money asked for, a private number, cash given for nothing or for a survey. On text only this cut genuine messages flagged from 43 to 17, while recall moved from 0.95 to 0.93; 113 checks now end in \"can't tell\" with that advice.",
+   "text": "In this data a sender name is given for 270 of the 283 genuine messages and for 36 of the 119 scams, so the rows with the sender lean on it. Text only is closer to real use. On 6 December the system was changed to treat a missing sender as missing evidence: when a message speaks as an operator and nothing in it can cost money except who sent it, CheckAm answers \"can't tell\" and says what to look for on the phone. The fakes' own openers stay warnings whoever sent them: a \"you received money\" notice, money asked for, a private number, cash given for nothing or for a survey. On text only this cut genuine messages flagged from 43 to 17, while recall moved from 0.95 to 0.93; 113 checks now end in \"can't tell\" with that advice.",
    "fmt": {
     "spacing": {
      "after": "140"
@@ -4635,7 +4635,7 @@
   },
   {
    "kind": "para",
-   "text": "The four rows for today's system were measured on messages we had studied while building the rules, so they are optimistic for messages CheckAm has never seen. Until 5 December 2026 the check that hides near copies missed long copies because of a default setting in Python's difflib; it is fixed and covered by a test, and the rows above use the fixed check. The first blind run is the only figure measured on messages nobody had studied; its misses were then used to improve the rules, so that set is no longer blind. The next independent figure will come from new messages collected from outside the team and frozen before anyone studies them. Before the latest changes we ran the system as it stood, rules only and text only, on messages collected since version 1.0 of the dataset and not published yet. It flagged 18 of 21 scams and 5 of 65 genuine messages. Three public scams were cleared because the number to pay was missing from the text, and official denials of fake recruitments were flagged as fakes. Both causes are now fixed and tested. Some of these messages had been seen while building the rules, so this is not a blind figure. As a separate experiment, a small classifier was trained with MindSpore 2.11 on the word fragments of the same 267 messages and scored by five-fold cross validation, with near copies kept on one side: precision 0.87, recall 0.89, 12 of 180 genuine messages flagged. It is weaker than the full system and is not part of the verdict.",
+   "text": "The rows for today's system were measured on messages we had studied while building the rules, so they are optimistic for messages CheckAm has never seen. Until 5 December 2026 the check that hides near copies missed long copies because of a default setting in Python's difflib; it is fixed and covered by a test, and the rows above use the fixed check. The first blind run is the only figure measured on messages nobody had studied; its misses were then used to improve the rules, so that set is no longer blind. The next independent figure will come from new messages collected from outside the team and frozen before anyone studies them.",
    "fmt": {
     "spacing": {
      "after": "140"
@@ -5234,7 +5234,7 @@
       "Learned component"
      ],
      [
-      "One logistic regression on 267 messages that only settles messages the rules leave unsure."
+      "One logistic regression, trained on the 267 messages of version 1.0, that only settles messages the rules leave unsure."
      ],
      [
       "Retrain with calibration on the next dataset release, and learn from analyst-confirmed corrections behind a release check."
@@ -5245,10 +5245,10 @@
       "Size and balance of the data"
      ],
      [
-      "60 reports, 160 alerts, 267 labelled messages, regional skew."
+      "79 reports, 285 alerts, 434 labelled messages; most reports come from the South West."
      ],
      [
-      "Load the next release of Stop Arnaque 237 when it is published, and measure every figure again on it."
+      "Score the new independent set of messages collected from outside the team once, and publish the result whatever it is."
      ]
     ],
     [

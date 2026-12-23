@@ -1,0 +1,23 @@
+{
+ "dataset": "Stop Arnaque 237",
+ "version": "2.0",
+ "doi": "10.5281/zenodo.23287617",
+ "rows": {
+  "messages": 434,
+  "reports": 79,
+  "public_alerts": 285,
+  "genuine_messages": 283,
+  "scam_numbers": 60
+ },
+ "labels": {
+  "not_scam": 293,
+  "scam": 141
+ },
+ "sha256": {
+  "messages": "673ba71b737837ea35e8e6205c1cb3bb5e44fe2b736899a99cbafbdb0d025785",
+  "reports": "448a6099706d9266f791cbf7f9d61d2addf921f20d1a82cd4547eae38f40b230",
+  "public_alerts": "750b885ad52bbf8e9d8ff11be6fc4541566948b8fc489ca0c23011cf91572151",
+  "genuine_messages": "4bea5a1acbf6ad84fdcfd13f014d6c9d39770b03ab966cdc736ce2a29f53c9c4",
+  "scam_numbers": "51325091fd8e9ff34c7bd0db495f730e53ae998db023d05612710a5bba16b87e"
+ }
+}
