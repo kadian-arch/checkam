@@ -253,7 +253,7 @@ section > h2 { font: 500 clamp(32px, 4vw, 48px)/1.05 var(--display); letter-spac
 .tbl tbody tr:hover { background: var(--ink-2); }
 .tbl .go { color: var(--signal-text); white-space: nowrap; text-align: right; }
 .tbl .clip { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chip { display: inline-block; font: 600 11.5px var(--mono); padding: 2px 8px; border-radius: 6px; background: var(--ink-3); color: var(--text); }
+.chip { display: inline-block; white-space: nowrap; font: 600 11.5px var(--mono); padding: 2px 8px; border-radius: 6px; background: var(--ink-3); color: var(--text); }
 .chip.signal, .chip.check { background: rgba(245,165,36,.16); color: var(--signal-text); }
 .chip.report { background: rgba(255,106,61,.14); color: var(--danger); }
 .chip.alert { background: rgba(90,169,255,.14); color: var(--safe); }
