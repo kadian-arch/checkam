@@ -5,6 +5,7 @@ import sys
 import wave
 from array import array
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -160,6 +161,32 @@ def test_a_model_with_no_worker_hands_over_and_cannot_spend_the_whole_wait(monke
     asked.clear()
     speech._ask_nvidia(b"\0" * 3200, 45)
     assert asked[0][0] == "f/new"              # after the rest it is asked first again
+
+
+def test_several_speech_keys_are_tried_one_by_one(monkeypatch):
+    # 24 Dec 2026: two keys from two accounts were put in SPEECH_API_KEY with a comma and sent as one, so every note got 401
+    sent = []
+
+    def post(url, data, files, headers, timeout):
+        key = headers["Authorization"].removeprefix("Bearer ")
+        sent.append(key)
+        code = 401 if key == "first-key" else 200
+        return httpx.Response(code, json={"text": "you won a prize"}, request=httpx.Request("POST", url))
+    monkeypatch.setenv("SPEECH_API_URL", "https://speech.example/v1")
+    monkeypatch.setenv("SPEECH_API_KEY", " first-key , second-key ")
+    monkeypatch.setattr(speech.httpx, "post", post)
+    assert speech._ask_own(b"\0" * 3200, 30) == "you won a prize"
+    assert sent == ["first-key", "second-key"]
+
+
+def test_when_every_speech_key_is_refused_the_refusal_is_raised(monkeypatch):
+    def post(url, data, files, headers, timeout):
+        return httpx.Response(429, json={}, request=httpx.Request("POST", url))
+    monkeypatch.setenv("SPEECH_API_URL", "https://speech.example/v1")
+    monkeypatch.setenv("SPEECH_API_KEY", "a,b")
+    monkeypatch.setattr(speech.httpx, "post", post)
+    with pytest.raises(httpx.HTTPStatusError):
+        speech._ask_own(b"\0" * 3200, 30)
 
 
 def test_the_request_carries_the_field_numbers_of_the_service():
