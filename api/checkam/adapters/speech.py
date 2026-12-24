@@ -120,13 +120,28 @@ def _wav(pcm: bytes) -> bytes:
 
 
 # ------------------------------------------------------------------------------------------------- OpenAI-style service
+def _own_keys() -> list[str]:
+    """SPEECH_API_KEY may hold several keys separated by commas (two free accounts, say): each is tried in turn."""
+    return [k.strip() for k in config.env("SPEECH_API_KEY").split(",") if k.strip()] or [""]
+
+
 def _ask_own(pcm: bytes, timeout: float) -> str:
     data = {"model": config.env("SPEECH_MODEL", "whisper-large-v3"), "response_format": "json", "temperature": "0"}
-    key = config.env("SPEECH_API_KEY")
-    r = httpx.post(f"{_own_url()}/audio/transcriptions", data=data, files={"file": ("voice.wav", _wav(pcm), "audio/wav")},
-                   headers={"Authorization": f"Bearer {key}"} if key else {}, timeout=timeout)
-    r.raise_for_status()
-    return str(r.json().get("text") or "")
+    deadline, last = time.monotonic() + timeout, None
+    for key in _own_keys():
+        left = deadline - time.monotonic()
+        if left < 2:
+            break
+        r = httpx.post(f"{_own_url()}/audio/transcriptions", data=data, files={"file": ("voice.wav", _wav(pcm), "audio/wav")},
+                       headers={"Authorization": f"Bearer {key}"} if key else {}, timeout=left)
+        if r.status_code in (401, 403, 429) or r.status_code >= 500:
+            last = r   # this key is refused, over its limit, or the service stumbled: the next key may be served
+            continue
+        r.raise_for_status()
+        return str(r.json().get("text") or "")
+    if last is not None:
+        last.raise_for_status()
+    raise RuntimeError("speech call failed: no key or no time left")
 
 
 # ---------------------------------------------------------------------------------------------------- NVIDIA over gRPC
