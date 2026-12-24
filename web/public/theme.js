@@ -1,9 +1,9 @@
-// Runs before the page draws, so a dark-mode phone never flashes white. Same rule as the app: the person's
-// own choice first, then the phone's setting. One rule for the public site and the workspace (src/theme.ts).
+// Runs before the page draws, so the page never flashes in the other theme. Same rule as the app: the person's
+// own choice first, otherwise dark. One rule for the public site and the workspace (src/theme.ts).
 (function () {
   var t = null;
   try { t = localStorage.getItem("checkam.theme"); } catch (e) {}
-  if (t !== "light" && t !== "dark") t = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  if (t !== "light" && t !== "dark") t = "dark";
   document.documentElement.setAttribute("data-theme", t);
   // the plain text kept for search engines stays hidden while the page starts, and comes back if the page script never arrives
   document.documentElement.setAttribute("data-js", "");

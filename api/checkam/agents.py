@@ -864,11 +864,11 @@ def warm_embeddings(rows: list[dict], trace: Trace | None = None) -> None:
             break
         else:
             return
-            try:
-                EMBED_FILE.parent.mkdir(parents=True, exist_ok=True)
-                EMBED_FILE.write_text(json.dumps(saved), encoding="utf-8")
-            except OSError:
-                pass  # a read-only disk only costs the next restart a rebuild
+        try:   # kept on disk so a restart reuses the vectors instead of asking the service for all of them again
+            EMBED_FILE.parent.mkdir(parents=True, exist_ok=True)
+            EMBED_FILE.write_text(json.dumps(saved), encoding="utf-8")
+        except OSError:
+            pass  # a read-only disk only costs the next restart a rebuild
         _cache["scam_vecs"] = {r["id"]: saved[key(r["text"])] for r in rows if key(r["text"]) in saved}
         _cache["scam_vecs_model"] = model
     finally:
