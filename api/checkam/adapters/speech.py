@@ -2,7 +2,8 @@
 
 Two ways to reach a speech model, tried in this order:
   1. SPEECH_API_URL: any service with the OpenAI-style /audio/transcriptions route (a self-hosted Whisper, Groq and others).
-  2. NVIDIA's hosted Whisper large v3, with the model key the service already has. It speaks gRPC and wants plain 16 kHz sound.
+  2. NVIDIA's hosted speech models (Parakeet first), with the model key the service already has. They speak gRPC and want plain
+     16 kHz sound. NVIDIA retires models and sometimes runs none (23 Dec 2026), so a set SPEECH_API_URL is what keeps voice up.
 
 The sound is decoded here, whatever the phone recorded (ogg, m4a, mp3, webm, wav), so no phone or app is left out. Nothing is
 saved: the bytes live for the length of one check.
@@ -45,6 +46,8 @@ NVIDIA_FUNCTIONS = list(dict.fromkeys(f for f in (
 # "multi" lets the model recognise the language; a model that wants a code is asked with "" and then en-US, never a guessed French
 LANGUAGE_CODES = ("multi", "", "en-US")
 GONE_FOR = 30 * 60
+PER_CALL = 15              # one model may not spend the whole wait: a model with no worker running never answers
+RESTING_FOR = 5 * 60      # a model that did not answer in time is skipped this long, then asked again
 _gone: dict[str, float] = {}   # function-id -> when the service last said it does not exist
 METHOD = "/nvidia.riva.asr.RivaSpeechRecognition/Recognize"
 
@@ -183,7 +186,7 @@ def _ask_nvidia(pcm: bytes, timeout: float) -> str:
                 body = request(config={"encoding": 1, "sample_rate_hertz": RATE, "language_code": code,
                                        "max_alternatives": 1, "audio_channel_count": 1, "enable_automatic_punctuation": True}, audio=pcm)
                 try:
-                    out = call(body, timeout=left, metadata=(("function-id", function), ("authorization", f"Bearer {key}")))
+                    out = call(body, timeout=min(left, PER_CALL), metadata=(("function-id", function), ("authorization", f"Bearer {key}")))
                     _gone.pop(function, None)
                     return " ".join(r.alternatives[0].transcript.strip() for r in out.results if r.alternatives)
                 except grpc.RpcError as e:
@@ -193,6 +196,10 @@ def _ask_nvidia(pcm: bytes, timeout: float) -> str:
                         continue          # this key is refused or busy; another key may be served
                     if e.code() == grpc.StatusCode.NOT_FOUND:
                         _gone[function] = time.monotonic()   # retired: the next model, and this one again in half an hour
+                        moved_on = True
+                    elif e.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
+                        # no answer in time, often "failed to establish link to worker": the next model, this one after a rest
+                        _gone[function] = time.monotonic() - GONE_FOR + RESTING_FOR
                         moved_on = True
                     elif e.code() != grpc.StatusCode.INVALID_ARGUMENT:
                         raise RuntimeError(f"speech call failed: {last}")   # the same sound will be refused again
@@ -226,5 +233,6 @@ def transcribe(raw: bytes, trace: Trace | None = None) -> dict:
             out["problem"] = "unreadable"
     if trace:
         trace.log("Intake", "hear_voice_note", input=f"{out['seconds']:.0f} s of sound", output=out["text"][:300] or out["problem"],
-                  status="ok" if out["text"] else "error", sponsor="nvidia" if not _own_url() else "none", latency_ms=t.ms, model="whisper-large-v3")
+                  status="ok" if out["text"] else "error", sponsor="nvidia" if not _own_url() else "none", latency_ms=t.ms,
+                  model=config.env("SPEECH_MODEL", "whisper-large-v3") if _own_url() else "nvidia speech")
     return out

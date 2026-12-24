@@ -128,12 +128,13 @@ CI runs all three on every push and pull request.
 
 | Setting | Precision | Recall | Genuine flagged | "Can't tell" |
 |---|---|---|---|---|
-| Rules only, sender name given | 0.97 (117 of 121) | 0.98 (117 of 119) | 4 of 283 | 14 |
-| Rules only, text only | 0.86 (117 of 136) | 0.98 (117 of 119) | 19 of 283 | 48 |
+| As the live service runs (rules and hosted model), sender name given | 0.97 (117 of 121) | 0.98 (117 of 119) | 4 of 283 | 14 |
+| As the live service runs (rules and hosted model), text only | 0.86 (117 of 136) | 0.98 (117 of 119) | 19 of 283 | 48 |
+| Rules only, as when the hosted model cannot be reached, text only | 0.87 (111 of 128) | 0.93 (111 of 119) | 17 of 283 | 165 |
 | Rules and hosted model, sender name given (version 1.0, 13 December 2026) | 1.00 (87 of 87) | 1.00 (87 of 87) | 0 of 180 | 7 |
 | Rules and hosted model, text only (version 1.0, 13 December 2026) | 0.86 (85 of 99) | 0.98 (85 of 87) | 14 of 180 | 34 |
 
-No genuine message in any row was called "scam": every genuine message flagged was answered "be careful". In the model run on text only, 10 of the 14 are MTN notices of money, credit or a bonus received, which use the same words as the fakes and are told apart only by the sender or the balance. Two scam records are missed there: a victim's own transfer receipt, which proves a loss but carries no scam wording, and a person's account of a call that does not say what the caller wanted.
+No genuine message in any row was called "scam": every genuine message flagged was answered "be careful". In the version 1.0 model run on text only, 10 of the 14 are MTN notices of money, credit or a bonus received, which use the same words as the fakes and are told apart only by the sender or the balance. Two scam records are missed there: a victim's own transfer receipt, which proves a loss but carries no scam wording, and a person's account of a call that does not say what the caller wanted.
 
 Read these with four facts beside them:
 - We built the rules by studying mistakes on these same messages, so every row is optimistic for messages CheckAm has never seen.
@@ -145,7 +146,7 @@ Read these with four facts beside them:
 
 - Sets re-run on every change: the 402 messages above, a red team of 65 messages and a Pidgin, spoken and elder set of 31 (5 of them written by an outside contributor).
 - The next independent figure will come from a new set of messages collected from outside the team and frozen before anyone studies it. It will be published whatever it is, text only first.
-- Every verdict and reason is in `evals/`: version 2.0 rules-only runs in `results-v2-rules-sender-all.json` and `results-v2-rules-nosender-all.json`; the version 1.0 runs (`results-v1-13dec-rules-sender-all.json`, `results-v1-13dec-rules-nosender-all.json`, `results-v1-13dec-model-sender-all.json`, `results-v1-13dec-model-nosender-all.json`).
+- Every verdict and reason is in `evals/`: version 2.0 runs with the hosted model in `results-v2-sender-all.json` and `results-v2-all.json`, the rules-only run in `results-v2-rulesonly-nosender-all.json`; the version 1.0 runs (`results-v1-13dec-rules-sender-all.json`, `results-v1-13dec-rules-nosender-all.json`, `results-v1-13dec-model-sender-all.json`, `results-v1-13dec-model-nosender-all.json`).
 
 ### Messages nobody has studied
 The figures above come from messages that were in view while the rules were written, so they are optimistic. A set of unseen messages is scored with `python api/scripts/score_blind.py file.csv`. It prints totals with their 95% range, never a message or which one was missed, drops copies of anything already held, and records the file's fingerprint and how many times it was scored. Only the first run counts.
