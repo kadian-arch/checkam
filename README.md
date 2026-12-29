@@ -29,7 +29,7 @@ The same checks feed the institutions. Messages are linked into campaigns, and t
 | Contact | groundtruth.cm@gmail.com |
 
 ## Why it exists
-Fraud reaches every part of Cameroon, mobile money scams most of all, and victims face it alone. In our field survey (72 people across 10 regions of Cameroon), 40 had lost money or nearly did, 38 told their family, only 7 told their operator, and 43 said they would use a free checker (15 more said maybe). The same scam reaches many of people separately and nobody sees the campaign.
+Fraud reaches every part of Cameroon, mobile money scams most of all, and victims face it alone. In our field survey (72 people across 10 regions of Cameroon), 40 had lost money or nearly did, 38 told their family, only 7 told their operator, and 43 said they would use a free checker (15 more said maybe). The same scam reaches many people separately and nobody sees the campaign.
 
 ## What it does
 - **Explains why, with the record behind every claim.** Each reason opens to its evidence: the scam report, the public alert, the genuine operator message it copies, the analyst's note.
